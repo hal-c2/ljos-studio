@@ -14,6 +14,7 @@
 //! inverses, and undo gives back the bytes.
 
 mod address;
+pub mod design_md;
 pub mod flows;
 mod history;
 mod log;
@@ -401,6 +402,15 @@ impl Op {
 }
 
 /// What an edit did.
+/// The result of [`Session::import_design`]: the edit outcome on `theme.json`,
+/// which roles mapped, and what could not be mapped.
+#[derive(Clone, Debug)]
+pub struct DesignImport {
+    pub outcome: Outcome,
+    pub imported: Vec<String>,
+    pub unmapped: Vec<design_md::Unmapped>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Outcome {
     pub doc: String,
@@ -2322,6 +2332,147 @@ impl Session {
             text: None,
             unchanged: false,
             rebased: None,
+        })
+    }
+
+    /// Imports tokens from `DESIGN.md` and/or `tokens.css` into `file`
+    /// (`theme.json`), splicing only roles whose effective values changed,
+    /// checking the result with Ljós (including contrast) before writing,
+    /// and recording the whole import as one undoable history entry.
+    ///
+    /// Re-importing an unmodified export leaves `file` untouched and
+    /// returns `outcome.unchanged == true`.
+    ///
+    /// # Errors
+    /// Same as [`Self::set_token`]: bad path, stale generation, lease
+    /// conflict, or a theme Ljós refuses.
+    pub fn import_design(
+        &mut self,
+        file: &str,
+        generation: Option<u64>,
+        design_md_text: Option<&str>,
+        tokens_css_text: Option<&str>,
+        dry_run: bool,
+    ) -> Result<DesignImport, Error> {
+        let file = self.canonical(file)?;
+        let exists = self.store.exists(&file) || self.docs.contains_key(&file);
+        let before = if exists {
+            self.check_generation(&file, generation)?;
+            self.doc(&file)?.text.clone()
+        } else {
+            if let Some(given) = generation.filter(|g| *g != 0) {
+                return Err(Error::Stale {
+                    doc: file,
+                    given,
+                    current: 0,
+                });
+            }
+            String::new()
+        };
+        let plan = design_md::plan_import(&file, &before, design_md_text, tokens_css_text)
+            .map_err(|e| match e {
+                theme::SetError::NotJson(_) if theme::read(&file, &before).is_err() => {
+                    Error::Theme(theme::read(&file, &before).err().unwrap_or_default())
+                }
+                e => Error::Invalid(e.to_string()),
+            })?;
+        let after = plan.text;
+        let unchanged = (!exists && after.is_empty()) || (exists && after == before);
+        if !unchanged && !after.is_empty() {
+            theme::check(&file, &after).map_err(Error::Theme)?;
+        }
+        let changes = diff(&before, &after);
+        if exists && !unchanged {
+            self.check_leased_ranges(&file, &changes)?;
+        }
+        if dry_run {
+            let current_gen = if exists {
+                self.doc(&file)?.generation
+            } else {
+                0
+            };
+            return Ok(DesignImport {
+                outcome: Outcome {
+                    doc: file,
+                    generation: current_gen,
+                    changes,
+                    history: None,
+                    node: None,
+                    text: Some(after),
+                    unchanged,
+                    rebased: None,
+                },
+                imported: plan.imported,
+                unmapped: plan.unmapped,
+            });
+        }
+        if unchanged {
+            let outcome = if exists {
+                self.unchanged(&file, None)?
+            } else {
+                Outcome {
+                    doc: file,
+                    generation: 0,
+                    changes: Vec::new(),
+                    history: None,
+                    node: None,
+                    text: None,
+                    unchanged: true,
+                    rebased: None,
+                }
+            };
+            return Ok(DesignImport {
+                outcome,
+                imported: plan.imported,
+                unmapped: plan.unmapped,
+            });
+        }
+        let label = "import design tokens".to_owned();
+        let entry = if exists {
+            self.commit(&file, before, after, None, label, None)?
+        } else {
+            let past = self.retired.get(&file).copied().unwrap_or(0);
+            let doc = Document::new(after.clone(), past);
+            self.store.write(&file, &after)?;
+            let generation = doc.generation;
+            self.docs.insert(file.clone(), doc);
+            let entry = self.history.push(Entry {
+                id: 0,
+                doc: file.clone(),
+                label,
+                forward: changes.clone(),
+                inverse: vec![Change {
+                    range: 0..after.len(),
+                    replacement: String::new(),
+                }],
+                created: true,
+                group: None,
+                declares: None,
+                handles_before: Vec::new(),
+                handles_after: Vec::new(),
+                change: None,
+                author: self.author.clone(),
+                outside: false,
+                generation,
+                side: side(&after),
+                exact: true,
+            });
+            self.wrote(&file);
+            entry
+        };
+        Ok(DesignImport {
+            outcome: Outcome {
+                doc: file.clone(),
+                generation: self.doc(&file)?.generation,
+                changes,
+                history: Some(entry),
+                node: None,
+                text: None,
+                unchanged: false,
+                rebased: None,
+            },
+            imported: plan.imported,
+            unmapped: plan.unmapped,
         })
     }
 

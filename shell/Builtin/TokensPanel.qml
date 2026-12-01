@@ -13,6 +13,7 @@ Panel {
     id: panel
     required property Workspace workspace
     title: "Tokens"
+    property bool noticeIsError: true
 
     // A role's value as `theme_set` takes it: a colour as written, a number
     // as a number, a curve as its JSON. Empty is null.
@@ -41,6 +42,16 @@ Panel {
             args.doc = workspace.doc
         if (variant !== "")
             args.variant = variant
+        noticeIsError = true
+        workspace.dispatch("theme_set", args)
+    }
+
+    function designAction(action) {
+        noticeIsError = true
+        refusal.text = ""
+        const args = {action: action}
+        if (workspace.doc !== "")
+            args.doc = workspace.doc
         workspace.dispatch("theme_set", args)
     }
 
@@ -52,12 +63,34 @@ Panel {
     Connections {
         target: panel.workspace
         function onAnswered(tool, answer) {
-            if (tool === "theme_set")
+            if (tool !== "theme_set")
+                return
+            if (answer && answer.written !== undefined) {
+                panel.noticeIsError = false
+                const files = (answer.files || []).join(", ")
+                refusal.text = "Exported " + files
+            } else if (answer && answer.imported !== undefined) {
+                panel.noticeIsError = false
+                const unmapped = answer.unmapped || []
+                const suffix = unmapped.length > 0
+                    ? "; " + unmapped.length + " unmapped: " + unmapped.map(u => u.name).join(", ")
+                    : ""
+                if (answer.unchanged)
+                    refusal.text = unmapped.length > 0
+                        ? "No token changes" + suffix
+                        : "Tokens already match DESIGN.md"
+                else
+                    refusal.text = "Imported " + answer.imported.length + " tokens" + suffix
+            } else {
+                panel.noticeIsError = true
                 refusal.text = ""
+            }
         }
         function onRefused(tool, error) {
-            if (tool === "theme_set")
+            if (tool === "theme_set") {
+                panel.noticeIsError = true
                 refusal.text = error.message
+            }
         }
     }
 
@@ -256,16 +289,33 @@ Panel {
             }
         }
 
-        // What the theme refused, under the list in a place kept for it:
-        // the list starts where it always does, and the row the person just
-        // typed in stays under the pointer. Three lines at most; the whole
-        // is its name.
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Spacing.xs
+            TextButton {
+                text: "Export DESIGN.md"
+                Accessible.name: "Export DESIGN.md"
+                Layout.fillWidth: true
+                onClicked: panel.designAction("export")
+            }
+            TextButton {
+                text: "Import DESIGN.md"
+                Accessible.name: "Import DESIGN.md"
+                Layout.fillWidth: true
+                onClicked: panel.designAction("import")
+            }
+        }
+
+        // What the theme refused (or exported/imported), under the list in a
+        // place kept for it: the list starts where it always does, and the
+        // row the person just typed in stays under the pointer. Three lines
+        // at most; the whole is its name.
         Label {
             id: refusal
             objectName: "tokensRefusal"
             Accessible.role: Accessible.StaticText
             Accessible.name: text
-            color: Colors.danger
+            color: panel.noticeIsError ? Colors.danger : Colors.textMuted
             font.pixelSize: Typography.captionSize
             lineHeight: Typography.captionLineHeight
             lineHeightMode: Text.FixedHeight

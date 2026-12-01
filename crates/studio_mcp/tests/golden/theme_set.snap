@@ -9,29 +9,49 @@ expression: value
     "open_world": false,
     "read_only": false
   },
-  "description": "Read Ljos.Design's tokens, the module's value beside the theme file's; or set one in that file (made if none), the rest kept byte for byte. A theme Ljós refuses is refused.",
+  "description": "Read or set Ljos.Design tokens in theme.json (made if none, rest kept), or export/import DESIGN.md and tokens.css. Invalid themes are refused.",
   "inputSchema": {
     "properties": {
+      "action": {
+        "description": "`export` or `import` DESIGN.md + tokens.css.",
+        "enum": [
+          "export",
+          "import"
+        ],
+        "type": "string"
+      },
+      "design_md": {
+        "description": "Inline DESIGN.md.",
+        "type": "string"
+      },
+      "dir": {
+        "description": "Project dir for DESIGN.md and tokens.css.",
+        "type": "string"
+      },
       "doc": {
-        "description": "Whose theme: the nearest `theme.json` up from it; left out, the preview's, else the project's.",
+        "description": "Nearest theme.json up from doc; default preview's or project's.",
         "type": "string"
       },
       "dry_run": {
         "type": "boolean"
       },
       "generation": {
-        "description": "The theme file's, as read; 0 while there is none.",
+        "description": "Theme file generation; 0 if absent.",
         "type": "integer"
       },
       "token": {
-        "description": "`Colors.accent`, or a singleton (`Spacing`). Left out: every name, and what the theme sets.",
+        "description": "Role (`Colors.accent`) or group (`Spacing`); omit to list.",
+        "type": "string"
+      },
+      "tokens_css": {
+        "description": "Inline tokens.css.",
         "type": "string"
       },
       "value": {
-        "description": "`null` gives it back to the module. Left out, the tokens are read."
+        "description": "`null` resets to module; omit to read."
       },
       "variant": {
-        "description": "One variant of a colour; a colour string sets light and dark.",
+        "description": "Colour variant; string sets light and dark.",
         "enum": [
           "light",
           "dark",
@@ -52,20 +72,26 @@ expression: value
   "outputSchema": {
     "properties": {
       "changes": {},
+      "design_md": {},
       "doc": {},
       "exists": {},
       "file": {
         "type": "string"
       },
+      "files": {},
       "generation": {
         "type": "integer"
       },
       "history": {},
+      "imported": {},
       "problem": {},
       "roles": {},
       "text": {},
       "tokens": {},
-      "unchanged": {}
+      "tokens_css": {},
+      "unchanged": {},
+      "unmapped": {},
+      "written": {}
     },
     "required": [
       "file",
