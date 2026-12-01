@@ -73,3 +73,43 @@ Feature: A person reads and sets tokens in Studio's window
     Given the person has opened the "Tokens tab"
     When the person clicks the button "Hue 120"
     Then the file "theme.json" says "120"
+
+  Scenario: Exporting and re-importing DESIGN.md from the tokens panel
+    Given the person has set "Spacing.md" to "20" in the tokens panel
+    And the person has opened the "Tokens tab"
+    When the person clicks the button "Export DESIGN.md"
+    Then the file "DESIGN.md" exists
+    And the file "tokens.css" exists
+    And the file "tokens.css" says "--spacing-md: 20px;"
+    And the tokens panel says "Exported DESIGN.md, tokens.css"
+    When the person clicks the button "Import DESIGN.md"
+    Then the tokens panel says "Tokens already match DESIGN.md"
+    And the file "theme.json" is:
+      """json
+      {
+        "Spacing": {
+          "md": 20
+        }
+      }
+      """
+
+  Scenario: Importing edited tokens.css from the tokens panel updates tokens and reports unmapped entries
+    Given the person has opened the "Tokens tab"
+    When the file "tokens.css" is written outside Studio:
+      """css
+      :root {
+        --spacing-md: 24px;
+        --brand-font: "Inter", sans-serif;
+      }
+      """
+    And the person clicks the button "Import DESIGN.md"
+    Then the tokens panel shows "Spacing.md: 24"
+    And the tokens panel says "1 unmapped: --brand-font"
+    And the file "theme.json" says "24"
+
+  Scenario: Exporting DESIGN.md from the command palette
+    Given the person has pressed "Ctrl+K"
+    And the person has typed "export design" into the command palette
+    When the person presses "Return"
+    Then the file "DESIGN.md" exists
+    And the file "tokens.css" exists

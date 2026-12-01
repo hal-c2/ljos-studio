@@ -148,6 +148,18 @@ Popup {
         const ex = exporter
         if (ex !== null)
             out.push(row("Export…", "Ctrl+E", "Write a bundle", () => ex.show()))
+        out.push(row("Export DESIGN.md", "", "Write DESIGN.md and tokens.css", () => {
+            const args = {action: "export"}
+            if (ws.doc !== "")
+                args.doc = ws.doc
+            ws.dispatch("theme_set", args)
+        }))
+        out.push(row("Import DESIGN.md", "", "Load DESIGN.md and tokens.css into theme.json", () => {
+            const args = {action: "import"}
+            if (ws.doc !== "")
+                args.doc = ws.doc
+            ws.dispatch("theme_set", args)
+        }))
         for (const doc of ws.documents) {
             if (doc !== ws.doc)
                 out.push(row("Open " + doc, "", "Show it on the canvas", () => {
