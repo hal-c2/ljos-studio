@@ -536,6 +536,19 @@ pub struct CommentView {
     pub node: Option<String>,
 }
 
+/// Where an object is written: lines and columns one-based, as
+/// [`Session::declared_where`] counts them, and the byte range of the
+/// whole object, true of `generation`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Source {
+    pub line: usize,
+    pub column: usize,
+    pub end_line: usize,
+    pub start: usize,
+    pub end: usize,
+    pub generation: u64,
+}
+
 /// The author of the window's own gestures.
 pub const PERSON: &str = "person";
 
@@ -3191,16 +3204,49 @@ impl Session {
         })
     }
 
-    /// Resolves the comment `id`, or reopens it.
-    pub fn comment_resolve(&mut self, id: &str, resolved: bool) -> Result<CommentView, Error> {
-        self.change_comment(id, |c| c.resolved = resolved)
-    }
-
-    fn change_comment(
+    /// Resolves the comment `id`, or reopens it, adding `said` to its
+    /// thread in the same write: what answered it, or why it is open again.
+    pub fn comment_resolve(
         &mut self,
         id: &str,
-        f: impl FnOnce(&mut Comment),
+        resolved: bool,
+        said: Option<Note>,
     ) -> Result<CommentView, Error> {
+        let said = match said {
+            Some(note) => Some(Note {
+                text: note_text(&note.text)?,
+                ..note
+            }),
+            None => None,
+        };
+        self.change_comment(id, |c| {
+            c.resolved = resolved;
+            c.thread.extend(said);
+        })
+    }
+
+    /// Takes the comment `id` out of the sidecar for good, answering it as
+    /// it last was. Its id is not given to another.
+    pub fn comment_delete(&mut self, id: &str) -> Result<CommentView, Error> {
+        let gone = self.reach_comment(id)?;
+        let review = self.review();
+        let before = (review.comments.clone(), review.bound.clone(), review.last);
+        review.remove(id).expect("reached above");
+        // As with a new comment: a change the sidecar did not take is not
+        // made. A sidecar somebody else changed was read in its place.
+        if let Err(e) = self.save_review() {
+            if !matches!(e, Error::ReviewChanged) {
+                let review = self.review();
+                (review.comments, review.bound, review.last) = before;
+            }
+            return Err(e);
+        }
+        Ok(gone)
+    }
+
+    /// The comment `id` as the sidecar now has it, on its object, for the
+    /// caller to change: not one on an object another writer holds.
+    fn reach_comment(&mut self, id: &str) -> Result<CommentView, Error> {
         self.refresh_review();
         if let Some(why) = &self.review().unreadable {
             return Err(Error::ReviewUnreadable(why.clone()));
@@ -3216,19 +3262,63 @@ impl Session {
         if let Some(h) = self.review().bound.get(id).copied() {
             self.check_leased(&doc, [h])?;
         }
-        let comment = self.review().get_mut(id).expect("found above");
-        let before = comment.clone();
+        let comment = self.review().get_mut(id).expect("found above").clone();
+        Ok(self.view(&comment))
+    }
+
+    fn change_comment(
+        &mut self,
+        id: &str,
+        f: impl FnOnce(&mut Comment),
+    ) -> Result<CommentView, Error> {
+        let before = self.reach_comment(id)?.comment;
+        let comment = self.review().get_mut(id).expect("reached above");
         f(comment);
         let comment = comment.clone();
         // As with a new comment: a change the sidecar did not take is not
-        // made.
+        // made. A sidecar somebody else changed was read in its place.
         if let Err(e) = self.save_review() {
-            if let Some(c) = self.review.as_mut().and_then(|r| r.get_mut(id)) {
+            if !matches!(e, Error::ReviewChanged)
+                && let Some(c) = self.review.as_mut().and_then(|r| r.get_mut(id))
+            {
                 *c = before;
             }
             return Err(e);
         }
         Ok(self.view(&comment))
+    }
+
+    /// Every comment of the project as last placed, in the order they were
+    /// made, without reading any document: one whose document was not read
+    /// this session has no handle yet, which [`Session::comments`] of it
+    /// finds.
+    pub fn comments_listed(&mut self) -> Result<Vec<CommentView>, Error> {
+        self.refresh_review();
+        if let Some(why) = &self.review().unreadable {
+            return Err(Error::ReviewUnreadable(why.clone()));
+        }
+        let review = self.review.as_ref().expect("read above");
+        Ok(review.comments.iter().map(|c| self.view(c)).collect())
+    }
+
+    /// Where the object `handle` names is written in `doc` as it is now;
+    /// none while the text does not parse, or once the object is gone.
+    pub fn source_of(&mut self, doc: &str, handle: &str) -> Option<Source> {
+        let (_, node) = self.resolve(doc, &Address::Node(handle.to_owned())).ok()?;
+        let held = self.docs.get(doc)?;
+        let at = |byte: usize| {
+            let byte = u32::try_from(byte).unwrap_or(u32::MAX);
+            qml_syntax::position(&held.text, byte)
+        };
+        let (line, column) = at(node.start);
+        Some(Source {
+            line,
+            column,
+            end_line: at(node.end).0,
+            start: node.start,
+            end: node.end,
+            generation: held.generation,
+        })
     }
 
     pub fn history(&self) -> (Vec<EntrySummary>, Vec<EntrySummary>) {

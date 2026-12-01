@@ -1032,7 +1032,8 @@ fn a_comment_the_sidecar_did_not_take_is_not_made() {
         .unwrap();
     assert_eq!(made.comment.id, "c1");
     refuse.store(true, std::sync::atomic::Ordering::SeqCst);
-    assert!(session.comment_resolve("c1", true).is_err());
+    assert!(session.comment_resolve("c1", true, None).is_err());
+    assert!(session.comment_delete("c1").is_err());
     assert!(session.comment_reply("c1", "Narrowed it", None, 3).is_err());
     let after = session.comments(None).unwrap();
     assert_eq!(after.len(), 1);

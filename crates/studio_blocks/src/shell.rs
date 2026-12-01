@@ -42,6 +42,14 @@ pub const BUILTIN: &[(&str, &str)] = &[
         include_str!("../../../shell/Builtin/CommandPalette.qml"),
     ),
     (
+        "CommentPins.qml",
+        include_str!("../../../shell/Builtin/CommentPins.qml"),
+    ),
+    (
+        "CommentsPanel.qml",
+        include_str!("../../../shell/Builtin/CommentsPanel.qml"),
+    ),
+    (
         "DocumentsPanel.qml",
         include_str!("../../../shell/Builtin/DocumentsPanel.qml"),
     ),

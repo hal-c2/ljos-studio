@@ -124,7 +124,8 @@ and every web task after it). A task that needs one and lacks it says to run
   (`mise run features:browser`), screenshots, reading by id, themes,
   `Ljos.Models` and type dumps among them.
 - **S6 built, but for multiplayer.** Prototyping flows, list data, export
-  bundles and review comments. Multiplayer research has not started.
+  bundles and review comments, pinned on the canvas for an agent to work
+  through. Multiplayer research has not started.
 
 The lossless edit engine (`qml_edit`) and the block model live in Ljós itself,
 as general pieces any tool can use.

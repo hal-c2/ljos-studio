@@ -772,6 +772,14 @@ Panel {
                         onSaysChanged: panel.says = says
                         Component.onCompleted: refetch()
                     }
+                    // Over the overlay, so a press on a pin is the pin's.
+                    CommentPins {
+                        anchors.fill: parent
+                        workspace: panel.workspace
+                        zoom: panel.zoom
+                        visible: !panel.playing
+                        enabled: !panel.panning
+                    }
                 }
             }
         }

@@ -61,13 +61,23 @@ pub struct Note {
 #[derive(Serialize, Deserialize)]
 struct OnDisk {
     version: u32,
+    /// The highest id made, written once the comment that had it is
+    /// deleted: its id is not given again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last: Option<u64>,
     comments: Vec<Comment>,
+}
+
+fn number(id: &str) -> Option<u64> {
+    id.strip_prefix('c')?.parse().ok()
 }
 
 /// The comments of a project, with the handles they follow this session.
 #[derive(Debug, Default)]
 pub(crate) struct Review {
     pub comments: Vec<Comment>,
+    /// The highest id number a deleted comment had, 0 for none.
+    pub last: u64,
     /// Comment id → the handle of its object, once looked up.
     pub bound: BTreeMap<String, u64>,
     /// Documents whose comments were looked up by key.
@@ -100,7 +110,10 @@ impl Review {
                         disk.version
                     ));
                 }
-                Ok(disk) => review.comments = disk.comments,
+                Ok(disk) => {
+                    review.comments = disk.comments;
+                    review.last = disk.last.unwrap_or(0);
+                }
                 Err(e) => review.unreadable = Some(e.to_string()),
             }
         }
@@ -155,6 +168,7 @@ impl Review {
     pub fn to_text(&self) -> String {
         let disk = OnDisk {
             version: VERSION,
+            last: (self.last > self.highest()).then_some(self.last),
             comments: self.comments.clone(),
         };
         let mut text = serde_json::to_string_pretty(&disk).expect("comments are JSON");
@@ -163,13 +177,24 @@ impl Review {
     }
 
     pub fn next_id(&self) -> String {
-        let n = self
-            .comments
+        format!("c{}", self.last.max(self.highest()) + 1)
+    }
+
+    /// The highest id number among the comments there are, 0 for none.
+    fn highest(&self) -> u64 {
+        self.comments
             .iter()
-            .filter_map(|c| c.id.strip_prefix('c')?.parse::<u64>().ok())
+            .filter_map(|c| number(&c.id))
             .max()
-            .unwrap_or(0);
-        format!("c{}", n + 1)
+            .unwrap_or(0)
+    }
+
+    /// Takes the comment `id` out for good; its id is not made again.
+    pub fn remove(&mut self, id: &str) -> Option<Comment> {
+        let at = self.comments.iter().position(|c| c.id == id)?;
+        self.last = self.last.max(number(id).unwrap_or(0));
+        self.bound.remove(id);
+        Some(self.comments.remove(at))
     }
 
     pub fn get_mut(&mut self, id: &str) -> Option<&mut Comment> {
@@ -204,6 +229,20 @@ mod tests {
         });
         let again = Review::read(Some(&review.to_text()));
         assert_eq!(again.comments, review.comments);
+        assert_eq!(again.next_id(), "c2");
+    }
+
+    #[test]
+    fn a_deleted_comments_id_is_not_made_again() {
+        let text = r#"{"version": 1, "comments": [{"id": "c1", "doc": "Main.qml",
+            "anchor": {"key": [], "path": "root", "line": 1, "type": "Item"},
+            "thread": [{"text": "Too small", "at": 1}]}]}"#;
+        let mut review = Review::read(Some(text));
+        assert!(!review.to_text().contains("last"));
+        assert!(review.remove("c1").is_some());
+        assert!(review.remove("c1").is_none());
+        let again = Review::read(Some(&review.to_text()));
+        assert!(again.comments.is_empty());
         assert_eq!(again.next_id(), "c2");
     }
 

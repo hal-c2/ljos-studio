@@ -53,7 +53,7 @@ documents: export), `run` (start previews). They are granted at launch with
 | 21 | `preview_screenshot` | A PNG of the preview (≤ 1280 px), or its outline as text | inspect |
 | 22 | `preview_events` | Since a cursor: opened, reloaded (with ms), reload failed, logs, ended; or wait until its app rests saying something new (`wait_ms`, past `rests`), answering when it wakes next (`wake_in_ms`) and asking the app nothing meanwhile | inspect |
 | 23 | `export` | Write a bundle that `ljos run` starts (`native`) or a site's (`web`): the project's QML, theme, own modules and the assets its code names, with a manifest, never mocks or `.studio/`; `build` makes the site with ljos-web and serves it | fs (`build`: run) |
-| 24 | `review` | Add, reply to, resolve, reopen or list design review comments on objects, kept in `.studio/` | inspect (writing: mutate) |
+| 24 | `review` | Add, reply to, resolve, reopen, delete or list design review comments pinned on objects, kept in `.studio/` | inspect (writing: mutate) |
 | 25 | `node_arrange` | What a canvas gesture does: `geometry` (boxes, what a drag does, siblings), `place` (`record` writes into a state), `align`, `copy`, `paste`, `duplicate`, `remove`, `component_extract` (below), `wrap`, `unwrap`, `relayout`, `anchor`; each edit is one undo step, all or none | inspect; mutate to edit |
 
 A document is a `.qml` file or a `theme.json` of the project outside the
@@ -811,22 +811,36 @@ which replacing the bundle would remove, in a dry run too.
   alone, in `tools/list`: the list has a cap every session pays for, so a
   build's and a page's arguments are named and typed there, and no more.
 
-`review {action, doc?, node?, comment?, text?, author?}` keeps design
-review comments in `.studio/review.json`, never in the QML:
+`review {action, doc?, node?, comment?, text?, author?, open?, boxes?}`
+keeps design review comments, each pinned on an object, in
+`.studio/review.json`, never in the QML:
 
 | `action` | Takes | Does |
 |---|---|---|
 | `add` | `doc`, `node`, `text`, `author?` | Comment on an object (`c1`, `c2`, …) |
 | `reply` | `comment`, `text`, `author?` | Answer it |
-| `resolve`, `reopen` | `comment` | Mark it resolved, or open again |
-| `list` | `doc?`, `node?` (with `doc`) | The comments, in the order they were made |
+| `resolve`, `reopen` | `comment`, `text?`, `author?` | Mark it resolved, or open again; `text` is added as a reply in the same write |
+| `delete` | `comment` | Take it and its replies out for good; its id is not made again |
+| `list` | `doc?`, `node?` (with `doc`), `open?`, `boxes?` (with `doc`) | The comments, in the order they were made; `open` leaves out the resolved |
 
 A comment answers `id`, `doc`, `node` (the object's handle, absent once
 orphaned), `anchor` (`path`, `line`, `type`, `id?`: where the object is or
-last was), `orphaned`, `resolved` and `thread` (`author?`, `text`, `at`,
-milliseconds since the epoch). Listing needs `inspect`; the rest `mutate`.
+last was), `source` (absent once orphaned), `orphaned`, `resolved` and
+`thread` (`author?`, `text`, `at`, milliseconds since the epoch). `source`
+is where the object's text is now: `line`, `column`, `end_line` (1-based),
+`start`, `end` (bytes) and the document's `generation` they are of. With
+`boxes`, a comment also answers `box`, its object's rectangle in the
+open preview of `doc`, in window pixels; it is absent without one, while
+the preview runs older text, and in a preview that cannot say where its
+objects are. Listing needs `inspect`; the rest `mutate`.
+
+An agent asked to fix the open pins lists them (`open`), edits each one's
+object and no other (`node` with the node tools, or `source` for the
+text), and resolves each with `text` saying what it did. The window shows
+every resolve on the canvas and in the Comments tab as it lands.
+
 Refusals: `not_found` (`no_comment`), `invalid_argument` for a comment
-with no text, `not_actionable` (`review_unreadable`) for any call while
+or reply with no text, or `boxes` without `doc`, `not_actionable` (`review_unreadable`) for any call while
 the sidecar does not read or a later Studio wrote it (it is read again on
 each call, so mending it is enough), `stale_ref` (`review_changed`) for a
 write when somebody else changed the sidecar since Studio read it: the
@@ -840,7 +854,11 @@ comment is not made and the sidecar on disk is what Studio holds now.
   its object back in the session; a new session does not match an
   orphaned comment to an object again.
 - DECISION: comments are not in the undo history. `reopen` takes back
-  `resolve`; a comment is not deleted, it is resolved.
+  `resolve`; `delete` cannot be taken back, so the window asks first.
+- DECISION: `source` is of the text Studio holds now, which is what an
+  agent edits; `anchor` is what a comment keeps once its object is gone.
+- DECISION: a list read for `boxes` is a read of the preview, so it does
+  not tell windows to read the project again, as another `review` does.
 
 ## Phase 3 / M1: as built
 

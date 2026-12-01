@@ -117,6 +117,16 @@ Item {
         }
         asker.show("Delete " + path + "?", "It is removed from the folder on disk.", "Delete", "", true)
     }
+
+    function removeComment(comment) {
+        asker.ask = (which) => {
+            if (which === 1)
+                workspace.dispatch("review", {action: "delete", comment: comment.id})
+        }
+        asker.show("Delete comment " + comment.id + "?",
+                   "\u201c" + comment.text + "\u201d and its replies are gone for good.",
+                   "Delete", "", true)
+    }
     // A project opened anew starts on its entry, as the window's first
     // look does.
     function entered(documents) {
@@ -497,7 +507,7 @@ Item {
 
                     TabStrip {
                         id: rightTabs
-                        tabs: ["Design", "Tokens", "Flow"]
+                        tabs: ["Design", "Tokens", "Flow", "Comments"]
                         Layout.fillWidth: true
                     }
                     InspectorPanel {
@@ -518,6 +528,18 @@ Item {
                         workspace: workspace
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                    }
+                    CommentsPanel {
+                        visible: rightTabs.current === 3
+                        workspace: workspace
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        onShowAsked: (doc) => {
+                            shell.editing = ""
+                            if (workspace.doc !== doc)
+                                documentsPanel.show(doc)
+                        }
+                        onRemoveAsked: (comment) => shell.removeComment(comment)
                     }
                 }
             }

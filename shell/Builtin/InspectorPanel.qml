@@ -1315,7 +1315,7 @@ Panel {
         const all = workspace.comments
         const out = []
         for (let i = 0; i < all.length; i++) {
-            if (all[i].orphaned || all[i].node === workspace.selected)
+            if (all[i].doc === workspace.doc && (all[i].orphaned || all[i].node === workspace.selected))
                 out.push(all[i])
         }
         return out
@@ -1327,7 +1327,7 @@ Panel {
     Connections {
         target: panel.workspace
         function onAnswered(tool, answer, asked) {
-            if (tool === "review" && panel.adding) {
+            if (tool === "review" && asked.action === "add" && panel.adding) {
                 panel.adding = false
                 newComment.text = ""
             }
@@ -1362,7 +1362,7 @@ Panel {
             }
         }
         function onRefused(tool, error, asked) {
-            if (tool === "review")
+            if (tool === "review" && asked.action === "add")
                 panel.adding = false
             // The reason is on the window's error line; the sliders go on from
             // grey, since picking replaces what could not be read.
@@ -3004,15 +3004,29 @@ Panel {
                         Layout.bottomMargin: Spacing.xxs
                         spacing: Spacing.xxs
 
-                        Label {
-                            text: commentRow.modelData.orphaned
-                                  ? commentRow.modelData.text + " (" + commentRow.modelData.label + ", removed)"
-                                  : commentRow.modelData.text
-                            color: commentRow.modelData.resolved ? Colors.textMuted : Colors.text
-                            wrapMode: Text.Wrap
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            Accessible.role: Accessible.StaticText
-                            Accessible.name: commentRow.kind + " comment: " + commentRow.modelData.text
+                            spacing: 0
+                            Label {
+                                text: commentRow.modelData.orphaned
+                                      ? commentRow.modelData.text + " (" + commentRow.modelData.label + ", removed)"
+                                      : commentRow.modelData.text
+                                color: commentRow.modelData.resolved ? Colors.textMuted : Colors.text
+                                wrapMode: Text.Wrap
+                                Layout.fillWidth: true
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: commentRow.kind + " comment: " + commentRow.modelData.text
+                            }
+                            Label {
+                                visible: commentRow.modelData.reply !== ""
+                                text: commentRow.modelData.replier + ": " + commentRow.modelData.reply
+                                color: Colors.textMuted
+                                font.pixelSize: Typography.captionSize
+                                wrapMode: Text.Wrap
+                                Layout.fillWidth: true
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: "Reply: " + text
+                            }
                         }
                         TextButton {
                             text: commentRow.modelData.resolved ? "Reopen" : "Resolve"
