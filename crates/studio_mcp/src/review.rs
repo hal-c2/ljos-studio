@@ -202,13 +202,12 @@ fn list(studio: &mut Studio, a: &ReviewArgs) -> Result<Vec<CommentOut>, SurfaceE
     if let (true, Some(doc)) = (a.boxes, &a.doc) {
         let mut nodes = Vec::new();
         for handle in comments.iter().filter_map(|c| c.node.clone()) {
-            if !nodes.iter().any(|(h, _)| *h == handle) {
-                nodes.push(
-                    studio
-                        .session
-                        .resolve(doc, &Address::Node(handle))
-                        .map_err(error)?,
-                );
+            // One that cannot be found now, as while the text does not
+            // parse, has no box.
+            if !nodes.iter().any(|(h, _)| *h == handle)
+                && let Ok(node) = studio.session.resolve(doc, &Address::Node(handle))
+            {
+                nodes.push(node);
             }
         }
         // No preview of it showing, one that runs older text, or one that
