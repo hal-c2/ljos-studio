@@ -908,11 +908,19 @@ fn join_rel(dir: &str, name: &str) -> String {
     }
 }
 
-fn theme_export(studio: &mut Studio, file: &str, a: ThemeArgs) -> Result<ThemeOut, SurfaceError> {
+fn theme_export(
+    ctx: &CallCtx,
+    studio: &mut Studio,
+    file: &str,
+    a: ThemeArgs,
+) -> Result<ThemeOut, SurfaceError> {
     if a.design_md.is_some() || a.tokens_css.is_some() {
         return Err(SurfaceError::invalid_argument(
             "`design_md` and `tokens_css` go with `action: \"import\"`".to_owned(),
         ));
+    }
+    if !a.dry_run && !ctx.caps.contains(Cap::Fs) {
+        return Err(denied("theme_set", Cap::Fs, ctx));
     }
     let dir = design_dir(file, a.dir.as_deref())?;
     let read = studio.session.tokens(file, None).map_err(error)?;
@@ -925,9 +933,15 @@ fn theme_export(studio: &mut Studio, file: &str, a: ThemeArgs) -> Result<ThemeOu
     } else {
         None
     };
-    let exported = studio_core::design_md::export(&read.file, parsed.as_ref());
     let md_path = join_rel(&dir, studio_core::design_md::DESIGN_MD);
     let css_path = join_rel(&dir, studio_core::design_md::TOKENS_CSS);
+    let existing_md = if ctx.caps.contains(Cap::Fs) {
+        read_optional_file(studio.session.store(), &md_path)?
+    } else {
+        None
+    };
+    let exported =
+        studio_core::design_md::export_merging(&read.file, parsed.as_ref(), existing_md.as_deref());
     if !a.dry_run {
         studio
             .session
@@ -972,8 +986,21 @@ fn read_optional_file(
     }
 }
 
-fn theme_import(studio: &mut Studio, file: &str, a: ThemeArgs) -> Result<ThemeOut, SurfaceError> {
+fn theme_import(
+    ctx: &CallCtx,
+    studio: &mut Studio,
+    file: &str,
+    a: ThemeArgs,
+) -> Result<ThemeOut, SurfaceError> {
     let inline = a.design_md.is_some() || a.tokens_css.is_some();
+    if inline && a.dir.is_some() {
+        return Err(SurfaceError::invalid_argument(
+            "`dir` cannot be combined with inline `design_md` or `tokens_css`".to_owned(),
+        ));
+    }
+    if !inline && !ctx.caps.contains(Cap::Fs) {
+        return Err(denied("theme_set", Cap::Fs, ctx));
+    }
     let (md, css, files) = if inline {
         (a.design_md, a.tokens_css, Vec::new())
     } else {
@@ -1034,7 +1061,11 @@ fn theme_import(studio: &mut Studio, file: &str, a: ThemeArgs) -> Result<ThemeOu
     })
 }
 
-fn theme_set(studio: &Mutex<Studio>, a: ThemeArgs) -> Result<ThemeOut, SurfaceError> {
+fn theme_set(
+    ctx: &CallCtx,
+    studio: &Mutex<Studio>,
+    a: ThemeArgs,
+) -> Result<ThemeOut, SurfaceError> {
     if a.action.is_none() && (a.dir.is_some() || a.design_md.is_some() || a.tokens_css.is_some()) {
         return Err(SurfaceError::invalid_argument(
             "`dir`, `design_md` and `tokens_css` go with `action`".to_owned(),
@@ -1055,8 +1086,8 @@ fn theme_set(studio: &Mutex<Studio>, a: ThemeArgs) -> Result<ThemeOut, SurfaceEr
     let file = running_theme_file(studio.session.store(), doc.as_deref().unwrap_or(""));
     if let Some(action) = a.action {
         return match action {
-            ThemeAction::Export => theme_export(&mut studio, &file, a),
-            ThemeAction::Import => theme_import(&mut studio, &file, a),
+            ThemeAction::Export => theme_export(ctx, &mut studio, &file, a),
+            ThemeAction::Import => theme_import(ctx, &mut studio, &file, a),
         };
     }
     let Some(value) = a.value else {
@@ -2867,14 +2898,14 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
         .with(
             ToolDef::new::<ThemeArgs>(
                 "theme_set",
-                "Read or set Ljos.Design tokens in theme.json (made if none, rest kept), or export/import DESIGN.md and tokens.css. Invalid themes are refused.",
+                "Read or set Ljos.Design tokens in theme.json (made if none, rest kept), or export/import DESIGN.md and tokens.css (file export/import needs fs). Invalid themes are refused.",
             )
             .answers::<ThemeOut>()
             .requires(Cap::Mutate)
             .annotated(DESTRUCTIVE),
             typed({
                 let studio = s();
-                move |_, a: ThemeArgs| theme_set(&studio, a)
+                move |ctx: &CallCtx, a: ThemeArgs| theme_set(ctx, &studio, a)
             }),
         )
 }

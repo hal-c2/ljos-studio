@@ -47,7 +47,7 @@ documents: export), `run` (start previews). They are granted at launch with
 | 15 | `state_edit` | Add, rename or remove a `State`; set its changes, its `when` or a breakpoint; add or remove a `Transition` or an interaction | mutate |
 | 16 | `slot_contribute` | Write a `Contribution` to a block's slot or to one instance's own (`node`), or take one out | mutate |
 | 17 | `history` | List, undo or redo edits (each with its inverse changes and its author); undo and redo take the caller's own, `all` the newest | inspect to list; mutate to undo or redo |
-| 18 | `theme_set` | Read the tokens (`Ljos.Design` roles and the theme file, light and dark), set one, or `export`/`import` `DESIGN.md` + `tokens.css`; the preview reloads live | mutate |
+| 18 | `theme_set` | Read the tokens (`Ljos.Design` roles and the theme file, light and dark), set one, or `export`/`import` `DESIGN.md` + `tokens.css`; the preview reloads live | mutate; fs to write `export` or read `import` files |
 | 19 | `preview_open` | Start a preview of a shell on a target (desktop, tablet, phone) or size with live or mocked state, its height the screen's or its content's (`fit`); on the open one, change size, fit or state in place | run |
 | 20 | `preview_state` | Read an object's state and a block's published state in the preview; set it when the block is mocked; hold an object in a state of its own (`show`); click, scroll, swipe, press keys or type first | run |
 | 21 | `preview_screenshot` | A PNG of the preview (≤ 1280 px), or its outline as text | inspect |
@@ -475,13 +475,19 @@ With `action: "export"`, `theme_set` writes a nine-section `DESIGN.md`
 (tokens populated where they map, headed stubs for non-token guidance)
 and `tokens.css` (light, dark and high-contrast custom properties) into
 `dir` (defaulting to the theme file's directory), or returns them
-without writing when `dry_run` is true. With `action: "import"`, it
-reads `DESIGN.md` and/or `tokens.css` from `dir` (or inline
-`design_md`/`tokens_css`), maps every `Ljos.Design` role losslessly in
-one undoable edit, checks the result with Ljós before writing, reports
-`unmapped` properties/rows/prose, and changes nothing when an unmodified
-export is imported again. Both actions also appear in the *Tokens* panel
-and the command palette.
+without writing when `dry_run` is true. When `DESIGN.md` already exists,
+re-exporting merges into it: authored prose across sections 1 and 3–9
+and any extra sections the author added are preserved verbatim while
+only the generated token tables and header metadata lines are refreshed.
+With `action: "import"`, it reads `DESIGN.md` and/or `tokens.css` from
+`dir` (or inline `design_md`/`tokens_css`, never both with `dir`), maps
+every `Ljos.Design` role losslessly in one undoable edit, checks the
+result with Ljós before writing, reports `unmapped`
+properties/rows/prose, and changes nothing when an unmodified export is
+imported again. Writing an export (`dry_run` false) and reading files
+from `dir` require `fs`, while `dry_run` export and inline import stay
+under `mutate`. Both actions also appear in the *Tokens* panel and the
+command palette.
 ## Flows and list data (S6)
 
 A prototype's flow is the app's own QML: a tap goes to one of a
