@@ -3071,12 +3071,22 @@ impl Session {
     /// The sidecar as it is now. Only a sidecar that is not there means no
     /// comments: one that would not read (not text, not to be opened) is
     /// unreadable, and never written over.
+    ///
+    /// A comment is on a file by its own name. One written under a link's
+    /// name, as an earlier Studio did, is read as on the file the link leads
+    /// to; one whose file went keeps the name it had.
     fn read_review(&self) -> review::Review {
-        match self.store.read(review::FILE) {
+        let mut review = match self.store.read(review::FILE) {
             Ok(text) => review::Review::read(Some(&text)),
             Err(StoreError::Missing(_)) => review::Review::read(None),
             Err(e) => review::Review::unreadable(e.to_string()),
+        };
+        for comment in &mut review.comments {
+            if let Ok(doc) = self.canonical(&comment.doc) {
+                comment.doc = doc;
+            }
         }
+        review
     }
 
     /// Reads the sidecar again where somebody else changed it since this

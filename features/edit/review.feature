@@ -353,6 +353,26 @@ Feature: Design review comments sit on objects, in the sidecar
       Then the answer's "/comments" has 1 entries
       And the answer's "/comments/0/source/line" is 5
 
+    @disk
+    Scenario: A comment written under a link's name is found on its document
+      Given the link "Link.qml" leads to "Main.qml"
+      And the file ".studio/review.json":
+        """json
+        {"version": 1, "comments": [{"id": "c1", "doc": "Link.qml", "anchor": {"key": [{"Id": "title"}], "path": "root/0", "line": 5, "type": "Text", "id": "title"}, "thread": [{"text": "Too small", "at": 1}]}]}
+        """
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list", "doc": "Link.qml"}
+        """
+      Then the answer's "/comments" has 1 entries
+      And the answer's "/comments/0/doc" is "Main.qml"
+      And the answer's "/comments/0/source/line" is 5
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list", "doc": "Main.qml"}
+        """
+      Then the answer's "/comments" has 1 entries
+
   Rule: A comment is deleted
 
     Scenario: A deleted comment is gone from the sidecar's list
