@@ -707,23 +707,38 @@ impl Variant {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ThemeArgs {
-    /// Whose theme: the nearest `theme.json` up from it; left out, the preview's, else the project's.
+    /// Nearest theme.json up from doc; default preview's or project's.
     doc: Option<String>,
-    /// `Colors.accent`, or a singleton (`Spacing`). Left out: every name, and what the theme sets.
+    /// Role (`Colors.accent`) or group (`Spacing`); omit to list.
     token: Option<String>,
     /// With no `token`: every value.
     #[serde(default)]
     verbose: bool,
-    /// `null` gives it back to the module. Left out, the tokens are read.
+    /// `null` resets to module; omit to read.
     #[serde(default, deserialize_with = "present")]
     #[schemars(with = "Option<serde_json::Value>")]
     value: Option<Option<serde_json::Value>>,
-    /// One variant of a colour; a colour string sets light and dark.
+    /// Colour variant; string sets light and dark.
     variant: Option<Variant>,
-    /// The theme file's, as read; 0 while there is none.
+    /// Theme file generation; 0 if absent.
     generation: Option<u64>,
     #[serde(default)]
     dry_run: bool,
+    /// `export` or `import` DESIGN.md + tokens.css.
+    action: Option<ThemeAction>,
+    /// Project dir for DESIGN.md and tokens.css.
+    dir: Option<String>,
+    /// Inline DESIGN.md.
+    design_md: Option<String>,
+    /// Inline tokens.css.
+    tokens_css: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum ThemeAction {
+    Export,
+    Import,
 }
 
 /// A list that may be `null`: an agent that has nothing to give often says
@@ -786,6 +801,27 @@ struct ThemeOut {
     /// and no history entry made. In every write's answer; a read has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     unchanged: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    design_md: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tokens_css: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    files: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    written: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    imported: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unmapped: Option<Vec<UnmappedOut>>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct UnmappedOut {
+    source: String,
+    name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    value: Option<String>,
+    reason: String,
 }
 
 /// The theme file of `doc`: `doc` itself when it is one; else the one Ljós
@@ -844,15 +880,216 @@ pub(crate) fn running_theme_file(store: &dyn studio_core::Store, doc: &str) -> S
     }
 }
 
-fn theme_set(studio: &Mutex<Studio>, a: ThemeArgs) -> Result<ThemeOut, SurfaceError> {
+fn design_dir(file: &str, dir: Option<&str>) -> Result<String, SurfaceError> {
+    let raw = match dir {
+        Some(d) => d.trim_end_matches('/'),
+        None => file.rsplit_once('/').map_or("", |(parent, _)| parent),
+    };
+    if raw.is_empty() || raw == "." {
+        return Ok(String::new());
+    }
+    let ok = std::path::Path::new(raw)
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)));
+    if !ok {
+        return Err(SurfaceError::new(
+            ErrorCode::PathDenied,
+            format!("`{raw}` is outside the project"),
+        ));
+    }
+    Ok(raw.to_owned())
+}
+
+fn join_rel(dir: &str, name: &str) -> String {
+    if dir.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{dir}/{name}")
+    }
+}
+
+fn theme_export(
+    ctx: &CallCtx,
+    studio: &mut Studio,
+    file: &str,
+    a: ThemeArgs,
+) -> Result<ThemeOut, SurfaceError> {
+    if a.design_md.is_some() || a.tokens_css.is_some() {
+        return Err(SurfaceError::invalid_argument(
+            "`design_md` and `tokens_css` go with `action: \"import\"`".to_owned(),
+        ));
+    }
+    if !a.dry_run && !ctx.caps.contains(Cap::Fs) {
+        return Err(denied("theme_set", Cap::Fs, ctx));
+    }
+    let dir = design_dir(file, a.dir.as_deref())?;
+    let read = studio.session.tokens(file, None).map_err(error)?;
+    let parsed = if read.exists {
+        let (text, _) = studio.session.text(&read.file).map_err(error)?;
+        Some(
+            studio_core::theme::read(&read.file, text)
+                .map_err(|e| error(studio_core::Error::Theme(e)))?,
+        )
+    } else {
+        None
+    };
+    let md_path = join_rel(&dir, studio_core::design_md::DESIGN_MD);
+    let css_path = join_rel(&dir, studio_core::design_md::TOKENS_CSS);
+    let existing_md = if ctx.caps.contains(Cap::Fs) {
+        read_optional_file(studio.session.store(), &md_path)?
+    } else {
+        None
+    };
+    let exported =
+        studio_core::design_md::export_merging(&read.file, parsed.as_ref(), existing_md.as_deref());
+    if !a.dry_run {
+        studio
+            .session
+            .store()
+            .write(&md_path, &exported.design_md)
+            .map_err(|e| error(studio_core::Error::Store(e)))?;
+        studio
+            .session
+            .store()
+            .write(&css_path, &exported.tokens_css)
+            .map_err(|e| error(studio_core::Error::Store(e)))?;
+    }
+    Ok(ThemeOut {
+        file: read.file,
+        generation: read.generation,
+        exists: None,
+        problem: None,
+        tokens: None,
+        roles: None,
+        doc: None,
+        changes: None,
+        history: None,
+        text: None,
+        unchanged: None,
+        design_md: Some(exported.design_md),
+        tokens_css: Some(exported.tokens_css),
+        files: Some(vec![md_path, css_path]),
+        written: Some(!a.dry_run),
+        imported: None,
+        unmapped: None,
+    })
+}
+
+fn read_optional_file(
+    store: &dyn studio_core::Store,
+    path: &str,
+) -> Result<Option<String>, SurfaceError> {
+    match store.read(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(studio_core::StoreError::Missing(_)) => Ok(None),
+        Err(e) => Err(error(studio_core::Error::Store(e))),
+    }
+}
+
+fn theme_import(
+    ctx: &CallCtx,
+    studio: &mut Studio,
+    file: &str,
+    a: ThemeArgs,
+) -> Result<ThemeOut, SurfaceError> {
+    let inline = a.design_md.is_some() || a.tokens_css.is_some();
+    if inline && a.dir.is_some() {
+        return Err(SurfaceError::invalid_argument(
+            "`dir` cannot be combined with inline `design_md` or `tokens_css`".to_owned(),
+        ));
+    }
+    if !inline && !ctx.caps.contains(Cap::Fs) {
+        return Err(denied("theme_set", Cap::Fs, ctx));
+    }
+    let (md, css, files) = if inline {
+        (a.design_md, a.tokens_css, Vec::new())
+    } else {
+        let dir = design_dir(file, a.dir.as_deref())?;
+        let md_path = join_rel(&dir, studio_core::design_md::DESIGN_MD);
+        let css_path = join_rel(&dir, studio_core::design_md::TOKENS_CSS);
+        let md = read_optional_file(studio.session.store(), &md_path)?;
+        let css = read_optional_file(studio.session.store(), &css_path)?;
+        let mut files = Vec::new();
+        if md.is_some() {
+            files.push(md_path.clone());
+        }
+        if css.is_some() {
+            files.push(css_path.clone());
+        }
+        if files.is_empty() {
+            return Err(SurfaceError::new(
+                ErrorCode::NotFound,
+                format!("neither {md_path} nor {css_path} exists"),
+            ));
+        }
+        (md, css, files)
+    };
+    let result = studio
+        .session
+        .import_design(file, a.generation, md.as_deref(), css.as_deref(), a.dry_run)
+        .map_err(error)?;
+    let edit = EditOut::from(result.outcome);
+    Ok(ThemeOut {
+        file: edit.doc.clone(),
+        generation: edit.generation,
+        exists: None,
+        problem: None,
+        tokens: None,
+        roles: None,
+        doc: Some(edit.doc),
+        changes: Some(edit.changes),
+        history: edit.history,
+        text: edit.text,
+        unchanged: Some(edit.unchanged),
+        design_md: None,
+        tokens_css: None,
+        files: Some(files),
+        written: None,
+        imported: Some(result.imported),
+        unmapped: Some(
+            result
+                .unmapped
+                .into_iter()
+                .map(|u| UnmappedOut {
+                    source: u.source,
+                    name: u.name,
+                    value: u.value,
+                    reason: u.reason,
+                })
+                .collect(),
+        ),
+    })
+}
+
+fn theme_set(
+    ctx: &CallCtx,
+    studio: &Mutex<Studio>,
+    a: ThemeArgs,
+) -> Result<ThemeOut, SurfaceError> {
+    if a.action.is_none() && (a.dir.is_some() || a.design_md.is_some() || a.tokens_css.is_some()) {
+        return Err(SurfaceError::invalid_argument(
+            "`dir`, `design_md` and `tokens_css` go with `action`".to_owned(),
+        ));
+    }
+    if a.action.is_some() && (a.token.is_some() || a.value.is_some() || a.variant.is_some()) {
+        return Err(SurfaceError::invalid_argument(
+            "`action` is a call of its own: no `token`, `value` or `variant` with it".to_owned(),
+        ));
+    }
     let mut studio = lock(studio);
-    let doc = a.doc.or_else(|| {
+    let doc = a.doc.clone().or_else(|| {
         crate::preview::lock(&studio.previews)
             .open
             .as_ref()
             .map(|o| o.doc.clone())
     });
     let file = running_theme_file(studio.session.store(), doc.as_deref().unwrap_or(""));
+    if let Some(action) = a.action {
+        return match action {
+            ThemeAction::Export => theme_export(ctx, &mut studio, &file, a),
+            ThemeAction::Import => theme_import(ctx, &mut studio, &file, a),
+        };
+    }
     let Some(value) = a.value else {
         let read = studio
             .session
@@ -885,6 +1122,12 @@ fn theme_set(studio: &Mutex<Studio>, a: ThemeArgs) -> Result<ThemeOut, SurfaceEr
             history: None,
             text: None,
             unchanged: None,
+            design_md: None,
+            tokens_css: None,
+            files: None,
+            written: None,
+            imported: None,
+            unmapped: None,
         });
     };
     let token = a.token.ok_or_else(|| {
@@ -917,6 +1160,12 @@ fn theme_set(studio: &Mutex<Studio>, a: ThemeArgs) -> Result<ThemeOut, SurfaceEr
         history: edit.history,
         text: edit.text,
         unchanged: Some(edit.unchanged),
+        design_md: None,
+        tokens_css: None,
+        files: None,
+        written: None,
+        imported: None,
+        unmapped: None,
     })
 }
 
@@ -2649,14 +2898,14 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
         .with(
             ToolDef::new::<ThemeArgs>(
                 "theme_set",
-                "Read Ljos.Design's tokens, the module's value beside the theme file's; or set one in that file (made if none), the rest kept byte for byte. A theme Ljós refuses is refused.",
+                "Read or set Ljos.Design tokens in theme.json (made if none, rest kept), or export/import DESIGN.md and tokens.css (file export/import needs fs). Invalid themes are refused.",
             )
             .answers::<ThemeOut>()
             .requires(Cap::Mutate)
             .annotated(DESTRUCTIVE),
             typed({
                 let studio = s();
-                move |_, a: ThemeArgs| theme_set(&studio, a)
+                move |ctx: &CallCtx, a: ThemeArgs| theme_set(ctx, &studio, a)
             }),
         )
 }
