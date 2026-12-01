@@ -144,14 +144,10 @@ jobs:
       - run: git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
       - run: pnpm install --frozen-lockfile
         working-directory: ljos-web
-      # Its system packages come from Ubuntu's mirrors, which now and then
-      # time out and say nothing about the change: three tries.
-      - run: |
-          for try in 1 2 3; do
-            pnpm --filter ljos-web-example-web exec playwright install --with-deps chromium && exit 0
-            sleep 30
-          done
-          exit 1
+      # No `--with-deps`: the runner has Chromium's libraries, and all it
+      # would add is extra fonts from Ubuntu's mirrors, whose timeouts failed
+      # this job before any test ran.
+      - run: pnpm --filter ljos-web-example-web exec playwright install chromium
         working-directory: ljos-web
       # rustup's wasm target, ljos and wasm-bindgen, as in `gates`.
       - run: mise run setup
