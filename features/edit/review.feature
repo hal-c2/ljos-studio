@@ -318,6 +318,41 @@ Feature: Design review comments sit on objects, in the sidecar
       Then the answer's "/comments" has 1 entries
       And the answer's "/comments/0/box" is absent
 
+    Scenario: While the text does not parse, pins are listed without boxes
+      Given the agent has called the tool "review" with:
+        """json
+        {"action": "add", "doc": "Main.qml", "node": {"id": "title"}, "text": "Too small"}
+        """
+      When somebody writes the file "Main.qml":
+        """qml
+        import QtQuick
+
+        Item {
+        """
+      And the agent calls the tool "review" with:
+        """json
+        {"action": "list", "doc": "Main.qml", "boxes": true}
+        """
+      Then the answer's "/comments" has 1 entries
+      And the answer's "/comments/0/box" is absent
+      And the answer's "/comments/0/source" is absent
+
+    @disk
+    Scenario: A pin made through a link is on the document it leads to
+      Given the link "Link.qml" leads to "Main.qml"
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "add", "doc": "Link.qml", "node": {"id": "title"}, "text": "Too small"}
+        """
+      Then the answer's "/comment/doc" is "Main.qml"
+      And the answer's "/comment/source/line" is 5
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list", "doc": "Link.qml", "node": {"id": "title"}}
+        """
+      Then the answer's "/comments" has 1 entries
+      And the answer's "/comments/0/source/line" is 5
+
   Rule: A comment is deleted
 
     Scenario: A deleted comment is gone from the sidecar's list

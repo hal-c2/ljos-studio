@@ -3112,6 +3112,10 @@ impl Session {
         if let Some(why) = &self.review().unreadable {
             return Err(Error::ReviewUnreadable(why.clone()));
         }
+        // Comments are on a file, by its own name and not a link's to it.
+        // One that went is asked for by the name it had.
+        let doc = doc.map(|d| self.canonical(d).unwrap_or_else(|_| d.to_owned()));
+        let doc = doc.as_deref();
         let docs: Vec<String> = {
             let review = self.review();
             let mut docs: Vec<String> = review
@@ -3149,6 +3153,7 @@ impl Session {
     ) -> Result<CommentView, Error> {
         let text = note_text(text)?;
         self.refresh_review();
+        let doc = &self.canonical(doc)?;
         self.sync(doc)?;
         self.look_up(doc);
         let (handle, node) = self.resolve_now(doc, address)?;
@@ -3304,6 +3309,7 @@ impl Session {
     /// Where the object `handle` names is written in `doc` as it is now;
     /// none while the text does not parse, or once the object is gone.
     pub fn source_of(&mut self, doc: &str, handle: &str) -> Option<Source> {
+        let doc = &self.canonical(doc).ok()?;
         let (_, node) = self.resolve(doc, &Address::Node(handle.to_owned())).ok()?;
         let held = self.docs.get(doc)?;
         let at = |byte: usize| {
