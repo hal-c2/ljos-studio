@@ -208,9 +208,26 @@ fn role_index() -> &'static RoleIndex {
 /// Exports the active tokens for `theme_file` (with parsed `theme`, if any)
 /// into `DESIGN.md` and `tokens.css`.
 pub fn export(theme_file: &str, theme: Option<&Theme>) -> Exported {
+    export_merging(theme_file, theme, None)
+}
+
+/// Exports the active tokens for `theme_file` into `DESIGN.md` and
+/// `tokens.css`. When `existing_design_md` is given, authored prose (sections
+/// 1, 3–9, and any extra author sections) is preserved verbatim while only the
+/// generated token tables and header metadata lines are refreshed.
+pub fn export_merging(
+    theme_file: &str,
+    theme: Option<&Theme>,
+    existing_design_md: Option<&str>,
+) -> Exported {
     let all = theme::tokens(theme, None);
     let tokens_css = render_tokens_css(theme_file, &all);
-    let design_md = render_design_md(theme_file, &all);
+    let design_md = match existing_design_md {
+        Some(existing) if !existing.trim().is_empty() => {
+            merge_design_md(existing, theme_file, &all)
+        }
+        _ => render_design_md(theme_file, &all),
+    };
     Exported {
         design_md,
         tokens_css,
@@ -329,43 +346,29 @@ fn render_tokens_css(theme_file: &str, tokens: &[Token]) -> String {
     out
 }
 
-fn render_design_md(theme_file: &str, tokens: &[Token]) -> String {
-    let idx = role_index();
-    let by_token: HashMap<&str, &Token> = tokens.iter().map(|t| (t.token.as_str(), t)).collect();
-    let override_count = tokens.iter().filter(|t| t.theme.is_some()).count();
-
-    let mut out = String::new();
-    out.push_str("# Design System\n\n");
-    let _ = writeln!(
-        out,
-        "> Portable design contract exported by Ljós Studio from `{theme_file}`."
-    );
-    out.push_str("> Machine-readable custom properties live in `tokens.css`.\n\n");
-
-    let _ = writeln!(out, "## {}\n", SECTIONS[0]);
-    let _ = writeln!(
-        out,
+fn render_source_theme_line(theme_file: &str, override_count: usize) -> String {
+    format!(
         "- **Source theme**: `{theme_file}` ({override_count} overridden {})",
         if override_count == 1 {
             "token"
         } else {
             "tokens"
         }
-    );
-    if let Some(seed) = by_token.get("Colors.seedHue") {
-        let val = format_number_json(effective_value(seed));
-        let _ = writeln!(
-            out,
-            "- **Seed hue**: `{val}` (`Colors.seedHue` / `--color-seed-hue`)"
-        );
-    }
-    out.push_str(
-        "\n<!-- Describe the brand personality, visual mood, and aesthetic direction here. -->\n\n",
-    );
+    )
+}
 
-    let _ = writeln!(out, "## {}\n", SECTIONS[1]);
+fn render_seed_hue_line(by_token: &HashMap<&str, &Token>) -> Option<String> {
+    by_token.get("Colors.seedHue").map(|seed| {
+        let val = format_number_json(effective_value(seed));
+        format!("- **Seed hue**: `{val}` (`Colors.seedHue` / `--color-seed-hue`)")
+    })
+}
+
+fn render_color_table(tokens: &[Token]) -> String {
+    let idx = role_index();
+    let mut out = String::new();
     out.push_str("| Token | CSS Variable | Light | Dark | Light High | Dark High | Source |\n");
-    out.push_str("| --- | --- | --- | --- | --- | --- | --- |\n");
+    out.push_str("| --- | --- | --- | --- | --- | --- | --- |");
     for tok in tokens {
         let Some(&i) = idx.by_token.get(&tok.token) else {
             continue;
@@ -379,9 +382,9 @@ fn render_design_md(theme_file: &str, tokens: &[Token]) -> String {
         } else {
             "module"
         };
-        let _ = writeln!(
+        let _ = write!(
             out,
-            "| `{}` | `{}` | `{}` | `{}` | `{}` | `{}` | {} |",
+            "\n| `{}` | `{}` | `{}` | `{}` | `{}` | `{}` | {} |",
             tok.token,
             meta.css_var,
             effective_color(tok, "light"),
@@ -391,11 +394,13 @@ fn render_design_md(theme_file: &str, tokens: &[Token]) -> String {
             source
         );
     }
-    out.push('\n');
+    out
+}
 
-    let _ = writeln!(out, "## {}\n", SECTIONS[2]);
+fn render_typography_table(tokens: &[Token], by_token: &HashMap<&str, &Token>) -> String {
+    let mut out = String::new();
     out.push_str("| Step | Size | Line Height | Weight | CSS Variables | Source |\n");
-    out.push_str("| --- | --- | --- | --- | --- | --- |\n");
+    out.push_str("| --- | --- | --- | --- | --- | --- |");
     let mut seen_steps = BTreeSet::new();
     for tok in tokens {
         let Some(rest) = tok.token.strip_prefix("Typography.") else {
@@ -425,19 +430,19 @@ fn render_design_md(theme_file: &str, tokens: &[Token]) -> String {
             .flatten()
             .any(|t| t.theme.is_some());
         let source = if customized { "theme" } else { "module" };
-        let _ = writeln!(
+        let _ = write!(
             out,
-            "| `{step}` | `{size}` | `{lh}` | `{wt}` | `--font-size-{kebab}`, `--line-height-{kebab}`, `--font-weight-{kebab}` | {source} |"
+            "\n| `{step}` | `{size}` | `{lh}` | `{wt}` | `--font-size-{kebab}`, `--line-height-{kebab}`, `--font-weight-{kebab}` | {source} |"
         );
     }
-    out.push_str(
-        "\n<!-- Specify font families, fallback stacks, and typographic pairing rules here. -->\n\n",
-    );
+    out
+}
 
-    let _ = writeln!(out, "## {}\n", SECTIONS[3]);
-    out.push_str("### Motion & Interaction Tokens\n\n");
+fn render_motion_table(tokens: &[Token]) -> String {
+    let idx = role_index();
+    let mut out = String::new();
     out.push_str("| Token | CSS Variable | Value | Source |\n");
-    out.push_str("| --- | --- | --- | --- |\n");
+    out.push_str("| --- | --- | --- | --- |");
     for tok in tokens {
         let Some(&i) = idx.by_token.get(&tok.token) else {
             continue;
@@ -451,22 +456,23 @@ fn render_design_md(theme_file: &str, tokens: &[Token]) -> String {
         } else {
             "module"
         };
-        let _ = writeln!(
+        let _ = write!(
             out,
-            "| `{}` | `{}` | `{}` | {} |",
+            "\n| `{}` | `{}` | `{}` | {} |",
             tok.token,
             meta.css_var,
             format_css_value(meta.kind, effective_value(tok)),
             source
         );
     }
-    out.push_str(
-        "\n<!-- Document button, input, card, badge, modal recipes and border radii here. -->\n\n",
-    );
+    out
+}
 
-    let _ = writeln!(out, "## {}\n", SECTIONS[4]);
+fn render_spacing_table(tokens: &[Token]) -> String {
+    let idx = role_index();
+    let mut out = String::new();
     out.push_str("| Token | CSS Variable | Value | Source |\n");
-    out.push_str("| --- | --- | --- | --- |\n");
+    out.push_str("| --- | --- | --- | --- |");
     for tok in tokens {
         let Some(&i) = idx.by_token.get(&tok.token) else {
             continue;
@@ -480,22 +486,22 @@ fn render_design_md(theme_file: &str, tokens: &[Token]) -> String {
         } else {
             "module"
         };
-        let _ = writeln!(
+        let _ = write!(
             out,
-            "| `{}` | `{}` | `{}` | {} |",
+            "\n| `{}` | `{}` | `{}` | {} |",
             tok.token,
             meta.css_var,
             format_css_value(meta.kind, effective_value(tok)),
             source
         );
     }
-    out.push_str(
-        "\n<!-- Document page grids, container max-widths, and whitespace hierarchy here. -->\n\n",
-    );
+    out
+}
 
-    let _ = writeln!(out, "## {}\n", SECTIONS[5]);
+fn render_elevation_table(by_token: &HashMap<&str, &Token>) -> String {
+    let mut out = String::new();
     out.push_str("| Role | Token | Light | Dark |\n");
-    out.push_str("| --- | --- | --- | --- |\n");
+    out.push_str("| --- | --- | --- | --- |");
     for (label, name) in [
         ("Canvas", "Colors.canvas"),
         ("Surface", "Colors.surface"),
@@ -506,32 +512,609 @@ fn render_design_md(theme_file: &str, tokens: &[Token]) -> String {
         ("Shadow", "Colors.shadow"),
     ] {
         if let Some(tok) = by_token.get(name) {
-            let _ = writeln!(
+            let _ = write!(
                 out,
-                "| {label} | `{name}` | `{}` | `{}` |",
+                "\n| {label} | `{name}` | `{}` | `{}` |",
                 effective_color(tok, "light"),
                 effective_color(tok, "dark"),
             );
         }
     }
-    out.push_str(
-        "\n<!-- Document elevation tiers, shadow offsets/blurs, and z-index layers here. -->\n\n",
-    );
+    out
+}
 
-    let _ = writeln!(out, "## {}\n", SECTIONS[6]);
-    out.push_str(
-        "<!-- Add brand-specific visual and copy do's and don'ts here. Ljos.Design enforces WCAG contrast automatically. -->\n\n",
-    );
+fn render_standard_section(
+    section_idx: usize,
+    theme_file: &str,
+    tokens: &[Token],
+    by_token: &HashMap<&str, &Token>,
+    override_count: usize,
+) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "## {}\n", SECTIONS[section_idx]);
+    match section_idx {
+        0 => {
+            let _ = writeln!(
+                out,
+                "{}",
+                render_source_theme_line(theme_file, override_count)
+            );
+            if let Some(seed_line) = render_seed_hue_line(by_token) {
+                let _ = writeln!(out, "{seed_line}");
+            }
+            out.push_str(
+                "\n<!-- Describe the brand personality, visual mood, and aesthetic direction here. -->",
+            );
+        }
+        1 => {
+            out.push_str(&render_color_table(tokens));
+        }
+        2 => {
+            out.push_str(&render_typography_table(tokens, by_token));
+            out.push_str(
+                "\n\n<!-- Specify font families, fallback stacks, and typographic pairing rules here. -->",
+            );
+        }
+        3 => {
+            out.push_str("### Motion & Interaction Tokens\n\n");
+            out.push_str(&render_motion_table(tokens));
+            out.push_str(
+                "\n\n<!-- Document button, input, card, badge, modal recipes and border radii here. -->",
+            );
+        }
+        4 => {
+            out.push_str(&render_spacing_table(tokens));
+            out.push_str(
+                "\n\n<!-- Document page grids, container max-widths, and whitespace hierarchy here. -->",
+            );
+        }
+        5 => {
+            out.push_str(&render_elevation_table(by_token));
+            out.push_str(
+                "\n\n<!-- Document elevation tiers, shadow offsets/blurs, and z-index layers here. -->",
+            );
+        }
+        6 => {
+            out.push_str(
+                "<!-- Add brand-specific visual and copy do's and don'ts here. Ljos.Design enforces WCAG contrast automatically. -->",
+            );
+        }
+        7 => {
+            out.push_str(
+                "<!-- Document responsive breakpoints (Studio previews: Desktop 1280x800, Tablet 820x1180, Phone 390x844) and layout adaptations here. -->",
+            );
+        }
+        8 => {
+            out.push_str(
+                "<!-- Add project-specific coding agent instructions here. Reference tokens.css (--color-*, --spacing-*, --font-size-*, --line-height-*, --font-weight-*, --motion-*) or Ljos.Design singletons in QML. -->",
+            );
+        }
+        _ => {}
+    }
+    out
+}
 
-    let _ = writeln!(out, "## {}\n", SECTIONS[7]);
-    out.push_str(
-        "<!-- Document responsive breakpoints (Studio previews: Desktop 1280x800, Tablet 820x1180, Phone 390x844) and layout adaptations here. -->\n\n",
-    );
+fn render_design_md(theme_file: &str, tokens: &[Token]) -> String {
+    let by_token: HashMap<&str, &Token> = tokens.iter().map(|t| (t.token.as_str(), t)).collect();
+    let override_count = tokens.iter().filter(|t| t.theme.is_some()).count();
 
-    let _ = writeln!(out, "## {}\n", SECTIONS[8]);
-    out.push_str(
-        "<!-- Add project-specific coding agent instructions here. Reference tokens.css (--color-*, --spacing-*, --font-size-*, --line-height-*, --font-weight-*, --motion-*) or Ljos.Design singletons in QML. -->\n",
+    let mut out = String::new();
+    out.push_str("# Design System\n\n");
+    let _ = writeln!(
+        out,
+        "> Portable design contract exported by Ljós Studio from `{theme_file}`."
     );
+    out.push_str("> Machine-readable custom properties live in `tokens.css`.\n");
+
+    for idx in 0..SECTIONS.len() {
+        out.push('\n');
+        out.push_str(&render_standard_section(
+            idx,
+            theme_file,
+            tokens,
+            &by_token,
+            override_count,
+        ));
+        out.push('\n');
+    }
+
+    out
+}
+
+#[derive(Clone, Copy)]
+struct LineSpan {
+    start: usize,
+    content_end: usize,
+    end: usize,
+}
+
+fn line_spans(text: &str) -> Vec<LineSpan> {
+    let bytes = text.as_bytes();
+    let mut spans = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let start = i;
+        while i < bytes.len() && bytes[i] != b'\n' {
+            i += 1;
+        }
+        let content_end = if i > start && bytes[i - 1] == b'\r' {
+            i - 1
+        } else {
+            i
+        };
+        if i < bytes.len() && bytes[i] == b'\n' {
+            i += 1;
+        }
+        spans.push(LineSpan {
+            start,
+            content_end,
+            end: i,
+        });
+    }
+    spans
+}
+
+fn is_fence_delim(trimmed: &str) -> Option<char> {
+    if trimmed.starts_with("```") {
+        Some('`')
+    } else if trimmed.starts_with("~~~") {
+        Some('~')
+    } else {
+        None
+    }
+}
+
+struct ExistingSection<'a> {
+    heading_line: &'a str,
+    title: &'a str,
+    body: &'a str,
+}
+
+fn split_h2_sections(text: &str) -> (&str, Vec<ExistingSection<'_>>) {
+    let spans = line_spans(text);
+    let mut headings: Vec<(usize, usize, &str)> = Vec::new();
+    let mut fence: Option<char> = None;
+    let mut in_comment = false;
+
+    for span in &spans {
+        let line = &text[span.start..span.content_end];
+        let trimmed = line.trim();
+        if let Some(delim) = is_fence_delim(trimmed) {
+            match fence {
+                Some(open) if open == delim => fence = None,
+                None => fence = Some(delim),
+                _ => {}
+            }
+            continue;
+        }
+        if fence.is_some() {
+            continue;
+        }
+        if in_comment {
+            if trimmed.contains("-->") {
+                in_comment = false;
+            }
+            continue;
+        }
+        if trimmed.starts_with("<!--") {
+            if !trimmed.contains("-->") {
+                in_comment = true;
+            }
+            continue;
+        }
+        if let Some(title) = trimmed.strip_prefix("## ") {
+            headings.push((span.start, span.end, title.trim()));
+        }
+    }
+
+    let Some(&(first_start, _, _)) = headings.first() else {
+        return (text, Vec::new());
+    };
+    let preamble = &text[..first_start];
+    let mut sections = Vec::with_capacity(headings.len());
+    for (idx, &(start, end, title)) in headings.iter().enumerate() {
+        let body_end = headings
+            .get(idx + 1)
+            .map_or(text.len(), |&(next_start, _, _)| next_start);
+        sections.push(ExistingSection {
+            heading_line: &text[start..end],
+            title,
+            body: &text[end..body_end],
+        });
+    }
+    (preamble, sections)
+}
+
+fn match_standard_section(title: &str) -> Option<usize> {
+    let norm = title.trim();
+    let unnumbered = strip_section_number(norm);
+    SECTIONS.iter().position(|expected| {
+        norm.eq_ignore_ascii_case(expected)
+            || unnumbered.eq_ignore_ascii_case(strip_section_number(expected))
+    })
+}
+
+fn strip_section_number(title: &str) -> &str {
+    let bytes = title.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i > 0 && i < bytes.len() && bytes[i] == b'.' {
+        title[i + 1..].trim_start()
+    } else {
+        title
+    }
+}
+
+fn with_eol(text: &str, eol: &str) -> String {
+    if eol == "\n" {
+        text.to_owned()
+    } else {
+        text.replace('\n', eol)
+    }
+}
+
+fn merge_section_one(body: &str, source_line: &str, seed_line: Option<&str>) -> String {
+    let spans = line_spans(body);
+    let mut replacements: Vec<(usize, usize, String)> = Vec::new();
+    let mut fence: Option<char> = None;
+    let mut in_comment = false;
+
+    for span in &spans {
+        let line = &body[span.start..span.content_end];
+        let trimmed = line.trim();
+        if let Some(delim) = is_fence_delim(trimmed) {
+            match fence {
+                Some(open) if open == delim => fence = None,
+                None => fence = Some(delim),
+                _ => {}
+            }
+            continue;
+        }
+        if fence.is_some() {
+            continue;
+        }
+        if in_comment {
+            if trimmed.contains("-->") {
+                in_comment = false;
+            }
+            continue;
+        }
+        if trimmed.starts_with("<!--") {
+            if !trimmed.contains("-->") {
+                in_comment = true;
+            }
+            continue;
+        }
+        if let Some(rest) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+            && let Some((label, _)) = parse_bold_bullet(rest)
+        {
+            let lower = label.to_ascii_lowercase();
+            if lower == "source theme" {
+                replacements.push((span.start, span.content_end, source_line.to_owned()));
+            } else if lower == "seed hue"
+                && let Some(seed) = seed_line
+            {
+                replacements.push((span.start, span.content_end, seed.to_owned()));
+            }
+        }
+    }
+
+    if replacements.is_empty() {
+        return body.to_owned();
+    }
+
+    let mut out = String::with_capacity(body.len() + 64);
+    let mut cursor = 0;
+    for (start, end, replacement) in replacements {
+        out.push_str(&body[cursor..start]);
+        out.push_str(&replacement);
+        cursor = end;
+    }
+    out.push_str(&body[cursor..]);
+    out
+}
+
+struct TableSpan<'a> {
+    start: usize,
+    end: usize,
+    headers: Vec<String>,
+    rows: Vec<&'a str>,
+    preceding_h3: Option<&'a str>,
+}
+
+fn find_md_tables(body: &str) -> Vec<TableSpan<'_>> {
+    let spans = line_spans(body);
+    let mut tables = Vec::new();
+    let mut fence: Option<char> = None;
+    let mut in_comment = false;
+    let mut last_h3: Option<&str> = None;
+    let mut i = 0;
+
+    while i < spans.len() {
+        let span = spans[i];
+        let line = &body[span.start..span.content_end];
+        let trimmed = line.trim();
+
+        if let Some(delim) = is_fence_delim(trimmed) {
+            match fence {
+                Some(open) if open == delim => fence = None,
+                None => fence = Some(delim),
+                _ => {}
+            }
+            i += 1;
+            continue;
+        }
+        if fence.is_some() {
+            i += 1;
+            continue;
+        }
+        if in_comment {
+            if trimmed.contains("-->") {
+                in_comment = false;
+            }
+            i += 1;
+            continue;
+        }
+        if trimmed.starts_with("<!--") {
+            if !trimmed.contains("-->") {
+                in_comment = true;
+            }
+            i += 1;
+            continue;
+        }
+        if let Some(h3) = trimmed.strip_prefix("### ") {
+            last_h3 = Some(h3.trim());
+            i += 1;
+            continue;
+        }
+
+        if trimmed.starts_with('|') && trimmed.ends_with('|') {
+            let table_start = span.start;
+            let mut j = i;
+            while j < spans.len() {
+                let t = body[spans[j].start..spans[j].content_end].trim();
+                if t.starts_with('|') && t.ends_with('|') {
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            if j - i >= 2 {
+                let header_line = body[spans[i].start..spans[i].content_end].trim();
+                let sep_line = body[spans[i + 1].start..spans[i + 1].content_end].trim();
+                let sep = split_md_row(sep_line);
+                if is_md_separator(&sep) {
+                    let headers = split_md_row(header_line)
+                        .into_iter()
+                        .map(|h| h.to_ascii_lowercase())
+                        .collect();
+                    let rows = spans[i + 2..j]
+                        .iter()
+                        .map(|s| body[s.start..s.content_end].trim())
+                        .collect();
+                    tables.push(TableSpan {
+                        start: table_start,
+                        end: spans[j - 1].content_end,
+                        headers,
+                        rows,
+                        preceding_h3: last_h3,
+                    });
+                }
+            }
+            i = j;
+            continue;
+        }
+
+        if !trimmed.is_empty() {
+            last_h3 = None;
+        }
+        i += 1;
+    }
+
+    tables
+}
+
+fn has_header(headers: &[String], names: &[&str]) -> bool {
+    headers.iter().any(|h| names.contains(&h.as_str()))
+}
+
+fn is_color_palette_table(t: &TableSpan<'_>) -> bool {
+    has_header(&t.headers, &["light"])
+        && has_header(
+            &t.headers,
+            &["token", "role", "css variable", "css var", "variable"],
+        )
+}
+
+fn is_typography_table(t: &TableSpan<'_>) -> bool {
+    has_header(&t.headers, &["step"])
+        && has_header(&t.headers, &["size"])
+        && has_header(&t.headers, &["line height", "line-height"])
+        && has_header(&t.headers, &["weight"])
+}
+
+fn is_motion_table(t: &TableSpan<'_>) -> bool {
+    let header_ok = has_header(&t.headers, &["value"])
+        && has_header(
+            &t.headers,
+            &["token", "css variable", "css var", "variable"],
+        );
+    if !header_ok {
+        return false;
+    }
+    let h3_motion = t
+        .preceding_h3
+        .is_some_and(|h| h.to_ascii_lowercase().contains("motion"));
+    let row_motion = t
+        .rows
+        .iter()
+        .any(|r| r.contains("Motion.") || r.contains("--motion-"));
+    h3_motion || row_motion
+}
+
+fn is_spacing_table(t: &TableSpan<'_>) -> bool {
+    let header_ok = has_header(&t.headers, &["value"])
+        && has_header(
+            &t.headers,
+            &["token", "css variable", "css var", "variable"],
+        );
+    if !header_ok {
+        return false;
+    }
+    let row_spacing = t
+        .rows
+        .iter()
+        .any(|r| r.contains("Spacing.") || r.contains("--spacing-"));
+    let empty_canonical = t.rows.is_empty()
+        && has_header(&t.headers, &["token"])
+        && has_header(&t.headers, &["css variable"]);
+    row_spacing || empty_canonical
+}
+
+fn is_elevation_table(t: &TableSpan<'_>) -> bool {
+    let header_ok =
+        has_header(&t.headers, &["light"]) && has_header(&t.headers, &["token", "role"]);
+    if !header_ok {
+        return false;
+    }
+    let row_colors = t.rows.iter().any(|r| r.contains("Colors."));
+    let canonical = t.rows.is_empty()
+        && has_header(&t.headers, &["role"])
+        && has_header(&t.headers, &["token"])
+        && has_header(&t.headers, &["dark"]);
+    row_colors || canonical
+}
+
+fn replace_or_prepend_table(
+    body: &str,
+    predicate: impl Fn(&TableSpan<'_>) -> bool,
+    new_table: &str,
+    prepend_block: &str,
+    eol: &str,
+) -> String {
+    let tables = find_md_tables(body);
+    if let Some(found) = tables.into_iter().find(predicate) {
+        let mut out = String::with_capacity(body.len() + new_table.len());
+        out.push_str(&body[..found.start]);
+        out.push_str(&with_eol(new_table, eol));
+        out.push_str(&body[found.end..]);
+        return out;
+    }
+
+    let block = with_eol(prepend_block, eol);
+    let trimmed_start = body.trim_start_matches(['\r', '\n']);
+    if trimmed_start.trim().is_empty() {
+        format!("{eol}{block}{eol}{eol}")
+    } else {
+        format!("{eol}{block}{eol}{eol}{trimmed_start}")
+    }
+}
+
+fn merge_design_md(existing: &str, theme_file: &str, tokens: &[Token]) -> String {
+    let by_token: HashMap<&str, &Token> = tokens.iter().map(|t| (t.token.as_str(), t)).collect();
+    let override_count = tokens.iter().filter(|t| t.theme.is_some()).count();
+    let eol = if existing.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+
+    let (preamble, sections) = split_h2_sections(existing);
+    let mut seen = [false; SECTIONS.len()];
+    let mut out = String::with_capacity(existing.len() + 1024);
+    out.push_str(preamble);
+
+    let source_line = render_source_theme_line(theme_file, override_count);
+    let seed_line = render_seed_hue_line(&by_token);
+
+    for sec in sections {
+        out.push_str(sec.heading_line);
+        let Some(idx) = match_standard_section(sec.title) else {
+            out.push_str(sec.body);
+            continue;
+        };
+        seen[idx] = true;
+        match idx {
+            0 => out.push_str(&merge_section_one(
+                sec.body,
+                &source_line,
+                seed_line.as_deref(),
+            )),
+            1 => {
+                let table = render_color_table(tokens);
+                out.push_str(&replace_or_prepend_table(
+                    sec.body,
+                    is_color_palette_table,
+                    &table,
+                    &table,
+                    eol,
+                ));
+            }
+            2 => {
+                let table = render_typography_table(tokens, &by_token);
+                out.push_str(&replace_or_prepend_table(
+                    sec.body,
+                    is_typography_table,
+                    &table,
+                    &table,
+                    eol,
+                ));
+            }
+            3 => {
+                let table = render_motion_table(tokens);
+                let prepend = format!("### Motion & Interaction Tokens\n\n{table}");
+                out.push_str(&replace_or_prepend_table(
+                    sec.body,
+                    is_motion_table,
+                    &table,
+                    &prepend,
+                    eol,
+                ));
+            }
+            4 => {
+                let table = render_spacing_table(tokens);
+                out.push_str(&replace_or_prepend_table(
+                    sec.body,
+                    is_spacing_table,
+                    &table,
+                    &table,
+                    eol,
+                ));
+            }
+            5 => {
+                let table = render_elevation_table(&by_token);
+                out.push_str(&replace_or_prepend_table(
+                    sec.body,
+                    is_elevation_table,
+                    &table,
+                    &table,
+                    eol,
+                ));
+            }
+            _ => out.push_str(sec.body),
+        }
+    }
+
+    for (idx, present) in seen.iter().enumerate() {
+        if *present {
+            continue;
+        }
+        if !out.is_empty() {
+            if !out.ends_with('\n') {
+                out.push_str(eol);
+            }
+            if !out.ends_with("\n\n") && !out.ends_with("\r\n\r\n") {
+                out.push_str(eol);
+            }
+        }
+        let rendered = render_standard_section(idx, theme_file, tokens, &by_token, override_count);
+        out.push_str(&with_eol(&rendered, eol));
+        out.push_str(eol);
+    }
 
     out
 }
@@ -1901,5 +2484,160 @@ mod tests {
                 .any(|e| e.message.contains("contrast") || e.message.contains(":1")),
             "{err:?}"
         );
+    }
+
+    #[test]
+    fn merge_unchanged_export_is_byte_for_byte_identical() {
+        let before = "{\n  \"Colors\": {\n    \"seedHue\": 220,\n    \"accent\": { \"light\": \"#6a1b9a\", \"dark\": \"#9c4dc4\" }\n  },\n  \"Spacing\": { \"md\": 20 }\n}\n";
+        let parsed = theme::check("app/theme.json", before).unwrap();
+        let first = export("app/theme.json", Some(&parsed));
+        let second = export_merging("app/theme.json", Some(&parsed), Some(&first.design_md));
+        assert_eq!(second.design_md, first.design_md);
+        assert_eq!(second.tokens_css, first.tokens_css);
+    }
+
+    #[test]
+    fn merge_preserves_authored_prose_and_extra_sections_while_updating_tables() {
+        let initial = export("theme.json", None);
+        let mut authored = initial.design_md.clone();
+        authored = authored
+            .replace(
+                "<!-- Describe the brand personality, visual mood, and aesthetic direction here. -->",
+                "Quiet editorial clarity with crisp ink contrast.",
+            )
+            .replace(
+                "<!-- Specify font families, fallback stacks, and typographic pairing rules here. -->",
+                "Use Inter for UI copy and JetBrains Mono for tabular metrics.",
+            )
+            .replace(
+                "<!-- Document button, input, card, badge, modal recipes and border radii here. -->",
+                "Primary buttons use 8px radius.\n\n| Component | Radius |\n| --- | --- |\n| Button | 8px |",
+            )
+            .replace(
+                "<!-- Document page grids, container max-widths, and whitespace hierarchy here. -->",
+                "12-column grid capped at 1200px.",
+            )
+            .replace(
+                "<!-- Document elevation tiers, shadow offsets/blurs, and z-index layers here. -->",
+                "Modals sit at z-index 400.",
+            )
+            .replace(
+                "<!-- Add brand-specific visual and copy do's and don'ts here. Ljos.Design enforces WCAG contrast automatically. -->",
+                "- Do keep body copy at 65ch max.\n- Don't mix rounded and sharp corners.",
+            )
+            .replace(
+                "<!-- Document responsive breakpoints (Studio previews: Desktop 1280x800, Tablet 820x1180, Phone 390x844) and layout adaptations here. -->",
+                "Collapse the sidebar into a drawer below 820px.",
+            )
+            .replace(
+                "<!-- Add project-specific coding agent instructions here. Reference tokens.css (--color-*, --spacing-*, --font-size-*, --line-height-*, --font-weight-*, --motion-*) or Ljos.Design singletons in QML. -->",
+                "Always reference Ljos.Design singletons instead of hex literals.",
+            );
+        authored
+            .push_str("\n## 10. Iconography\n\nUse 1.5px stroke Lucide icons at 16px and 20px.\n");
+
+        let updated_json = r##"{
+  "Colors": {
+    "seedHue": 30,
+    "accent": { "light": "#6a1b9a", "dark": "#9c4dc4" }
+  },
+  "Spacing": { "md": 24 },
+  "Typography": { "bodySize": 16 },
+  "Motion": { "enterSmallFrequent": 140 }
+}"##;
+        let updated_theme = theme::check("theme.json", updated_json).unwrap();
+        let merged = export_merging("theme.json", Some(&updated_theme), Some(&authored));
+
+        assert!(
+            merged
+                .design_md
+                .contains("Quiet editorial clarity with crisp ink contrast.")
+        );
+        assert!(
+            merged
+                .design_md
+                .contains("Use Inter for UI copy and JetBrains Mono for tabular metrics.")
+        );
+        assert!(merged.design_md.contains("Primary buttons use 8px radius."));
+        assert!(merged.design_md.contains("| Component | Radius |"));
+        assert!(merged.design_md.contains("| Button | 8px |"));
+        assert!(
+            merged
+                .design_md
+                .contains("12-column grid capped at 1200px.")
+        );
+        assert!(merged.design_md.contains("Modals sit at z-index 400."));
+        assert!(
+            merged
+                .design_md
+                .contains("- Do keep body copy at 65ch max.")
+        );
+        assert!(
+            merged
+                .design_md
+                .contains("Collapse the sidebar into a drawer below 820px.")
+        );
+        assert!(
+            merged
+                .design_md
+                .contains("Always reference Ljos.Design singletons instead of hex literals.")
+        );
+        assert!(
+            merged.design_md.contains(
+                "## 10. Iconography\n\nUse 1.5px stroke Lucide icons at 16px and 20px.\n"
+            )
+        );
+
+        assert!(merged.design_md.contains("- **Seed hue**: `30`"));
+        assert!(
+            merged
+                .design_md
+                .contains("| `Colors.accent` | `--color-accent` | `#6a1b9a` | `#9c4dc4` |")
+        );
+        assert!(
+            merged
+                .design_md
+                .contains("| `Spacing.md` | `--spacing-md` | `24px` | theme |")
+        );
+        assert!(merged.design_md.contains("| `body` | `16px` |"));
+        assert!(merged.design_md.contains(
+            "| `Motion.enterSmallFrequent` | `--motion-enter-small-frequent` | `140ms` | theme |"
+        ));
+
+        let again = export_merging("theme.json", Some(&updated_theme), Some(&merged.design_md));
+        assert_eq!(again.design_md, merged.design_md);
+    }
+
+    #[test]
+    fn merge_partial_handwritten_design_md_appends_missing_sections() {
+        let handwritten = "# Brand Guide\n\n## 1. Visual Theme & Atmosphere\n\nBold Swiss editorial.\n\n## 7. Do's and Don'ts\n\n- Never stretch logos.\n";
+        let merged = export_merging("theme.json", None, Some(handwritten));
+        assert!(merged.design_md.starts_with(
+            "# Brand Guide\n\n## 1. Visual Theme & Atmosphere\n\nBold Swiss editorial."
+        ));
+        assert!(
+            merged
+                .design_md
+                .contains("## 7. Do's and Don'ts\n\n- Never stretch logos.")
+        );
+        for heading in SECTIONS {
+            assert!(
+                merged.design_md.contains(&format!("## {heading}")),
+                "missing `{heading}`"
+            );
+        }
+        assert!(merged.design_md.contains("| `Colors.accent` |"));
+        assert!(merged.design_md.contains("| `Spacing.md` |"));
+    }
+
+    #[test]
+    fn merge_ignores_headings_and_tables_inside_code_fences() {
+        let initial = export("theme.json", None);
+        let authored = initial.design_md.replace(
+            "<!-- Add project-specific coding agent instructions here. Reference tokens.css (--color-*, --spacing-*, --font-size-*, --line-height-*, --font-weight-*, --motion-*) or Ljos.Design singletons in QML. -->",
+            "Example:\n\n```markdown\n## 2. Color Palette & Roles\n\n| Token | Light |\n| --- | --- |\n| fake | #123456 |\n```",
+        );
+        let merged = export_merging("theme.json", None, Some(&authored));
+        assert_eq!(merged.design_md, authored);
     }
 }

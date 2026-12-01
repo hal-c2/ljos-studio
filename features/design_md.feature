@@ -22,7 +22,7 @@ Feature: Export and import DESIGN.md and tokens.css
           color: Colors.accent
       }
       """
-    And the studio tools are connected
+    And the studio tools are connected with the capabilities "inspect, mutate, fs"
 
   Scenario: Exporting writes a nine-section DESIGN.md and tokens.css
     Given the file "app/theme.json":
@@ -207,3 +207,184 @@ Feature: Export and import DESIGN.md and tokens.css
       """
     Then the agent is refused with "path_denied"
     And nothing was written outside the project
+
+  Scenario: File export and file import require fs while dry-run export and inline import stay under mutate
+    Given the file "DESIGN.md":
+      """markdown
+      # Design System
+      """
+    And the file "tokens.css":
+      """css
+      :root { --spacing-lg: 28px; }
+      """
+    And the studio tools are connected with the capabilities "inspect, mutate"
+    When the agent calls the tool "theme_set" with:
+      """json
+      {"doc": "app/Main.qml", "action": "export"}
+      """
+    Then the agent is refused with "capability_denied"
+    And the refusal's "/details/required" is "fs"
+    When the agent calls the tool "theme_set" with:
+      """json
+      {"doc": "app/Main.qml", "action": "import"}
+      """
+    Then the agent is refused with "capability_denied"
+    And the refusal's "/details/required" is "fs"
+    And the file "theme.json" does not exist
+    When the agent calls the tool "theme_set" with:
+      """json
+      {"doc": "app/Main.qml", "action": "export", "dry_run": true}
+      """
+    Then the answer's "/written" is false
+    And the answer's "/design_md" contains "## 2. Color Palette & Roles"
+    When the agent calls the tool "theme_set" with:
+      """json
+      {
+        "doc": "app/Main.qml",
+        "action": "import",
+        "tokens_css": ":root { --spacing-lg: 28px; }"
+      }
+      """
+    Then the answer's "/unchanged" is false
+    And the answer's "/imported" lists "Spacing.lg"
+    And the file "theme.json" contains "\"lg\": 28"
+
+  Scenario: Combining dir with inline design_md or tokens_css is refused
+    When the agent calls the tool "theme_set" with:
+      """json
+      {
+        "doc": "app/Main.qml",
+        "action": "import",
+        "dir": "app",
+        "tokens_css": ":root { --spacing-lg: 28px; }"
+      }
+      """
+    Then the agent is refused with "invalid_argument"
+    And the file "theme.json" does not exist
+    When the agent calls the tool "theme_set" with:
+      """json
+      {
+        "doc": "app/Main.qml",
+        "action": "import",
+        "dir": "app",
+        "design_md": "# Design System\n"
+      }
+      """
+    Then the agent is refused with "invalid_argument"
+    And the file "theme.json" does not exist
+
+  Scenario: Re-exporting DESIGN.md merges into existing prose and updates only token tables
+    Given the file "app/theme.json":
+      """json
+      {
+        "Colors": {
+          "accent": { "light": "#6a1b9a", "dark": "#9c4dc4" }
+        },
+        "Spacing": { "md": 20 }
+      }
+      """
+    And the agent has called the tool "theme_set" with:
+      """json
+      {"doc": "app/Main.qml", "action": "export"}
+      """
+    When the file "app/DESIGN.md" is rewritten outside Studio:
+      """text
+      # Design System
+
+      > Portable design contract exported by Ljós Studio from `app/theme.json`.
+      > Machine-readable custom properties live in `tokens.css`.
+
+      ## 1. Visual Theme & Atmosphere
+
+      - **Source theme**: `app/theme.json` (2 overridden tokens)
+      - **Seed hue**: `210` (`Colors.seedHue` / `--color-seed-hue`)
+
+      Quiet editorial clarity with warm paper tones.
+
+      ## 2. Color Palette & Roles
+
+      | Token | CSS Variable | Light | Dark | Light High | Dark High | Source |
+      | --- | --- | --- | --- | --- | --- | --- |
+      | `Colors.accent` | `--color-accent` | `#6a1b9a` | `#9c4dc4` | `#52127a` | `#d896ff` | theme |
+
+      ## 3. Typography Rules
+
+      | Step | Size | Line Height | Weight | CSS Variables | Source |
+      | --- | --- | --- | --- | --- | --- |
+      | `body` | `14px` | `20px` | `400` | `--font-size-body`, `--line-height-body`, `--font-weight-body` | module |
+
+      Use Inter for UI copy and JetBrains Mono for metrics.
+
+      ## 4. Component Stylings
+
+      ### Motion & Interaction Tokens
+
+      | Token | CSS Variable | Value | Source |
+      | --- | --- | --- | --- |
+      | `Motion.enterSmallFrequent` | `--motion-enter-small-frequent` | `100ms` | module |
+
+      Primary buttons use 8px corners and bold labels.
+
+      ## 5. Layout Principles
+
+      | Token | CSS Variable | Value | Source |
+      | --- | --- | --- | --- |
+      | `Spacing.md` | `--spacing-md` | `20px` | theme |
+
+      12-column grid capped at 1200px.
+
+      ## 6. Depth & Elevation
+
+      | Role | Token | Light | Dark |
+      | --- | --- | --- | --- |
+      | Canvas | `Colors.canvas` | `#ffffff` | `#121212` |
+
+      Dialogs sit above sticky toolbars.
+
+      ## 7. Do's and Don'ts
+
+      - Do keep copy under 65 characters per line.
+
+      ## 8. Responsive Behavior
+
+      Collapse navigation into a drawer on phone widths.
+
+      ## 9. Agent Prompt Guide
+
+      Reference Ljos.Design singletons instead of literal hex values.
+
+      ## 10. Iconography
+
+      Use 1.5px stroke icons sized at 16px and 20px.
+      """
+    And the agent calls the tool "theme_set" with:
+      """json
+      {"doc": "app/Main.qml", "token": "Spacing.md", "value": 24}
+      """
+    And the agent calls the tool "theme_set" with:
+      """json
+      {"doc": "app/Main.qml", "token": "Colors.accent", "variant": "light", "value": "#1b5e20"}
+      """
+    And the agent calls the tool "theme_set" with:
+      """json
+      {"doc": "app/Main.qml", "token": "Colors.accent", "variant": "dark", "value": "#2e7d32"}
+      """
+    And the agent calls the tool "theme_set" with:
+      """json
+      {"doc": "app/Main.qml", "action": "export"}
+      """
+    Then the answer's "/written" is true
+    And the file "app/DESIGN.md" contains "Quiet editorial clarity with warm paper tones."
+    And the file "app/DESIGN.md" contains "Use Inter for UI copy and JetBrains Mono for metrics."
+    And the file "app/DESIGN.md" contains "Primary buttons use 8px corners and bold labels."
+    And the file "app/DESIGN.md" contains "12-column grid capped at 1200px."
+    And the file "app/DESIGN.md" contains "Dialogs sit above sticky toolbars."
+    And the file "app/DESIGN.md" contains "- Do keep copy under 65 characters per line."
+    And the file "app/DESIGN.md" contains "Collapse navigation into a drawer on phone widths."
+    And the file "app/DESIGN.md" contains "Reference Ljos.Design singletons instead of literal hex values."
+    And the file "app/DESIGN.md" contains "## 10. Iconography"
+    And the file "app/DESIGN.md" contains "Use 1.5px stroke icons sized at 16px and 20px."
+    And the file "app/DESIGN.md" contains "#1b5e20"
+    And the file "app/DESIGN.md" contains "#2e7d32"
+    And the file "app/DESIGN.md" contains "`24px`"
+    And the file "app/DESIGN.md" does not contain "#6a1b9a"
