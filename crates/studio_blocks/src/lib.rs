@@ -250,10 +250,11 @@ pub struct Workspace {
     pub done: Json,
     #[qml(readonly, notify)]
     pub undone: Json,
-    /// `doc`'s review comments: `id`, `node` (empty once orphaned),
-    /// `text`, `replies`, `resolved`, `orphaned` and `label`, its object
-    /// as the layers panel names it. Each layer counts its open ones in
-    /// `comments`.
+    /// The project's review comments: `id`, `doc`, `node` (empty once
+    /// orphaned, or while its document was not read), `text`, `replies`,
+    /// the latest `reply` and its `replier`, `resolved`, `orphaned` and
+    /// `label`, its object as the layers panel names it. Each layer counts
+    /// its open ones in `comments`.
     #[qml(readonly, notify)]
     pub comments: Json,
     /// The preview of `doc`, or `null`: `target`, `width`, `height`,
@@ -916,8 +917,10 @@ fn decode(data: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     Ok((info.width, info.height, rgba))
 }
 
+/// A call that only reads where things are on the preview.
 fn is_geometry(tool: &str, args: &Json) -> bool {
-    tool == "node_arrange" && args["action"] == "geometry"
+    (tool == "node_arrange" && args["action"] == "geometry")
+        || (tool == "review" && args["action"] == "list" && args["boxes"] == true)
 }
 
 /// Publishes what a job did, on the UI thread.

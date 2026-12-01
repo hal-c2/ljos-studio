@@ -1,6 +1,7 @@
 // Which of a sidebar's panels shows. The current tab is marked by a pill and
 // by weight, so it does not rest on colour alone; the pill slides between
 // tabs, and with reduced motion it is there at once while its colour fades.
+// A strip too narrow for its tabs takes room from beside their words.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -44,11 +45,12 @@ Item {
         }
     }
 
-    Row {
+    RowLayout {
         id: row
         anchors.left: parent.left
         anchors.leftMargin: Spacing.xs
         anchors.verticalCenter: parent.verticalCenter
+        width: Math.min(implicitWidth, parent.width - 2 * Spacing.xs)
         spacing: 2
 
         Repeater {
@@ -74,6 +76,9 @@ Item {
                 // The whole strip takes the press; the pill is only what is drawn.
                 implicitHeight: 36
                 implicitWidth: label.implicitWidth + 2 * Spacing.sm
+                Layout.fillWidth: true
+                Layout.minimumWidth: label.implicitWidth
+                Layout.maximumWidth: implicitWidth
                 onClicked: {
                     strip.switched = true
                     strip.current = index

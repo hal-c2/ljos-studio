@@ -891,7 +891,8 @@ their arguments, answers and refusals.
   parse, and a module that only a mock provides each have their own
   refusal; nothing is written. A site for the web is the next section.
 - **Comments sit on objects, in the sidecar.** `review` adds, answers,
-  resolves and reopens comments, and lists them by document or object. A
+  resolves, reopens and deletes comments, and lists them by document or
+  object, each with where its object is written. A
   comment follows its object through anybody's edits as a handle does,
   and is written down with the object's key, so the next session finds it.
   Deleting `.studio/` loses the comments and nothing else.
@@ -910,7 +911,15 @@ their arguments, answers and refusals.
   the file says is kept, and a comment this session follows keeps its
   object, place and orphaned state, so an edit or an undo around the
   change still lands; that is then written down.
-- **The window.** A layer with open comments says how many ("1 comment on
+- **The window.** A comment is a numbered pin on its object in the canvas,
+  open or resolved, and pressing it selects the object. The *Comments* tab
+  lists the project's pins, the open ones first, with the last reply;
+  pressing one opens its document and selects its object, and there it is
+  resolved, reopened or, after a question, deleted. Pins are drawn from the
+  boxes the preview reports, read again when its picture or the comments
+  change and not in play mode, where they are hidden; a preview that
+  reports no boxes has none (the browser's, today).
+  A layer with open comments says how many ("1 comment on
   Text title"). The inspector's *Comments* section lists the selected
   object's comments and the document's orphaned ones ("Open comment: Too
   small", "Resolved comment: …", "Orphaned comment: …"), each with a

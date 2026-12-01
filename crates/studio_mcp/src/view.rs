@@ -47,15 +47,20 @@ pub struct Layer {
     pub locked: bool,
 }
 
-/// A review comment of the open document, as a window lists it.
+/// A review comment of the project, as a window lists it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Commented {
     pub id: String,
+    pub doc: String,
     /// Its object's handle; empty once the object was taken out.
     pub node: String,
     /// What the comment says; its replies are `replies` more.
     pub text: String,
     pub replies: usize,
+    /// The latest reply, what answered a resolved comment, and who said
+    /// it; empty with no replies.
+    pub reply: String,
+    pub replier: String,
     pub resolved: bool,
     pub orphaned: bool,
     /// Its object as the layers panel names it, or named it last.
@@ -282,7 +287,7 @@ pub struct View {
     pub toolkit: Vec<crate::toolkit::Group>,
     pub done: Vec<String>,
     pub undone: Vec<String>,
-    /// The document's review comments, in the order they were made.
+    /// The project's review comments, in the order they were made.
     pub comments: Vec<Commented>,
     pub preview: Option<Previewed>,
     /// The server can start previews.
@@ -444,6 +449,39 @@ impl Studio {
             view.theme_problem = read.problem.unwrap_or_default();
             view.tokens = read.tokens.into_iter().map(row).collect();
         }
+        // A sidecar that does not read shows no comments here; `review`
+        // says why when asked.
+        // The open document's are found on their objects; the others are
+        // listed as last placed, with no document read for them.
+        if !doc.is_empty() {
+            let _ = self.session.comments(Some(doc));
+        }
+        view.comments = self
+            .session
+            .comments_listed()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|v| {
+                let c = v.comment;
+                let anchor = c.anchor;
+                let replies = c.thread.len().saturating_sub(1);
+                let reply = c.thread.get(1..).and_then(<[_]>::last);
+                Commented {
+                    id: c.id,
+                    node: v.node.unwrap_or_default(),
+                    text: c.thread.first().map(|n| n.text.clone()).unwrap_or_default(),
+                    replies,
+                    reply: reply.map(|n| n.text.clone()).unwrap_or_default(),
+                    replier: reply.and_then(|n| n.author.clone()).unwrap_or_default(),
+                    doc: c.doc,
+                    resolved: c.resolved,
+                    orphaned: c.orphaned,
+                    label: anchor
+                        .id
+                        .map_or_else(|| anchor.ty.clone(), |id| format!("{} {id}", anchor.ty)),
+                }
+            })
+            .collect();
         if doc.is_empty() {
             return view;
         }
@@ -511,29 +549,6 @@ impl Studio {
             }
         }
         view.flow = self.flow(doc).unwrap_or_default();
-        // A sidecar that does not read shows no comments here; `review`
-        // says why when asked.
-        view.comments = self
-            .session
-            .comments(Some(doc))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|v| {
-                let c = v.comment;
-                let anchor = c.anchor;
-                Commented {
-                    id: c.id,
-                    node: v.node.unwrap_or_default(),
-                    text: c.thread.first().map(|n| n.text.clone()).unwrap_or_default(),
-                    replies: c.thread.len().saturating_sub(1),
-                    resolved: c.resolved,
-                    orphaned: c.orphaned,
-                    label: anchor
-                        .id
-                        .map_or_else(|| anchor.ty.clone(), |id| format!("{} {id}", anchor.ty)),
-                }
-            })
-            .collect();
         // A lease holds an object and all it holds, so a layer is held when
         // it or one it is written in is.
         if view.leases.iter().any(|l| l.doc == doc) {
@@ -562,7 +577,7 @@ impl Studio {
         for c in view
             .comments
             .iter()
-            .filter(|c| !c.resolved && !c.node.is_empty())
+            .filter(|c| c.doc == doc && !c.resolved && !c.node.is_empty())
         {
             if let Some(layer) = view.layers.iter_mut().find(|l| l.node == c.node) {
                 layer.comments += 1;

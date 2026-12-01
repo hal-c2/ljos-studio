@@ -4,7 +4,8 @@
 #   crates/studio_core/src/address.rs (handles and keys that survive edits)
 
 Feature: Design review comments sit on objects, in the sidecar
-  A reviewer, a person or an agent, comments on an object of a document.
+  A reviewer, a person or an agent, comments on an object of a document:
+  a pin, which an agent reads to edit that object alone.
   The comment stays on that object while others edit around it, as a
   handle does, and it is kept in Studio's sidecar (`.studio/`), never in
   the QML: deleting the sidecar loses the comments and nothing of the
@@ -218,6 +219,175 @@ Feature: Design review comments sit on objects, in the sidecar
         """
       Then the answer's "/comment/thread" has 2 entries
       And the answer's "/comment/orphaned" is true
+
+  Rule: An agent works through the open pins
+
+    Scenario: An open pin says where its object is written
+      Given the agent has called the tool "review" with:
+        """json
+        {"action": "add", "doc": "Main.qml", "node": {"id": "title"}, "text": "Too small"}
+        """
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list", "open": true}
+        """
+      Then the answer's "/comments/0/source" is {"line": 5, "column": 5, "end_line": 5, "start": 42, "end": 75, "generation": 1}
+
+    Scenario: An orphaned pin names no place to edit
+      Given the agent has called the tool "review" with:
+        """json
+        {"action": "add", "doc": "Main.qml", "node": {"path": "root/1"}, "text": "Use a token"}
+        """
+      And the agent has called the tool "node_remove" with:
+        """json
+        {"doc": "Main.qml", "generation": 1, "node": {"path": "root/1"}}
+        """
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list", "open": true}
+        """
+      Then the answer's "/comments/0/orphaned" is true
+      And the answer's "/comments/0/source" is absent
+
+    Scenario: Resolving says what was done
+      Given the agent has called the tool "review" with:
+        """json
+        {"action": "add", "doc": "Main.qml", "node": {"id": "title"}, "text": "Too small"}
+        """
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "resolve", "comment": "c1", "text": "Set it to 24 px", "author": "designer"}
+        """
+      Then the answer's "/comment/resolved" is true
+      And the answer's "/comment/thread" has 2 entries
+      And the answer's "/comment/thread/1/text" is "Set it to 24 px"
+      And the answer's "/comment/thread/1/author" is "designer"
+
+    Scenario: Resolving with nothing to say about it resolves nothing
+      Given the agent has called the tool "review" with:
+        """json
+        {"action": "add", "doc": "Main.qml", "node": {"id": "title"}, "text": "Too small"}
+        """
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "resolve", "comment": "c1", "text": " "}
+        """
+      Then the agent is refused with "invalid_argument"
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list", "open": true}
+        """
+      Then the answer's "/comments" has 1 entries
+
+    Scenario: Only the open pins are listed when asked
+      Given the agent has called the tool "review" with:
+        """json
+        {"action": "add", "doc": "Main.qml", "node": {"id": "title"}, "text": "Too small"}
+        """
+      And the agent has called the tool "review" with:
+        """json
+        {"action": "add", "doc": "Main.qml", "node": {"path": "root/1"}, "text": "Use a token"}
+        """
+      And the agent has called the tool "review" with:
+        """json
+        {"action": "resolve", "comment": "c1"}
+        """
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list", "open": true}
+        """
+      Then the answer's "/comments" has 1 entries
+      And the answer's "/comments/0/id" is "c2"
+
+    Scenario: Boxes are of one document's preview
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list", "boxes": true}
+        """
+      Then the agent is refused with "invalid_argument"
+
+    Scenario: With no preview showing, pins are listed without boxes
+      Given the agent has called the tool "review" with:
+        """json
+        {"action": "add", "doc": "Main.qml", "node": {"id": "title"}, "text": "Too small"}
+        """
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list", "doc": "Main.qml", "boxes": true}
+        """
+      Then the answer's "/comments" has 1 entries
+      And the answer's "/comments/0/box" is absent
+
+  Rule: A comment is deleted
+
+    Scenario: A deleted comment is gone from the sidecar's list
+      Given the agent has called the tool "review" with:
+        """json
+        {"action": "add", "doc": "Main.qml", "node": {"id": "title"}, "text": "Too small"}
+        """
+      And the agent has called the tool "review" with:
+        """json
+        {"action": "add", "doc": "Main.qml", "node": {"path": "root/1"}, "text": "Use a token"}
+        """
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "delete", "comment": "c1"}
+        """
+      Then the answer's "/comment/id" is "c1"
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list"}
+        """
+      Then the answer's "/comments" has 1 entries
+      And the answer's "/comments/0/id" is "c2"
+
+    Scenario: A deleted comment's id is not given to the next one
+      Given the agent has called the tool "review" with:
+        """json
+        {"action": "add", "doc": "Main.qml", "node": {"id": "title"}, "text": "Too small"}
+        """
+      And the agent has called the tool "review" with:
+        """json
+        {"action": "delete", "comment": "c1"}
+        """
+      And the studio tools are reconnected
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "add", "doc": "Main.qml", "node": {"id": "title"}, "text": "Too small"}
+        """
+      Then the answer's "/comment/id" is "c2"
+
+    Scenario: A comment already deleted is not found
+      Given the agent has called the tool "review" with:
+        """json
+        {"action": "add", "doc": "Main.qml", "node": {"id": "title"}, "text": "Too small"}
+        """
+      And the agent has called the tool "review" with:
+        """json
+        {"action": "delete", "comment": "c1"}
+        """
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "delete", "comment": "c1"}
+        """
+      Then the agent is refused with "not_found"
+
+    Scenario: A reader cannot delete a comment
+      Given the agent has called the tool "review" with:
+        """json
+        {"action": "add", "doc": "Main.qml", "node": {"id": "title"}, "text": "Too small"}
+        """
+      And the studio tools are connected with the capabilities "inspect"
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "delete", "comment": "c1"}
+        """
+      Then the agent is refused with "capability_denied"
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list"}
+        """
+      Then the answer's "/comments" has 1 entries
 
   Rule: Comments live in the sidecar, apart from the design
 
