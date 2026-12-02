@@ -290,7 +290,8 @@ Popup {
         if (a === null)
             return busy ? "Checking…" : ""
         if (a.manifest.target === "pdf" || a.manifest.target === "pptx") {
-            const count = (a.manifest.slides || []).length
+            // The answer's count: a long manifest is cut short in it.
+            const count = a.slides ?? (a.manifest.slides || []).length
             const noun = a.manifest.target === "pdf"
                 ? (count === 1 ? "page" : "pages")
                 : (count === 1 ? "slide" : "slides")
