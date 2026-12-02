@@ -4438,6 +4438,23 @@ fn late_build(w: &mut UiWorld) -> StepResult {
     Ok(())
 }
 
+// A deck is written aside from the queue: its answer can come after the
+// check of a target chosen since. Its answer is the dry run's, written.
+#[when("the answer to a PDF deck write that was on its way arrives in the export panel")]
+fn late_deck(w: &mut UiWorld) -> StepResult {
+    let window = w.window()?;
+    export_waits_once_more(window)?;
+    let mut answer = export_as_the_person(
+        window,
+        serde_json::json!({"entry": "Main.qml", "target": "pdf", "dry_run": true}),
+    )?;
+    answer["written"] = serde_json::json!(true);
+    answer["bytes"] = serde_json::json!(2048);
+    let asked = serde_json::json!({"entry": "Main.qml", "target": "pdf", "dry_run": false});
+    window.answer("export", answer, asked)?;
+    window.rest()
+}
+
 #[when("a web build that was on its way is refused after writing the bundle")]
 fn late_build_refused(w: &mut UiWorld) -> StepResult {
     let window = w.window()?;

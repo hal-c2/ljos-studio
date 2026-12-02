@@ -401,6 +401,10 @@ Popup {
                 return
             }
             panel.waiting -= 1
+            // A deck write goes aside from the queue, so its answer can come
+            // after a check of the target chosen since.
+            if (!panel.current(asked))
+                return
             panel.refusal = ""
             panel.answer = answer
             if (asked.dry_run === true)
