@@ -187,10 +187,14 @@ Popup {
     }
 
     // Whether an answer to `asked` is of the export the fields choose now:
-    // one that began before the person chose another is not.
+    // one that began before the person chose another is not. A deck's
+    // options change what it writes, so a deck asked with others is another.
     function current(asked) {
         return asked.entry === entry && asked.target === target
             && (asked.out || "") === out.text.trim()
+            && (!isDeck || ((asked.size || "") === deckSize.text.trim()
+                && asked.states === includeStates.checked
+                && asked.notes === includeNotes.checked))
     }
 
     function check() {
