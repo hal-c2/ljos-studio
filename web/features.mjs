@@ -575,6 +575,11 @@ const NATIVE_ONLY = new Map([
   ["when ^the build ends$", "a site is built on disk (@disk)"],
   ['given ^the site at "([^"]+)" is served$', "a site is served from disk (@disk)"],
   ['then ^the site served from "([^"]+)" answers "([^"]+)"$', "a site is served from disk (@disk)"],
+  ['then ^the PDF "([^"]+)" has (\\d+) pages?$', "a deck is rendered and written on disk (@disk)"],
+  ['then ^the PDF "([^"]+)" pages differ visually$', "a deck is rendered and written on disk (@disk)"],
+  ['then ^the PPTX "([^"]+)" has (\\d+) slides?$', "a deck is rendered and written on disk (@disk)"],
+  ['then ^the PPTX "([^"]+)" slide (\\d+) notes contain "([^"]*)"$', "a deck is rendered and written on disk (@disk)"],
+  ['then ^the files "([^"]+)" and "([^"]+)" have identical bytes$', "a deck is rendered and written on disk (@disk)"],
 ]);
 const WEB_ONLY = new Set(['given ^storage refuses to keep "([^"]+)"$', "when ^storage keeps files again$"]);
 
