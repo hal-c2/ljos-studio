@@ -92,6 +92,7 @@ Feature: Exporting a design's screens and states as a deterministic PDF or PPTX 
     Then the answer's "/written" is false
     And the answer's "/out" is "build/pdf"
     And the answer's "/writes" is 2
+    And the answer's "/slides" is 3
     And the answer's "/manifest/format" is "ljos-deck"
     And the answer's "/manifest/viewport" is "480x300"
     And the answer's "/manifest/slides" has 3 entries
@@ -219,3 +220,51 @@ Feature: Exporting a design's screens and states as a deterministic PDF or PPTX 
       """
     Then the agent is refused with "unavailable"
     And the refusal's "/details/kind" is "no_ljos"
+
+  Scenario: A state its `when` would choose is not on the base slide
+    Given the file "Auto.qml":
+      """qml
+      import QtQuick
+
+      Rectangle {
+          id: root
+          width: 480
+          height: 300
+          color: "#ffffff"
+          states: [
+              State {
+                  name: "narrow"
+                  when: root.width < 600
+                  PropertyChanges {
+                      target: root
+                      color: "#cc2222"
+                  }
+              }
+          ]
+      }
+      """
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf", "screens": ["Auto.qml"], "out": "build/auto"}
+      """
+    Then the answer's "/manifest/slides/0/state" is absent
+    And the answer's "/manifest/slides/1/state" is "narrow"
+    And the PDF "build/auto/deck.pdf" has 2 pages
+    And the PDF "build/auto/deck.pdf" pages differ visually
+
+  Scenario: A deck being written is not written over by another export
+    Given a deck is being exported to "build/pdf"
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf", "states": false}
+      """
+    Then the agent is refused with "busy"
+    And the refusal's "/details/kind" is "export_running"
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "out": "build/pdf"}
+      """
+    Then the agent is refused with "busy"
+    And the refusal's "/details/kind" is "export_running"
+    And the file "build/pdf/deck.pdf" does not exist
+    And the file "build/pdf/ljos-bundle.json" does not exist

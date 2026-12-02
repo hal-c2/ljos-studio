@@ -336,6 +336,10 @@ struct ExportOut {
     /// copies of links it could not hold as links included.
     files: usize,
     bytes: u64,
+    /// For a deck, how many slides it holds, which stays true when the
+    /// manifest's `slides` is cut short in this answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    slides: Option<usize>,
     /// What a real export writes: the files and the manifest.
     writes: usize,
     /// For a dry run with links: what it writes where the system makes no
@@ -1571,6 +1575,30 @@ fn write_with(
     })
 }
 
+/// Makes the project's directory links in `stage` as [`write`] makes them
+/// in a bundle, and where the system makes none, copies the files each one
+/// leads to under its name with `copy`. A deck renders its slides from such
+/// a copy, so a screen that names a file through a link finds it there too.
+#[cfg(feature = "native")]
+pub(crate) fn stage_links(
+    root: &Path,
+    stage: &Path,
+    files: &[FileEntry],
+    links: &[LinkEntry],
+    copy: impl Fn(&Path, &Path) -> Result<(), SurfaceError>,
+) -> Result<(), SurfaceError> {
+    let mut unmade = Vec::new();
+    for entry in links {
+        if !place_link(stage, &entry.path, &entry.to, &link_dir)? {
+            unmade.push(entry);
+        }
+    }
+    for (path, file) in through_links(files, links, &unmade)? {
+        copy(&root.join(&file.path), &stage.join(path))?;
+    }
+    Ok(())
+}
+
 /// Copies the project's `path` to `to`, as the walk found it: a file
 /// swapped since then for a link out of the project, or to what the bundle
 /// leaves out (`.studio/`, the mocks, build output), or for a pipe, is not
@@ -1768,6 +1796,56 @@ impl Drop for BeingBuilt {
     }
 }
 
+static DECKS_WRITTEN: LazyLock<Mutex<Vec<PathBuf>>> = LazyLock::new(Mutex::default);
+
+/// A deck export's hold on the directory it writes. Its slides render with
+/// the project let go of, and every deck stages in the same place beside
+/// `out`, so a second export there would write over the first's staging
+/// and could put the other's deck in its place.
+#[doc(hidden)]
+pub struct DeckBeingWritten(PathBuf);
+
+impl DeckBeingWritten {
+    pub fn hold(bundle: &Path) -> Self {
+        let bundle = folded(bundle);
+        DECKS_WRITTEN
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(bundle.clone());
+        Self(bundle)
+    }
+
+    /// Whether writing `bundle` would write where a deck is being written.
+    fn holds(bundle: &Path) -> bool {
+        let bundle = folded(bundle);
+        DECKS_WRITTEN
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|held| held.starts_with(&bundle) || bundle.starts_with(held))
+    }
+}
+
+impl Drop for DeckBeingWritten {
+    fn drop(&mut self) {
+        let mut held = DECKS_WRITTEN.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(at) = held.iter().position(|path| *path == self.0) {
+            held.swap_remove(at);
+        }
+    }
+}
+
+/// The refusal of an export to `out` while a deck is written there.
+fn deck_running(out: &str) -> SurfaceError {
+    SurfaceError::new(
+        ErrorCode::Busy,
+        format!(
+            "`{out}` overlaps a deck export that is running: export there again when it is done"
+        ),
+    )
+    .with_details(json!({ "kind": "export_running" }))
+}
+
 fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<ExportOut, SurfaceError> {
     let web = a.target == Target::Web;
     let deck = a.target.is_deck();
@@ -1868,6 +1946,9 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
             )
             .with_details(json!({ "kind": "build_running" })));
         }
+        if DeckBeingWritten::holds(&bundle) {
+            return Err(deck_running(&out));
+        }
         // A page goes into the project only for an export that may be
         // written; `write` asks again just before it replaces anything.
         may_replace(&root, &bundle)?;
@@ -1899,6 +1980,7 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
                     path: path.clone(),
                     files: manifest.files.len() + copied.files,
                     bytes: manifest.files.iter().map(|f| f.bytes).sum::<u64>() + copied.bytes,
+                    slides: None,
                     writes: manifest.files.len() + copied.files + 1,
                     writes_unlinked: None,
                     manifest: manifest.clone(),
@@ -1948,6 +2030,7 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
                     path: path.clone(),
                     files: manifest.files.len() + copied.files,
                     bytes: manifest.files.iter().map(|f| f.bytes).sum::<u64>() + copied.bytes,
+                    slides: None,
                     writes: manifest.files.len() + copied.files + 1,
                     writes_unlinked: None,
                     manifest: manifest.clone(),
@@ -1983,6 +2066,7 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
         path,
         files: manifest.files.len() + copied.files,
         bytes: manifest.files.iter().map(|f| f.bytes).sum::<u64>() + copied.bytes,
+        slides: None,
         writes: manifest.files.len() + copied.files + 1,
         writes_unlinked,
         manifest,
@@ -2022,6 +2106,7 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
     let path = bundle.to_string_lossy().into_owned();
     let deck_filename = a.target.deck_file().expect("deck target");
     let viewport = format!("{}x{}", deck_plan.width, deck_plan.height);
+    let slides = deck_plan.slides.len();
 
     may_replace(&root, &bundle)?;
     if !a.dry_run && BeingBuilt::holds(&bundle) {
@@ -2033,6 +2118,12 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
         )
         .with_details(json!({ "kind": "build_running" })));
     }
+    if !a.dry_run && DeckBeingWritten::holds(&bundle) {
+        return Err(deck_running(&out));
+    }
+    // Taken before the project is let go of, so no export can come between
+    // the check and the hold.
+    let _held = (!a.dry_run).then(|| DeckBeingWritten::hold(&bundle));
 
     let timer = studio.timer.clone();
     let ljos = studio.ljos_program();
@@ -2067,6 +2158,7 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
             path,
             files: 1,
             bytes: 0,
+            slides: Some(slides),
             writes: 2,
             writes_unlinked: None,
             manifest,
@@ -2097,7 +2189,8 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
 
     #[cfg(feature = "native")]
     {
-        let rendered = crate::deck::native::render_slides(&root, &base.files, &deck_plan, &ljos)?;
+        let rendered =
+            crate::deck::native::render_slides(&root, &base.files, &base.links, &deck_plan, &ljos)?;
         let deck_title = a.entry.strip_suffix(".qml").unwrap_or(&a.entry).to_owned();
         let deck_bytes = match a.target {
             Target::Pdf => crate::deck::native::encode_pdf(&deck_title, &rendered)?,
@@ -2135,6 +2228,7 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
             path,
             files: 1,
             bytes,
+            slides: Some(slides),
             writes: 2,
             writes_unlinked: None,
             manifest,
@@ -2781,5 +2875,65 @@ b.png"
         );
         let left: Vec<&str> = left_out.iter().map(|l| l.path.as_str()).collect();
         assert_eq!(left, ["images/unused.png"]);
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_second_deck_export_to_the_same_out_is_refused_while_the_first_renders() {
+        let project = tempfile::tempdir().unwrap();
+        let signals = tempfile::tempdir().unwrap();
+        let (started, release) = (
+            signals.path().join("started"),
+            signals.path().join("release"),
+        );
+        // Main.qml names hook.sh, so the bundle, and the deck's staging
+        // copy, hold it. The first render waits to be let go, ten seconds
+        // at most, so a second export that is let through ends too.
+        fs::write(
+            project.path().join("Main.qml"),
+            "import QtQuick\n\nRectangle {\n    property string hook: \"hook.sh\"\n}\n",
+        )
+        .unwrap();
+        fs::write(
+            project.path().join("hook.sh"),
+            format!(
+                "touch '{}'\ni=0\nwhile [ ! -f '{}' ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done\n",
+                started.display(),
+                release.display()
+            ),
+        )
+        .unwrap();
+        let studio = Mutex::new(
+            Studio::open(project.path())
+                .unwrap()
+                .with_ljos(crate::deck::tests::fake_ljos()),
+        );
+        let args = || -> ExportArgs {
+            serde_json::from_value(
+                json!({"entry": "Main.qml", "target": "pdf", "out": "build/deck"}),
+            )
+            .unwrap()
+        };
+        std::thread::scope(|scope| {
+            let first = scope.spawn(|| export_deck(&studio, args()));
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while !started.exists() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the first render never started"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let second = export_deck(&studio, args());
+            fs::write(&release, "").unwrap();
+            assert!(first.join().unwrap().is_ok(), "the first export is written");
+            match second {
+                Ok(_) => panic!("a second deck was written over the first one's staging"),
+                Err(e) => {
+                    assert_eq!(e.code, ErrorCode::Busy, "{}", e.message);
+                    assert_eq!(e.details.unwrap()["kind"], "export_running");
+                }
+            }
+        });
     }
 }
