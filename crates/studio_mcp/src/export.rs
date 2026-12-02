@@ -1842,8 +1842,11 @@ impl DeckBeingWritten {
                 format!("`{DECK_GATE}` cannot be made in the project, or leads out of it"),
             )
         })?;
-        if lock.try_lock().is_err() {
-            return Err(deck_running(&out()));
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => return Err(deck_running(&out())),
+            // A file system that cannot lock it: waiting would not help.
+            Err(std::fs::TryLockError::Error(e)) => return Err(io(&root.join(DECK_GATE), &e)),
         }
         held.push(bundle.clone());
         Ok(Self {
