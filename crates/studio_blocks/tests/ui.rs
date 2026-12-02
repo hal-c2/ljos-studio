@@ -4227,6 +4227,24 @@ fn bundle_files(w: &mut UiWorld, count: usize) -> StepResult {
     Ok(())
 }
 
+// Each state is a slide of its own, with notes, so a deck of a few hundred
+// is past the size an answer may be.
+#[given(regex = r#"^the screen "([^"]+)" declares (\d+) states$"#)]
+fn screen_states(w: &mut UiWorld, name: String, count: usize) -> StepResult {
+    let states: Vec<String> = (0..count)
+        .map(|n| {
+            format!(
+                "        State {{ name: \"state{n:04}\"; PropertyChanges {{ target: root; color: \"#{n:06x}\" }} }}"
+            )
+        })
+        .collect();
+    let text = format!(
+        "import QtQuick\n\nRectangle {{\n    id: root\n    width: 480\n    height: 300\n    states: [\n{}\n    ]\n}}\n",
+        states.join(",\n")
+    );
+    std::fs::write(w.dir.path().join(name), text).map_err(|e| e.to_string())
+}
+
 #[when("the person pastes into the output directory in the export panel")]
 fn pastes_export_out(w: &mut UiWorld) -> StepResult {
     let window = w.window()?;

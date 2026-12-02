@@ -307,3 +307,9 @@ Feature: A person exports a native app or a web site from Studio's window
       Then the file "build/pptx/deck.pptx" exists
       And the file "build/pptx/ljos-deck.json" exists
       And the export panel says "^Wrote deck\.pptx \(1 slide, .+\) and ljos-deck\.json to build/pptx$"
+
+    Scenario: A deck the answer's size cuts short still counts every slide
+      Given the screen "Main.qml" declares 400 states
+      And the person has clicked the button "Export"
+      And the person has chosen "PDF deck" in the export panel
+      Then the export panel says "^Would write deck\.pdf \(401 pages\) and ljos-deck\.json to build/pdf$"
