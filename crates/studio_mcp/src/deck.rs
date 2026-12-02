@@ -2448,9 +2448,11 @@ Rectangle {
     #[cfg(all(feature = "native", unix))]
     #[test]
     fn a_screen_that_cannot_be_put_back_fails_the_deck() {
-        // The render leaves the staged screen read-only, so the original
-        // cannot be written back over the state slide's rewrite.
-        let (project, files) = deck_project("chmod 0444 \"$stage/$entry\"\n");
+        // The render leaves a directory where the staged screen was, so the
+        // original cannot be written back over the state slide's rewrite,
+        // whatever the permissions of whoever runs the test (root ignores a
+        // read-only mode).
+        let (project, files) = deck_project("rm \"$stage/$entry\" && mkdir \"$stage/$entry\"\n");
         let rendered = native::render_slides(
             native::stage(project.path(), &files, &[]).unwrap().path(),
             &plan_of(&[Some("alert")]),
