@@ -1783,9 +1783,8 @@ fn pdf_has_pages(w: &mut StudioWorld, path: String, expected: usize) -> StepResu
     Ok(())
 }
 
-#[then(regex = r#"^the PDF "([^"]+)" pages differ visually$"#)]
-fn pdf_pages_differ_visually(w: &mut StudioWorld, path: String) -> StepResult {
-    let bytes = std::fs::read(w.dir.path().join(&path)).map_err(|e| format!("{path}: {e}"))?;
+/// The image streams of a PDF's pages, in page order.
+fn pdf_images<'a>(bytes: &'a [u8], path: &str) -> Result<Vec<&'a [u8]>, String> {
     let needle = b"/Subtype /Image";
     let mut streams: Vec<&[u8]> = Vec::new();
     let mut pos = 0;
@@ -1807,6 +1806,13 @@ fn pdf_pages_differ_visually(w: &mut StudioWorld, path: String) -> StepResult {
         streams.push(&bytes[start..end]);
         pos = end + end_tag.len();
     }
+    Ok(streams)
+}
+
+#[then(regex = r#"^the PDF "([^"]+)" pages differ visually$"#)]
+fn pdf_pages_differ_visually(w: &mut StudioWorld, path: String) -> StepResult {
+    let bytes = std::fs::read(w.dir.path().join(&path)).map_err(|e| format!("{path}: {e}"))?;
+    let streams = pdf_images(&bytes, &path)?;
     if streams.len() < 2 {
         return Err(format!(
             "{path}: expected at least 2 image XObjects, found {}",
@@ -1819,6 +1825,41 @@ fn pdf_pages_differ_visually(w: &mut StudioWorld, path: String) -> StepResult {
         ));
     }
     Ok(())
+}
+
+// The colour most of the page's pixels are, within a step or two of
+// rounding: the screen's fill, not its edges.
+#[then(regex = r##"^the PDF "([^"]+)" page (\d+) is mostly "#([0-9a-f]{6})"$"##)]
+fn pdf_page_mostly(w: &mut StudioWorld, path: String, page: usize, hex: String) -> StepResult {
+    use std::io::Read;
+    let bytes = std::fs::read(w.dir.path().join(&path)).map_err(|e| format!("{path}: {e}"))?;
+    let streams = pdf_images(&bytes, &path)?;
+    let stream = page
+        .checked_sub(1)
+        .and_then(|at| streams.get(at))
+        .ok_or_else(|| format!("{path}: no page {page} of {}", streams.len()))?;
+    let mut rgb = Vec::new();
+    flate2::read::ZlibDecoder::new(*stream)
+        .read_to_end(&mut rgb)
+        .map_err(|e| format!("{path}: page {page}'s image: {e}"))?;
+    let mut counts: HashMap<[u8; 3], usize> = HashMap::new();
+    for px in rgb.as_chunks::<3>().0 {
+        *counts.entry(*px).or_default() += 1;
+    }
+    let (most, _) = counts
+        .into_iter()
+        .max_by_key(|&(colour, n)| (n, colour))
+        .ok_or_else(|| format!("{path}: page {page} has no pixels"))?;
+    let want = u32::from_str_radix(&hex, 16).map_err(|e| e.to_string())?;
+    let want = [(want >> 16) as u8, (want >> 8) as u8, want as u8];
+    if most.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 2) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{path}: page {page} is mostly #{:02x}{:02x}{:02x}, not #{hex}",
+            most[0], most[1], most[2]
+        ))
+    }
 }
 
 /// Minimal independent ZIP parser verifying local headers, CRC-32, and deflate
