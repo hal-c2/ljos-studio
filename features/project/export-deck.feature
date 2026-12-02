@@ -1,0 +1,221 @@
+# Sources:
+#   docs/MCP.md (`export` with `target: "pdf"` and `target: "pptx"`)
+#   hal-c2/ljos-studio#45 (deck export of screens and declared states;
+#   MP4 walkthrough encoding tracked upstream in hal-c2/ljos-ui#922)
+
+@disk
+Feature: Exporting a design's screens and states as a deterministic PDF or PPTX deck
+  `export` with `target: "pdf"` or `target: "pptx"` renders each screen and
+  its declared QML `State`s offscreen through `ljos render` (bundled fonts,
+  offline, fixed virtual clock) and writes a deterministic deck alongside
+  `ljos-deck.json` below `build/`. Identical inputs always produce identical
+  bytes and SHA-256 digests.
+
+  Background:
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+
+      Rectangle {
+          id: root
+          width: 480
+          height: 300
+          color: "#ffffff"
+          Text {
+              id: heading
+              anchors.centerIn: parent
+              text: "Home"
+              color: "#111111"
+          }
+          Rectangle {
+              id: nextBtn
+              width: 80
+              height: 32
+              TapHandler {
+                  onTapped: nav.source = "Detail.qml"
+              }
+          }
+          Loader {
+              id: nav
+          }
+          states: [
+              State {
+                  name: "alert"
+                  PropertyChanges {
+                      target: root
+                      color: "#cc2222"
+                  }
+                  PropertyChanges {
+                      target: heading
+                      text: "Alert"
+                      color: "#ffffff"
+                  }
+              }
+          ]
+      }
+      """
+    And the file "Detail.qml":
+      """qml
+      import QtQuick
+
+      Rectangle {
+          width: 480
+          height: 300
+          color: "#1e293b"
+          Text {
+              anchors.centerIn: parent
+              text: "Detail"
+              color: "#f8fafc"
+          }
+      }
+      """
+    And the file "Store.qml":
+      """qml
+      import QtQuick
+
+      QtObject {
+          property string label: "data-only"
+      }
+      """
+    And the file "theme.json":
+      """json
+      {"Spacing": {"md": 16}}
+      """
+    And the studio tools are connected with the capabilities "inspect,mutate,fs,run"
+
+  Scenario: A dry run plans screens and states without writing files or needing run
+    Given the studio tools are connected with the capabilities "inspect,fs"
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf", "dry_run": true}
+      """
+    Then the answer's "/written" is false
+    And the answer's "/out" is "build/pdf"
+    And the answer's "/writes" is 2
+    And the answer's "/manifest/format" is "ljos-deck"
+    And the answer's "/manifest/viewport" is "480x300"
+    And the answer's "/manifest/slides" has 3 entries
+    And the answer's "/manifest/slides/0/doc" is "Main.qml"
+    And the answer's "/manifest/slides/0/state" is absent
+    And the answer's "/manifest/slides/1/doc" is "Main.qml"
+    And the answer's "/manifest/slides/1/state" is "alert"
+    And the answer's "/manifest/slides/2/doc" is "Detail.qml"
+    And the answer's "/manifest/left_out" has the entry:
+      """json
+      {"path": "Store.qml", "why": "non-visual component (not a screen)"}
+      """
+    And the file "build/pdf/deck.pdf" does not exist
+
+  Scenario: A PDF deck renders all screens and states and is byte-for-byte deterministic
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf", "out": "build/pdf-a"}
+      """
+    Then the answer's "/written" is true
+    And the answer's "/manifest/slides" has 3 entries
+    And the file "build/pdf-a/deck.pdf" exists
+    And the file "build/pdf-a/ljos-deck.json" exists
+    And the PDF "build/pdf-a/deck.pdf" has 3 pages
+    And the PDF "build/pdf-a/deck.pdf" pages differ visually
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf", "out": "build/pdf-b"}
+      """
+    Then the PDF "build/pdf-b/deck.pdf" has 3 pages
+    And the files "build/pdf-a/deck.pdf" and "build/pdf-b/deck.pdf" have identical bytes
+
+  Scenario: A PPTX deck includes screens, states, speaker notes, and is deterministic
+    Given the agent has called the tool "review" with:
+      """json
+      {"action": "add", "doc": "Main.qml", "node": {"id": "heading"}, "text": "Check contrast on alert banner", "author": "Ada"}
+      """
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pptx", "out": "build/pptx-a"}
+      """
+    Then the answer's "/written" is true
+    And the answer's "/manifest/slides" has 3 entries
+    And the file "build/pptx-a/deck.pptx" exists
+    And the file "build/pptx-a/ljos-deck.json" exists
+    And the PPTX "build/pptx-a/deck.pptx" has 3 slides
+    And the PPTX "build/pptx-a/deck.pptx" slide 1 notes contain "Flow: nextBtn (tapped) -> open Detail.qml"
+    And the PPTX "build/pptx-a/deck.pptx" slide 1 notes contain "Check contrast on alert banner"
+    And the PPTX "build/pptx-a/deck.pptx" slide 2 notes contain "Change: root.color ="
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pptx", "out": "build/pptx-b"}
+      """
+    Then the PPTX "build/pptx-b/deck.pptx" has 3 slides
+    And the files "build/pptx-a/deck.pptx" and "build/pptx-b/deck.pptx" have identical bytes
+
+  Scenario: Explicit screens, states: false, notes: false, and size narrow the deck
+    When the agent calls the tool "export" with:
+      """json
+      {
+        "entry": "Main.qml",
+        "target": "pdf",
+        "screens": ["Detail.qml", "Main.qml"],
+        "states": false,
+        "notes": false,
+        "size": "640x360"
+      }
+      """
+    Then the answer's "/written" is true
+    And the answer's "/manifest/viewport" is "640x360"
+    And the answer's "/manifest/slides" has 2 entries
+    And the answer's "/manifest/slides/0/doc" is "Detail.qml"
+    And the answer's "/manifest/slides/1/doc" is "Main.qml"
+    And the answer's "/manifest/slides/0/notes" is absent
+    And the PDF "build/pdf/deck.pdf" has 2 pages
+
+  Scenario: Re-exporting replaces an existing deck and refuses a directory holding other files
+    Given the agent has called the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf", "states": false}
+      """
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf", "dry_run": true}
+      """
+    Then the answer's "/replaces" is true
+    Given the file "build/other/notes.txt":
+      """
+      keep me
+      """
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf", "out": "build/other"}
+      """
+    Then the agent is refused with "invalid_argument"
+    And the refusal's "/details/kind" is "exists"
+
+  Scenario: Writing a deck without run capability is denied
+    Given the studio tools are connected with the capabilities "inspect,fs"
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf"}
+      """
+    Then the agent is refused with "capability_denied"
+
+  Scenario: Deck-only options are refused on native exports and bad sizes are refused
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "native", "states": false}
+      """
+    Then the agent is refused with "invalid_argument"
+    And the refusal's "/details/kind" is "deck_target"
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf", "size": "10x10", "dry_run": true}
+      """
+    Then the agent is refused with "invalid_argument"
+    And the refusal's "/details/kind" is "bad_size"
+
+  Scenario: Missing ljos binary is refused cleanly when writing a deck
+    Given previews run the program "/no/such/ljos-binary"
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf", "states": false}
+      """
+    Then the agent is refused with "unavailable"
+    And the refusal's "/details/kind" is "no_ljos"

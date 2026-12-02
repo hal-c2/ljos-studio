@@ -9,6 +9,7 @@
 mod assets;
 mod blocks;
 mod component;
+pub mod deck;
 #[cfg(feature = "http")]
 pub mod endpoint;
 pub mod export;
@@ -68,6 +69,8 @@ pub struct Studio {
     pub session: Session,
     previews: preview::Shared,
     hosts: Option<preview::Hosts>,
+    /// The `ljos` program deck rendering runs (`--ljos`, else `LJOS`, else `ljos`).
+    ljos: Option<PathBuf>,
     watchers: Watchers,
     timer: Arc<dyn Timer>,
     /// What `node_arrange` `copy` holds. Studio's own, not the system's: an agent has no
@@ -200,6 +203,7 @@ impl Studio {
             session: Session::open(store),
             previews: Arc::new(Mutex::new(preview::Previews::new(timer.clone()))),
             hosts: None,
+            ljos: None,
             watchers: Watchers::default(),
             timer,
             clipboard: Vec::new(),
@@ -230,6 +234,21 @@ impl Studio {
     pub fn with_previews(mut self, hosts: preview::HostFactory) -> Self {
         self.hosts = Some(preview::Hosts::InDir(hosts));
         self
+    }
+
+    /// The `ljos` binary used for offscreen rendering (deck export).
+    /// When unset, falls back to `LJOS` in the environment, else `ljos` on `PATH`.
+    pub fn with_ljos(mut self, program: impl Into<PathBuf>) -> Self {
+        self.ljos = Some(program.into());
+        self
+    }
+
+    /// The configured `ljos` program for offscreen rendering.
+    pub(crate) fn ljos_program(&self) -> PathBuf {
+        self.ljos
+            .clone()
+            .or_else(|| std::env::var_os("LJOS").map(PathBuf::from))
+            .unwrap_or_else(|| PathBuf::from("ljos"))
     }
 
     /// Previews run on hosts `hosts` makes, which need no directory: they

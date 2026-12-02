@@ -286,3 +286,24 @@ Feature: A person exports a native app or a web site from Studio's window
     Scenario: A native app is not built
       When the person clicks the button "Export"
       Then the export panel has no "Build and open"
+
+    Scenario: The PDF deck target previews slides and writes a deterministic deck
+      Given the person has clicked the button "Export"
+      And the person has chosen "PDF deck" in the export panel
+      Then the export panel says "^Would write deck\.pdf \(1 page\) and ljos-deck\.json to build/pdf$"
+      And the export panel says "^Manifest ljos-deck\.json$"
+      And the export panel says "^Slide 1 Main \(Main\.qml\)$"
+      When the person clicks the button "Write deck"
+      Then the file "build/pdf/deck.pdf" exists
+      And the file "build/pdf/ljos-deck.json" exists
+      And the export panel says "^Wrote deck\.pdf \(1 page, .+\) and ljos-deck\.json to build/pdf$"
+      And the export panel's button "Copy path" is enabled
+
+    Scenario: The PPTX deck target writes a PowerPoint deck and manifest
+      Given the person has clicked the button "Export"
+      And the person has chosen "PPTX deck" in the export panel
+      Then the export panel says "^Would write deck\.pptx \(1 slide\) and ljos-deck\.json to build/pptx$"
+      When the person clicks the button "Write deck"
+      Then the file "build/pptx/deck.pptx" exists
+      And the file "build/pptx/ljos-deck.json" exists
+      And the export panel says "^Wrote deck\.pptx \(1 slide, .+\) and ljos-deck\.json to build/pptx$"

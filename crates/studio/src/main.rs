@@ -93,9 +93,12 @@ fn main() -> anyhow::Result<()> {
     if let Some(file) = recent {
         studio = studio.with_recent(file);
     }
-    let studio = studio.with_previews(Arc::new(move |project| {
-        Box::new(NativeHost::new(project, &ljos, &previews))
-    }));
+    let ljos_for_preview = ljos.clone();
+    let studio = studio
+        .with_ljos(ljos)
+        .with_previews(Arc::new(move |project| {
+            Box::new(NativeHost::new(project, &ljos_for_preview, &previews))
+        }));
     stop_on_signal(studio.preview_closer(), state.clone());
     // The window's end ends the preview, whoever still holds the session: a
     // process leaving runs no destructor another thread's Arc keeps alive.
