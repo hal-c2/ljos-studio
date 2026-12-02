@@ -117,7 +117,12 @@ Popup {
         }
         buildRefusal = ""
         waiting += 1
-        workspace.dispatch("export", args(dry, false))
+        // Writing a deck takes as long as `ljos` renders its slides: aside
+        // from the queue, so the person's gestures are not held behind it.
+        if (!dry && isDeck)
+            workspace.aside("export", args(dry, false))
+        else
+            workspace.dispatch("export", args(dry, false))
     }
 
     // Exports, builds and opens the site in the person's browser.

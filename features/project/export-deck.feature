@@ -179,6 +179,14 @@ Feature: Exporting a design's screens and states as a deterministic PDF or PPTX 
       {"entry": "Main.qml", "target": "pdf", "dry_run": true}
       """
     Then the answer's "/replaces" is true
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf"}
+      """
+    Then the answer's "/written" is true
+    And the answer's "/slides" is 3
+    And the PDF "build/pdf/deck.pdf" has 3 pages
+    And the file "build/pdf/ljos-deck.json" contains "\"state\": \"alert\""
     Given the file "build/other/notes.txt":
       """
       keep me
