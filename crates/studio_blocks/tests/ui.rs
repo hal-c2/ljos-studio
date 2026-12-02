@@ -4303,6 +4303,16 @@ fn chooses_export_kind(w: &mut UiWorld, kind: String) -> StepResult {
     window.click_node(&radio)
 }
 
+#[given(regex = r#"^the person has unticked "([^"]+)" in the export panel$"#)]
+fn unticks_export_option(w: &mut UiWorld, name: String) -> StepResult {
+    let window = w.window()?;
+    let checkbox = window.node("Export panel", Some("checkbox"), &name)?;
+    if !checkbox.states.iter().any(|s| s == "checked") {
+        return Err(format!("{name:?} is not ticked: {:?}", checkbox.states));
+    }
+    window.click_node(&checkbox)
+}
+
 #[then(regex = r#"^the export panel says "(.+)"$"#)]
 fn export_says(w: &mut UiWorld, pattern: String) -> StepResult {
     let pattern = regex::Regex::new(&pattern).map_err(|e| e.to_string())?;
@@ -4451,6 +4461,26 @@ fn late_deck(w: &mut UiWorld) -> StepResult {
     answer["written"] = serde_json::json!(true);
     answer["bytes"] = serde_json::json!(2048);
     let asked = serde_json::json!({"entry": "Main.qml", "target": "pdf", "dry_run": false});
+    window.answer("export", answer, asked)?;
+    window.rest()
+}
+
+// The write began with the deck's options as they first were: every
+// state and note in.
+#[when(
+    "the answer to a PDF deck write with every state that was on its way arrives in the export panel"
+)]
+fn late_deck_with_states(w: &mut UiWorld) -> StepResult {
+    let window = w.window()?;
+    export_waits_once_more(window)?;
+    let asked = serde_json::json!({
+        "entry": "Main.qml", "target": "pdf", "dry_run": false, "states": true, "notes": true
+    });
+    let mut dry = asked.clone();
+    dry["dry_run"] = serde_json::json!(true);
+    let mut answer = export_as_the_person(window, dry)?;
+    answer["written"] = serde_json::json!(true);
+    answer["bytes"] = serde_json::json!(2048);
     window.answer("export", answer, asked)?;
     window.rest()
 }

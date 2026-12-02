@@ -316,6 +316,14 @@ Feature: A person exports a native app or a web site from Studio's window
       Then the export panel says "^Would write \d+ files to build/native"
       And the export panel does not say "^Wrote"
 
+    Scenario: A deck write's answer does not stand for options changed since it began
+      Given the person has clicked the button "Export"
+      And the person has chosen "PDF deck" in the export panel
+      And the person has unticked "Include states" in the export panel
+      When the answer to a PDF deck write with every state that was on its way arrives in the export panel
+      Then the export panel says "^Would write deck\.pdf"
+      And the export panel does not say "^Wrote"
+
     Scenario: A deck write's refusal does not stand for the target chosen since it began
       Given the person has clicked the button "Export"
       And the person has chosen "PDF deck" in the export panel
