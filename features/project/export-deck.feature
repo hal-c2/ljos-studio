@@ -258,7 +258,8 @@ Feature: Exporting a design's screens and states as a deterministic PDF or PPTX 
     Then the answer's "/manifest/slides/0/state" is absent
     And the answer's "/manifest/slides/1/state" is "narrow"
     And the PDF "build/auto/deck.pdf" has 2 pages
-    And the PDF "build/auto/deck.pdf" pages differ visually
+    And the PDF "build/auto/deck.pdf" page 1 is mostly "#ffffff"
+    And the PDF "build/auto/deck.pdf" page 2 is mostly "#cc2222"
 
   Scenario: A deck being written is not written over by another export
     Given a deck is being exported to "build/pdf"

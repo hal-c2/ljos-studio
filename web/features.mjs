@@ -578,6 +578,7 @@ const NATIVE_ONLY = new Map([
   ['then ^the site served from "([^"]+)" answers "([^"]+)"$', "a site is served from disk (@disk)"],
   ['then ^the PDF "([^"]+)" has (\\d+) pages?$', "a deck is rendered and written on disk (@disk)"],
   ['then ^the PDF "([^"]+)" pages differ visually$', "a deck is rendered and written on disk (@disk)"],
+  ['then ^the PDF "([^"]+)" page (\\d+) is mostly "#([0-9a-f]{6})"$', "a deck is rendered and written on disk (@disk)"],
   ['then ^the PPTX "([^"]+)" has (\\d+) slides?$', "a deck is rendered and written on disk (@disk)"],
   ['then ^the PPTX "([^"]+)" slide (\\d+) notes contain "([^"]*)"$', "a deck is rendered and written on disk (@disk)"],
   ['then ^the files "([^"]+)" and "([^"]+)" have identical bytes$', "a deck is rendered and written on disk (@disk)"],
