@@ -834,12 +834,18 @@ which replacing the bundle would remove, in a dry run too.
   ordered by Studio flows then path, leaving out block modules and non-visual
   roots). `size` sets `"WxH"` (`64..=4096`, defaulting to the entry root's
   literal `width`x`height`, else `1280x720`). `states` (default `true`) appends
-  a slide for each declared `State` on the root or an `id`-bearing object.
+  a slide for each declared `State` on the root or an `id`-bearing object;
+  the base slide is the base state, with every `when:` switched off.
   `notes` (default `true`) attaches deterministic speaker notes from state
-  changes, prototype flows, and open review comments. `dry_run: true` plans
-  the slides without running `ljos` (needs only `fs`); writing a deck requires
-  `run`. Outputs are byte-for-byte deterministic for identical inputs, and
-  `manifest.sha256` records the SHA-256 of the written deck.
+  changes, prototype flows, and open review comments; a PDF page's footer
+  previews them and a note annotation on the page holds them whole.
+  `dry_run: true` plans the slides without running `ljos` (needs only `fs`);
+  writing a deck requires `run`. The answer's `slides` counts them however
+  short `manifest.slides` is cut. One deck is written at a time in a project,
+  by any Studio on it (`.studio/deck.lock`): another deck, or an export
+  where one is written, is refused `busy` (`export_running`). Outputs are
+  byte-for-byte deterministic for identical inputs, and `manifest.sha256`
+  records the SHA-256 of the written deck.
 - **MP4 walkthrough export:** video encoding must go through Ljós itself rather
   than calling FFmpeg directly; the required offscreen scripted capture and
   pure-Rust MP4 encoder are tracked upstream in `hal-c2/ljos-ui#922`.

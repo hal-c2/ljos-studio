@@ -115,17 +115,24 @@ const GATE: &str = ".studio/preview.lock";
 /// Studio's turn, which is a few file operations long. None when there is
 /// none to take: the sidecar cannot be made, or leads out of the project.
 fn gate(root: &Path) -> Option<File> {
+    let gate = sidecar_lock(root, GATE)?;
+    gate.lock().ok()?;
+    Some(gate)
+}
+
+/// Opens the lock file `name` (`.studio/<file>`, which stays) of the project
+/// at `root`, made if it is not there, to lock across Studios. None when the
+/// sidecar cannot be made, or leads out of the project.
+pub(crate) fn sidecar_lock(root: &Path, name: &str) -> Option<File> {
     let dir = root.join(".studio");
     std::fs::create_dir_all(&dir).ok()?;
     if !dir.canonicalize().ok()?.starts_with(root) {
         return None;
     }
-    let path = root.join(GATE);
+    let path = root.join(name);
     // Made only where nothing is: an exclusive create follows no link.
     let _ = File::options().write(true).create_new(true).open(&path);
-    let gate = plain(&path)?;
-    gate.lock().ok()?;
-    Some(gate)
+    plain(&path)
 }
 
 /// Opens the plain file at `path` to read, never what a link there leads
