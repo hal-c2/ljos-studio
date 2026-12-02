@@ -308,6 +308,14 @@ Feature: A person exports a native app or a web site from Studio's window
       And the file "build/pptx/ljos-deck.json" exists
       And the export panel says "^Wrote deck\.pptx \(1 slide, .+\) and ljos-deck\.json to build/pptx$"
 
+    Scenario: A deck write's answer does not stand for the target chosen since it began
+      Given the person has clicked the button "Export"
+      And the person has chosen "PDF deck" in the export panel
+      And the person has chosen "Native app" in the export panel
+      When the answer to a PDF deck write that was on its way arrives in the export panel
+      Then the export panel says "^Would write \d+ files to build/native"
+      And the export panel does not say "^Wrote"
+
     Scenario: A deck the answer's size cuts short still counts every slide
       Given the screen "Main.qml" declares 400 states
       And the person has clicked the button "Export"
