@@ -428,6 +428,10 @@ Popup {
                 return
             }
             panel.waiting -= 1
+            // A deck write goes aside from the queue too, so its refusal can
+            // come after a check of the target chosen since.
+            if (asked.dry_run !== true && !panel.current(asked))
+                return
             // A bundle written before the refusal (its page was not saved)
             // is still what the export did.
             const written = (error.details || {}).export

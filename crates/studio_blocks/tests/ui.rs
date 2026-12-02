@@ -4455,6 +4455,20 @@ fn late_deck(w: &mut UiWorld) -> StepResult {
     window.rest()
 }
 
+#[when("a PDF deck write that was on its way is refused")]
+fn late_deck_refused(w: &mut UiWorld) -> StepResult {
+    let window = w.window()?;
+    export_waits_once_more(window)?;
+    let error = serde_json::json!({
+        "code": "not_actionable",
+        "message": "ljos render could not draw slide 1",
+        "details": {}
+    });
+    let asked = serde_json::json!({"entry": "Main.qml", "target": "pdf", "dry_run": false});
+    window.refuse("export", error, asked)?;
+    window.rest()
+}
+
 #[when("a web build that was on its way is refused after writing the bundle")]
 fn late_build_refused(w: &mut UiWorld) -> StepResult {
     let window = w.window()?;
