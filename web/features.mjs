@@ -573,6 +573,7 @@ const NATIVE_ONLY = new Map([
   ['given ^the empty directory "([^"]+)"$', "storage holds no empty directory (@disk)"],
   ['given ^a site is being built from "([^"]+)"$', "a site is built on disk (@disk)"],
   ["when ^the build ends$", "a site is built on disk (@disk)"],
+  ['given ^a deck is being exported to "([^"]+)"$', "a deck is rendered on disk by ljos (@disk)"],
   ['given ^the site at "([^"]+)" is served$', "a site is served from disk (@disk)"],
   ['then ^the site served from "([^"]+)" answers "([^"]+)"$', "a site is served from disk (@disk)"],
   ['then ^the PDF "([^"]+)" has (\\d+) pages?$', "a deck is rendered and written on disk (@disk)"],

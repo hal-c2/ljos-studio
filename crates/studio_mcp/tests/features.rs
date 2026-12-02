@@ -73,6 +73,7 @@ struct StudioWorld {
     overlap: Option<(bool, Result<bool, String>)>,
     /// The hold of a build the scenario says is running.
     building: Option<studio_mcp::export::BeingBuilt>,
+    deck_written: Option<studio_mcp::export::DeckBeingWritten>,
     /// Folders beside the workspace, by name: another place a person keeps
     /// a project.
     beside: HashMap<String, tempfile::TempDir>,
@@ -269,6 +270,7 @@ impl StudioWorld {
             input_heard: Arc::default(),
             overlap: None,
             building: None,
+            deck_written: None,
             beside: HashMap::new(),
         }
     }
@@ -847,6 +849,15 @@ fn empty_directory(w: &mut StudioWorld, name: String) -> StepResult {
 fn being_built(w: &mut StudioWorld, bundle: String) -> StepResult {
     let root = w.dir.path().canonicalize().map_err(|e| e.to_string())?;
     w.building = Some(studio_mcp::export::BeingBuilt::hold(root.join(bundle)));
+    Ok(())
+}
+
+#[given(regex = r#"^a deck is being exported to "([^"]+)"$"#)]
+fn deck_being_written(w: &mut StudioWorld, bundle: String) -> StepResult {
+    let root = w.dir.path().canonicalize().map_err(|e| e.to_string())?;
+    w.deck_written = Some(studio_mcp::export::DeckBeingWritten::hold(
+        &root.join(bundle),
+    ));
     Ok(())
 }
 

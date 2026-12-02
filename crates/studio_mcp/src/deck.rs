@@ -175,16 +175,32 @@ pub(crate) fn slide_title(doc: &str, owner: Option<&str>, state: Option<&str>) -
     }
 }
 
-/// Resolves a flow's relative target path against `from_doc`'s directory.
+/// Resolves a flow's target against `from_doc`'s directory, as QML resolves
+/// a relative URL against the document that names it: `./detail/Detail.qml`
+/// from `screens/Main.qml` is `screens/detail/Detail.qml`. A target that
+/// starts with `/` or names a scheme (`qrc:`, `file:`) is not joined.
 fn resolve_flow_doc(from_doc: &str, target: &str) -> String {
-    let target = target.trim_start_matches("./");
-    if let Some(parent) = Path::new(from_doc).parent()
-        && !parent.as_os_str().is_empty()
-        && !target.contains('/')
-    {
-        return format!("{}/{target}", parent.to_string_lossy().replace('\\', "/"));
+    if target.starts_with('/') || target.contains(':') {
+        return target.to_owned();
     }
-    target.to_owned()
+    let parent = Path::new(from_doc)
+        .parent()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default();
+    let mut parts: Vec<&str> = parent.split('/').filter(|p| !p.is_empty()).collect();
+    for part in target.split('/') {
+        match part {
+            "" | "." => {}
+            // Above the project root: it names no screen of this project.
+            ".." => {
+                if parts.pop().is_none() {
+                    return target.to_owned();
+                }
+            }
+            part => parts.push(part),
+        }
+    }
+    parts.join("/")
 }
 
 /// Plans all slides in deterministic order for a PDF or PPTX deck export.
@@ -567,6 +583,60 @@ pub(crate) fn qml_for_state(
     Ok(text.to_owned())
 }
 
+/// Rewrites an in-memory QML source string so that every object declaring
+/// named states starts in its default state: the `when:` conditions on
+/// those states are stripped and `state` is cleared, so a binding that
+/// holds at the export viewport cannot show a named state on the slide
+/// labelled `base`. `None` when nothing selects a state on its own.
+#[cfg(any(feature = "native", test))]
+pub(crate) fn qml_for_base(doc: &str, source: &str) -> Result<Option<String>, SurfaceError> {
+    let store = studio_core::MemStore::new([(doc.to_owned(), source.to_owned())]);
+    let mut session = Session::open(Box::new(store));
+    let (tree, _) = session.tree(doc).map_err(crate::error)?;
+    let mut ops = Vec::new();
+    for (_, node) in tree {
+        let addr = Address::Path(node.path.to_string());
+        let Ok(variants) = session.variants(doc, &addr) else {
+            continue;
+        };
+        // An instance's `state` with no states of its own here configures
+        // that component; it is part of the screen as designed.
+        if !variants.states.iter().any(|st| !st.name.is_empty()) {
+            continue;
+        }
+        let mut selects = node.bindings.iter().any(|b| b.name == "state");
+        for st in variants.states {
+            if st.name.is_empty() || st.when.is_none() {
+                continue;
+            }
+            selects = true;
+            ops.push(studio_core::Op::State {
+                node: addr.clone(),
+                edit: studio_core::StateEdit::When {
+                    name: st.name,
+                    when: None,
+                },
+            });
+        }
+        if selects {
+            ops.push(studio_core::Op::SetBinding {
+                node: addr,
+                name: "state".to_owned(),
+                value: "\"\"".to_owned(),
+            });
+        }
+    }
+    if ops.is_empty() {
+        return Ok(None);
+    }
+    let generation = session.generation(doc).map_err(crate::error)?;
+    session
+        .edit_many(doc, Some(generation), &ops, "deck export", false)
+        .map_err(crate::error)?;
+    let (text, _) = session.text(doc).map_err(crate::error)?;
+    Ok(Some(text.to_owned()))
+}
+
 // ============================================================================
 // SHA-256 (FIPS 180-4, pure Rust, zero unsafe, zero external crates)
 // ============================================================================
@@ -660,6 +730,8 @@ pub(crate) fn sha256_hex(data: &[u8]) -> String {
 pub(crate) mod native {
     use super::*;
 
+    use crate::export::LinkEntry;
+
     use std::fs;
     use std::io::{Read, Write};
     use std::process::{Command, Stdio};
@@ -669,10 +741,13 @@ pub(crate) mod native {
     use flate2::write::{DeflateEncoder, ZlibEncoder};
 
     /// Renders every planned slide offscreen in a clean temporary staging copy
-    /// of the project using `ljos render`.
+    /// of the project using `ljos render`. The project's directory links
+    /// (`links`) are made there too, so a screen reads a file through the
+    /// same alias it does in the project.
     pub(crate) fn render_slides(
         root: &Path,
         project_files: &[FileEntry],
+        links: &[LinkEntry],
         plan: &DeckPlan,
         ljos: &Path,
     ) -> Result<Vec<RenderedSlide>, SurfaceError> {
@@ -689,47 +764,16 @@ pub(crate) mod native {
 
         // Copy clean project files into staging dir (never touches the user's
         // project directory or triggers file watchers).
+        crate::export::stage_links(root, &stage_root, project_files, links, copy_writable)?;
         for entry in project_files {
-            let src = root.join(&entry.path);
-            let dst = stage_root.join(&entry.path);
-            if let Some(parent) = dst.parent() {
-                fs::create_dir_all(parent).map_err(|e| {
-                    SurfaceError::new(ErrorCode::Internal, format!("{}: {e}", dst.display()))
-                })?;
-            }
-            fs::copy(&src, &dst).map_err(|e| {
-                SurfaceError::new(ErrorCode::Internal, format!("{}: {e}", src.display()))
-            })?;
+            copy_writable(&root.join(&entry.path), &stage_root.join(&entry.path))?;
         }
 
         let size_arg = format!("{}x{}", plan.width, plan.height);
         let mut rendered = Vec::with_capacity(plan.slides.len());
 
         for slide in &plan.slides {
-            let doc_path = stage_root.join(&slide.doc);
-            let original = if let Some(state_name) = &slide.state {
-                let orig = fs::read_to_string(&doc_path).map_err(|e| {
-                    SurfaceError::new(ErrorCode::Internal, format!("{}: {e}", doc_path.display()))
-                })?;
-                let rewritten =
-                    qml_for_state(&slide.doc, &orig, slide.owner.as_deref(), state_name)?;
-                fs::write(&doc_path, rewritten).map_err(|e| {
-                    SurfaceError::new(ErrorCode::Internal, format!("{}: {e}", doc_path.display()))
-                })?;
-                Some(orig)
-            } else {
-                None
-            };
-
-            let png_path = out_dir.join(format!("slide-{:04}.png", slide.index));
-            let result = run_ljos_render(ljos, &stage_root, &slide.doc, &size_arg, &png_path);
-
-            // Always restore the original staged QML before rendering the next slide.
-            if let Some(orig) = original {
-                let _ = fs::write(&doc_path, orig);
-            }
-
-            let png = result.map_err(|e| {
+            let failed = |e: SurfaceError| {
                 if e.code == ErrorCode::Unavailable {
                     e
                 } else {
@@ -747,7 +791,48 @@ pub(crate) mod native {
                         "state": slide.state,
                     }))
                 }
+            };
+            let doc_path = stage_root.join(&slide.doc);
+            let original = fs::read_to_string(&doc_path).map_err(|e| {
+                SurfaceError::new(ErrorCode::Internal, format!("{}: {e}", doc_path.display()))
             })?;
+            let staged = match &slide.state {
+                Some(state_name) => Some(qml_for_state(
+                    &slide.doc,
+                    &original,
+                    slide.owner.as_deref(),
+                    state_name,
+                )?),
+                None => qml_for_base(&slide.doc, &original)?,
+            };
+            if let Some(text) = &staged {
+                fs::write(&doc_path, text).map_err(|e| {
+                    SurfaceError::new(ErrorCode::Internal, format!("{}: {e}", doc_path.display()))
+                })?;
+            }
+
+            let png_path = out_dir.join(format!("slide-{:04}.png", slide.index));
+            let result = run_ljos_render(ljos, &stage_root, &slide.doc, &size_arg, &png_path);
+
+            // The next slide starts from the original staged QML; one that
+            // could not be put back would render from damaged source.
+            if staged.is_some()
+                && let Err(e) = fs::write(&doc_path, &original)
+            {
+                return Err(match result {
+                    Err(render) => failed(render),
+                    Ok(_) => SurfaceError::new(
+                        ErrorCode::Internal,
+                        format!(
+                            "restoring {} after slide {}: {e}",
+                            doc_path.display(),
+                            slide.index
+                        ),
+                    ),
+                });
+            }
+
+            let png = result.map_err(failed)?;
 
             let (img_w, img_h) = png_dimensions(&png)?;
             rendered.push(RenderedSlide {
@@ -759,6 +844,27 @@ pub(crate) mod native {
         }
 
         Ok(rendered)
+    }
+
+    /// Copies `src` to `dst` as a new file of the staging copy's own: unlike
+    /// `fs::copy` it leaves the source's mode behind, so a read-only screen
+    /// can still be rewritten for a state slide.
+    fn copy_writable(src: &Path, dst: &Path) -> Result<(), SurfaceError> {
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent).map_err(|e| {
+                SurfaceError::new(ErrorCode::Internal, format!("{}: {e}", parent.display()))
+            })?;
+        }
+        let mut from = fs::File::open(src).map_err(|e| {
+            SurfaceError::new(ErrorCode::Internal, format!("{}: {e}", src.display()))
+        })?;
+        let mut to = fs::File::create(dst).map_err(|e| {
+            SurfaceError::new(ErrorCode::Internal, format!("{}: {e}", dst.display()))
+        })?;
+        std::io::copy(&mut from, &mut to).map_err(|e| {
+            SurfaceError::new(ErrorCode::Internal, format!("{}: {e}", src.display()))
+        })?;
+        Ok(())
     }
 
     fn run_ljos_render(
@@ -960,8 +1066,12 @@ pub(crate) mod native {
         const PAGE_H: f64 = 540.0;
 
         let n = slides.len();
-        let total_objs = 5 + 3 * n;
+        let total_objs = 5 + 4 * n;
         let mut objects: Vec<Vec<u8>> = Vec::with_capacity(total_objs);
+        // The footer shows a few lines of the notes; the whole of them goes
+        // in a note annotation on the page, numbered after every page's own
+        // three objects so those keep their numbers.
+        let mut annotations: Vec<Vec<u8>> = Vec::new();
 
         // Obj 1: Catalog
         objects.push(b"<< /Type /Catalog /Pages 2 0 R >>".to_vec());
@@ -1034,16 +1144,26 @@ pub(crate) mod native {
             c_obj.extend_from_slice(b"\nendstream");
             objects.push(c_obj);
 
+            let annots = match slide.entry.notes.as_deref().map(str::trim) {
+                Some(notes) if !notes.is_empty() => {
+                    annotations.push(pdf_note_annotation(notes, PAGE_W, PAGE_H));
+                    format!(" /Annots [{} 0 R]", 5 + 3 * n + annotations.len())
+                }
+                _ => String::new(),
+            };
+
             // Page object
             let page_obj = format!(
                 "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_W:.0} {PAGE_H:.0}] \
                  /Resources << /Font << /F1 3 0 R /F2 4 0 R >> \
                  /XObject << /Im1 {im_id} 0 R >> >> \
-                 /Contents {content_id} 0 R >>"
+                 /Contents {content_id} 0 R{annots} >>"
             )
             .into_bytes();
             objects.push(page_obj);
         }
+
+        objects.extend(annotations);
 
         // Assemble PDF bytes with exact xref table.
         let mut out = Vec::new();
@@ -1073,6 +1193,26 @@ pub(crate) mod native {
             .as_bytes(),
         );
         Ok(out)
+    }
+
+    /// A closed note in the page's top right corner holding all of `notes`,
+    /// as a viewer shows speaker notes: the text is UTF-16BE so any script
+    /// survives, and no flag asks for it to be printed.
+    fn pdf_note_annotation(notes: &str, page_w: f64, page_h: f64) -> Vec<u8> {
+        use std::fmt::Write;
+        let mut hex = String::from("FEFF");
+        for unit in notes.encode_utf16() {
+            let _ = write!(hex, "{unit:04X}");
+        }
+        format!(
+            "<< /Type /Annot /Subtype /Text /Name /Comment /Open false \
+             /Rect [{:.0} {:.0} {:.0} {:.0}] /T (Speaker notes) /Contents <{hex}> >>",
+            page_w - 40.0,
+            page_h - 40.0,
+            page_w - 16.0,
+            page_h - 16.0,
+        )
+        .into_bytes()
     }
 
     fn build_pdf_page_stream(
@@ -1271,6 +1411,14 @@ pub(crate) mod native {
         local_header_offset: u32,
     }
 
+    /// An offset or size in a ZIP record, which holds 32 bits: an archive
+    /// past that is refused rather than written with a size that wrapped.
+    pub(super) fn zip_offset(len: usize) -> Result<u32, SurfaceError> {
+        u32::try_from(len).map_err(|_| {
+            SurfaceError::new(ErrorCode::Internal, "PPTX archive exceeds 4 GiB ZIP limit")
+        })
+    }
+
     struct DeterministicZip {
         buf: Vec<u8>,
         entries: Vec<ZipEntry>,
@@ -1306,9 +1454,7 @@ pub(crate) mod native {
             uncompressed: &[u8],
             payload: &[u8],
         ) -> Result<(), SurfaceError> {
-            let local_header_offset = u32::try_from(self.buf.len()).map_err(|_| {
-                SurfaceError::new(ErrorCode::Internal, "PPTX archive exceeds 4 GiB ZIP limit")
-            })?;
+            let local_header_offset = zip_offset(self.buf.len())?;
             let crc32 = crc32fast::hash(uncompressed);
             let compressed_len = u32::try_from(payload.len()).map_err(|_| {
                 SurfaceError::new(ErrorCode::Internal, "ZIP entry exceeds 4 GiB limit")
@@ -1354,9 +1500,7 @@ pub(crate) mod native {
             const DOS_TIME: u16 = 0x0000;
             const DOS_DATE: u16 = 0x0021;
 
-            let cd_offset = u32::try_from(self.buf.len()).map_err(|_| {
-                SurfaceError::new(ErrorCode::Internal, "PPTX archive exceeds 4 GiB ZIP limit")
-            })?;
+            let cd_offset = zip_offset(self.buf.len())?;
 
             for e in &self.entries {
                 let name_bytes = e.name.as_bytes();
@@ -1383,7 +1527,7 @@ pub(crate) mod native {
                 self.buf.extend_from_slice(name_bytes);
             }
 
-            let cd_size = u32::try_from(self.buf.len()).unwrap_or(u32::MAX) - cd_offset;
+            let cd_size = zip_offset(self.buf.len())? - cd_offset;
             let count = u16::try_from(self.entries.len()).map_err(|_| {
                 SurfaceError::new(ErrorCode::Internal, "too many ZIP entries for PPTX")
             })?;
@@ -1926,7 +2070,7 @@ pub(crate) mod native {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -2043,5 +2187,259 @@ Rectangle {
         assert!(pptx_str.contains("ppt/notesSlides/notesSlide2.xml"));
         assert!(pptx_str.contains("ppt/media/image1.png"));
         assert!(pptx_str.contains("ppt/media/image2.png"));
+    }
+
+    #[test]
+    fn a_flow_target_resolves_against_the_screen_that_names_it() {
+        assert_eq!(
+            resolve_flow_doc("screens/Main.qml", "./detail/Detail.qml"),
+            "screens/detail/Detail.qml"
+        );
+        assert_eq!(
+            resolve_flow_doc("screens/Main.qml", "Detail.qml"),
+            "screens/Detail.qml"
+        );
+        assert_eq!(
+            resolve_flow_doc("screens/Main.qml", "../Other.qml"),
+            "Other.qml"
+        );
+        assert_eq!(resolve_flow_doc("Main.qml", "Detail.qml"), "Detail.qml");
+        assert_eq!(
+            resolve_flow_doc("Main.qml", "../Outside.qml"),
+            "../Outside.qml"
+        );
+        assert_eq!(
+            resolve_flow_doc("screens/Main.qml", "/abs/X.qml"),
+            "/abs/X.qml"
+        );
+        assert_eq!(
+            resolve_flow_doc("screens/Main.qml", "qrc:/X.qml"),
+            "qrc:/X.qml"
+        );
+    }
+
+    const STATEFUL: &str = r#"import QtQuick
+
+Rectangle {
+    id: root
+    width: 400
+    states: [
+        State {
+            name: "alert"
+            when: root.width < 600
+        }
+    ]
+}
+"#;
+
+    #[test]
+    fn the_base_slide_selects_no_state() {
+        let edited = qml_for_base("Main.qml", STATEFUL)
+            .unwrap()
+            .expect("a rewrite");
+        assert!(edited.contains(r#"state: """#), "{edited}");
+        assert!(!edited.contains("when:"), "{edited}");
+        let plain = "import QtQuick\n\nRectangle {\n    id: root\n}\n";
+        assert_eq!(qml_for_base("Main.qml", plain).unwrap(), None);
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn pdf_pages_carry_the_whole_notes() {
+        let long: String = (1..=40)
+            .map(|i| format!("Change {i}: item{i}.text = \"línea {i}\""))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let slides = vec![RenderedSlide {
+            entry: SlideEntry {
+                index: 1,
+                doc: "Main.qml".to_owned(),
+                state: None,
+                owner: None,
+                title: "Main".to_owned(),
+                notes: Some(long.clone()),
+            },
+            png: sample_png([255, 255, 255, 255]),
+            width: 4,
+            height: 4,
+        }];
+        let pdf = native::encode_pdf("Main", &slides).unwrap();
+        let text = String::from_utf8_lossy(&pdf);
+        let start = text.find("/Contents <FEFF").expect("a notes annotation") + 15;
+        let end = start + text[start..].find('>').unwrap();
+        let units: Vec<u16> = text[start..end]
+            .as_bytes()
+            .chunks(4)
+            .map(|c| u16::from_str_radix(std::str::from_utf8(c).unwrap(), 16).unwrap())
+            .collect();
+        assert_eq!(String::from_utf16(&units).unwrap(), long);
+        assert!(text.contains("/Annots [9 0 R]"), "{text}");
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_zip_offset_past_32_bits_is_refused() {
+        assert_eq!(native::zip_offset(u32::MAX as usize).unwrap(), u32::MAX);
+        #[cfg(target_pointer_width = "64")]
+        assert!(native::zip_offset(u32::MAX as usize + 1).is_err());
+    }
+
+    /// A stand-in for `ljos render`: it sources the staged project's
+    /// `hook.sh`, then writes a small PNG to `--out`. Written once, so no
+    /// test runs a file another thread still has open.
+    #[cfg(all(feature = "native", unix))]
+    pub(crate) fn fake_ljos() -> &'static Path {
+        use std::os::unix::fs::PermissionsExt;
+        static AT: std::sync::OnceLock<(tempfile::TempDir, std::path::PathBuf)> =
+            std::sync::OnceLock::new();
+        &AT.get_or_init(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let at = dir.path().join("ljos");
+            let png: String = sample_png([1, 2, 3, 255])
+                .iter()
+                .map(|b| format!("\\{b:03o}"))
+                .collect();
+            std::fs::write(
+                &at,
+                format!(
+                    "#!/bin/sh\nstage=\"$2\"; entry=\"$4\"; out=\"${{12}}\"\n\
+                     if [ -f \"$stage/hook.sh\" ]; then . \"$stage/hook.sh\" || exit 1; fi\n\
+                     printf '{png}' > \"$out\"\n"
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+            (dir, at)
+        })
+        .1
+    }
+
+    /// A project of `Main.qml` (`STATEFUL`) and `hook.sh`.
+    #[cfg(all(feature = "native", unix))]
+    fn deck_project(hook: &str) -> (tempfile::TempDir, Vec<FileEntry>) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Main.qml"), STATEFUL).unwrap();
+        std::fs::write(dir.path().join("hook.sh"), hook).unwrap();
+        let files = ["Main.qml", "hook.sh"]
+            .map(|path| FileEntry {
+                path: path.to_owned(),
+                bytes: 0,
+            })
+            .to_vec();
+        (dir, files)
+    }
+
+    #[cfg(feature = "native")]
+    fn plan_of(states: &[Option<&str>]) -> DeckPlan {
+        DeckPlan {
+            slides: states
+                .iter()
+                .enumerate()
+                .map(|(i, state)| SlideEntry {
+                    index: i + 1,
+                    doc: "Main.qml".to_owned(),
+                    state: state.map(str::to_owned),
+                    owner: None,
+                    title: "Main".to_owned(),
+                    notes: None,
+                })
+                .collect(),
+            width: 4,
+            height: 4,
+            left_out: Vec::new(),
+        }
+    }
+
+    #[cfg(all(feature = "native", unix))]
+    #[test]
+    fn a_read_only_screen_still_renders_its_states() {
+        use std::os::unix::fs::PermissionsExt;
+        let (project, files) = deck_project("");
+        let main = project.path().join("Main.qml");
+        std::fs::set_permissions(&main, std::fs::Permissions::from_mode(0o444)).unwrap();
+        let rendered = native::render_slides(
+            project.path(),
+            &files,
+            &[],
+            &plan_of(&[None, Some("alert")]),
+            fake_ljos(),
+        )
+        .unwrap();
+        assert_eq!(rendered.len(), 2);
+        assert_eq!(std::fs::read_to_string(&main).unwrap(), STATEFUL);
+    }
+
+    #[cfg(all(feature = "native", unix))]
+    #[test]
+    fn each_slide_renders_the_state_it_names() {
+        let log = tempfile::tempdir().unwrap();
+        let at = log.path().join("seen");
+        let hook = format!(
+            "{{ echo '--- slide'; cat \"$stage/$entry\"; }} >> '{}'\n",
+            at.display()
+        );
+        let (project, files) = deck_project(&hook);
+        native::render_slides(
+            project.path(),
+            &files,
+            &[],
+            &plan_of(&[None, Some("alert")]),
+            fake_ljos(),
+        )
+        .unwrap();
+        let seen = std::fs::read_to_string(&at).unwrap();
+        let slides: Vec<&str> = seen
+            .split("--- slide\n")
+            .filter(|s| !s.is_empty())
+            .collect();
+        assert_eq!(slides.len(), 2, "{seen}");
+        assert!(
+            slides[0].contains(r#"state: """#) && !slides[0].contains("when:"),
+            "{seen}"
+        );
+        assert!(slides[1].contains(r#"state: "alert""#), "{seen}");
+    }
+
+    #[cfg(all(feature = "native", unix))]
+    #[test]
+    fn a_screen_reads_files_through_the_projects_links() {
+        let (project, mut files) =
+            deck_project("[ -f \"$stage/assets/logo.png\" ] || { echo no logo >&2; exit 1; }\n");
+        std::fs::create_dir(project.path().join("pictures")).unwrap();
+        std::fs::write(project.path().join("pictures/logo.png"), b"logo").unwrap();
+        std::os::unix::fs::symlink("pictures", project.path().join("assets")).unwrap();
+        files.push(FileEntry {
+            path: "pictures/logo.png".to_owned(),
+            bytes: 4,
+        });
+        let links = [crate::export::LinkEntry {
+            path: "assets".to_owned(),
+            to: "pictures".to_owned(),
+        }];
+        let rendered = native::render_slides(
+            project.path(),
+            &files,
+            &links,
+            &plan_of(&[None]),
+            fake_ljos(),
+        );
+        assert!(rendered.is_ok(), "{:?}", rendered.err());
+    }
+
+    #[cfg(all(feature = "native", unix))]
+    #[test]
+    fn a_screen_that_cannot_be_put_back_fails_the_deck() {
+        // The render leaves the staged screen read-only, so the original
+        // cannot be written back over the state slide's rewrite.
+        let (project, files) = deck_project("chmod 0444 \"$stage/$entry\"\n");
+        let rendered = native::render_slides(
+            project.path(),
+            &files,
+            &[],
+            &plan_of(&[Some("alert")]),
+            fake_ljos(),
+        );
+        let err = rendered.expect_err("a slide whose source was not restored");
+        assert!(err.message.contains("restoring"), "{}", err.message);
     }
 }
