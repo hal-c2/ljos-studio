@@ -1798,21 +1798,58 @@ impl Drop for BeingBuilt {
 
 static DECKS_WRITTEN: LazyLock<Mutex<Vec<PathBuf>>> = LazyLock::new(Mutex::default);
 
+/// The project's deck lock: one deck is written at a time in a project,
+/// by any Studio on it.
+#[cfg(feature = "native")]
+const DECK_GATE: &str = ".studio/deck.lock";
+
 /// A deck export's hold on the directory it writes. Its slides render with
 /// the project let go of, and every deck stages in the same place beside
 /// `out`, so a second export there would write over the first's staging
-/// and could put the other's deck in its place.
+/// and could put the other's deck in its place. It holds the project's
+/// deck lock too, which keeps out a deck from another Studio on the
+/// project, in this process or another; a killed Studio's lock goes with it.
 #[doc(hidden)]
-pub struct DeckBeingWritten(PathBuf);
+pub struct DeckBeingWritten {
+    bundle: PathBuf,
+    _lock: std::fs::File,
+}
 
 impl DeckBeingWritten {
-    pub fn hold(bundle: &Path) -> Self {
+    /// Holds `bundle` in the project at `root`; None while an export writes
+    /// where it would, or another deck is written in the project. The check
+    /// and the hold are one step, so two exports never both take it.
+    #[cfg(feature = "native")]
+    pub fn hold(root: &Path, bundle: &Path) -> Result<Self, SurfaceError> {
         let bundle = folded(bundle);
-        DECKS_WRITTEN
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(bundle.clone());
-        Self(bundle)
+        let mut held = DECKS_WRITTEN.lock().unwrap_or_else(PoisonError::into_inner);
+        let out = || {
+            bundle
+                .strip_prefix(folded(root))
+                .unwrap_or(&bundle)
+                .display()
+                .to_string()
+        };
+        if held
+            .iter()
+            .any(|h| h.starts_with(&bundle) || bundle.starts_with(h))
+        {
+            return Err(deck_running(&out()));
+        }
+        let lock = crate::harness::sidecar_lock(root, DECK_GATE).ok_or_else(|| {
+            SurfaceError::new(
+                ErrorCode::PathDenied,
+                format!("`{DECK_GATE}` cannot be made in the project, or leads out of it"),
+            )
+        })?;
+        if lock.try_lock().is_err() {
+            return Err(deck_running(&out()));
+        }
+        held.push(bundle.clone());
+        Ok(Self {
+            bundle,
+            _lock: lock,
+        })
     }
 
     /// Whether writing `bundle` would write where a deck is being written.
@@ -1829,7 +1866,7 @@ impl DeckBeingWritten {
 impl Drop for DeckBeingWritten {
     fn drop(&mut self) {
         let mut held = DECKS_WRITTEN.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(at) = held.iter().position(|path| *path == self.0) {
+        if let Some(at) = held.iter().position(|path| *path == self.bundle) {
             held.swap_remove(at);
         }
     }
@@ -1840,7 +1877,7 @@ fn deck_running(out: &str) -> SurfaceError {
     SurfaceError::new(
         ErrorCode::Busy,
         format!(
-            "`{out}` overlaps a deck export that is running: export there again when it is done"
+            "`{out}` overlaps a deck export that is running, or another deck is written in the project: export there again when it is done"
         ),
     )
     .with_details(json!({ "kind": "export_running" }))
@@ -2118,12 +2155,18 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
         )
         .with_details(json!({ "kind": "build_running" })));
     }
-    if !a.dry_run && DeckBeingWritten::holds(&bundle) {
-        return Err(deck_running(&out));
-    }
-    // Taken before the project is let go of, so no export can come between
-    // the check and the hold.
-    let _held = (!a.dry_run).then(|| DeckBeingWritten::hold(&bundle));
+    // Held, and the project's files copied, before the project is let go
+    // of: no export comes between the check and the hold, and no save
+    // between the plan and the files its slides render from.
+    #[cfg(feature = "native")]
+    let (_held, staged) = if a.dry_run {
+        (None, None)
+    } else {
+        (
+            Some(DeckBeingWritten::hold(&root, &bundle)?),
+            Some(crate::deck::native::stage(&root, &base.files, &base.links)?),
+        )
+    };
 
     let timer = studio.timer.clone();
     let ljos = studio.ljos_program();
@@ -2189,8 +2232,9 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
 
     #[cfg(feature = "native")]
     {
-        let rendered =
-            crate::deck::native::render_slides(&root, &base.files, &base.links, &deck_plan, &ljos)?;
+        let staged = staged.expect("a written deck is staged");
+        let rendered = crate::deck::native::render_slides(staged.path(), &deck_plan, &ljos)?;
+        drop(staged);
         let deck_title = a.entry.strip_suffix(".qml").unwrap_or(&a.entry).to_owned();
         let deck_bytes = match a.target {
             Target::Pdf => crate::deck::native::encode_pdf(&deck_title, &rendered)?,
@@ -2369,6 +2413,25 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     use super::*;
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn one_deck_is_written_at_a_time_in_a_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let held = DeckBeingWritten::hold(&root, &root.join("build/pdf")).unwrap();
+        // Another Studio's open of the lock, as another process makes it.
+        let theirs = std::fs::File::open(root.join(DECK_GATE)).unwrap();
+        assert!(theirs.try_lock().is_err());
+        let refused = DeckBeingWritten::hold(&root, &root.join("build/other")).err();
+        assert_eq!(refused.map(|e| e.code), Some(ErrorCode::Busy));
+        drop(held);
+        theirs.try_lock().unwrap();
+        let refused = DeckBeingWritten::hold(&root, &root.join("build/pdf")).err();
+        assert_eq!(refused.map(|e| e.code), Some(ErrorCode::Busy));
+        drop(theirs);
+        assert!(DeckBeingWritten::hold(&root, &root.join("build/pdf")).is_ok());
+    }
 
     fn manifest(files: &[&str]) -> Manifest {
         Manifest {

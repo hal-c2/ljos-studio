@@ -740,34 +740,41 @@ pub(crate) mod native {
     use flate2::Compression;
     use flate2::write::{DeflateEncoder, ZlibEncoder};
 
-    /// Renders every planned slide offscreen in a clean temporary staging copy
-    /// of the project using `ljos render`. The project's directory links
-    /// (`links`) are made there too, so a screen reads a file through the
-    /// same alias it does in the project.
-    pub(crate) fn render_slides(
+    /// A clean temporary copy of the project's files to render a deck from,
+    /// taken while the project is held so the slides show the files their
+    /// plan was made from. It never touches the project or wakes its file
+    /// watchers. The project's directory links (`links`) are made there too,
+    /// so a screen reads a file through the same alias it does in the project.
+    pub(crate) fn stage(
         root: &Path,
         project_files: &[FileEntry],
         links: &[LinkEntry],
-        plan: &DeckPlan,
-        ljos: &Path,
-    ) -> Result<Vec<RenderedSlide>, SurfaceError> {
+    ) -> Result<tempfile::TempDir, SurfaceError> {
         let stage = tempfile::tempdir()
             .map_err(|e| SurfaceError::new(ErrorCode::Internal, format!("staging deck: {e}")))?;
         let stage_root = stage.path().join("project");
-        let out_dir = stage.path().join("frames");
         fs::create_dir_all(&stage_root).map_err(|e| {
             SurfaceError::new(ErrorCode::Internal, format!("creating staging dir: {e}"))
         })?;
-        fs::create_dir_all(&out_dir).map_err(|e| {
-            SurfaceError::new(ErrorCode::Internal, format!("creating frame dir: {e}"))
-        })?;
-
-        // Copy clean project files into staging dir (never touches the user's
-        // project directory or triggers file watchers).
         crate::export::stage_links(root, &stage_root, project_files, links, copy_writable)?;
         for entry in project_files {
             copy_writable(&root.join(&entry.path), &stage_root.join(&entry.path))?;
         }
+        Ok(stage)
+    }
+
+    /// Renders every planned slide offscreen from a [`stage`]d copy of the
+    /// project using `ljos render`.
+    pub(crate) fn render_slides(
+        stage: &Path,
+        plan: &DeckPlan,
+        ljos: &Path,
+    ) -> Result<Vec<RenderedSlide>, SurfaceError> {
+        let stage_root = stage.join("project");
+        let out_dir = stage.join("frames");
+        fs::create_dir_all(&out_dir).map_err(|e| {
+            SurfaceError::new(ErrorCode::Internal, format!("creating frame dir: {e}"))
+        })?;
 
         let size_arg = format!("{}x{}", plan.width, plan.height);
         let mut rendered = Vec::with_capacity(plan.slides.len());
@@ -2358,9 +2365,7 @@ Rectangle {
         let main = project.path().join("Main.qml");
         std::fs::set_permissions(&main, std::fs::Permissions::from_mode(0o444)).unwrap();
         let rendered = native::render_slides(
-            project.path(),
-            &files,
-            &[],
+            native::stage(project.path(), &files, &[]).unwrap().path(),
             &plan_of(&[None, Some("alert")]),
             fake_ljos(),
         )
@@ -2380,9 +2385,7 @@ Rectangle {
         );
         let (project, files) = deck_project(&hook);
         native::render_slides(
-            project.path(),
-            &files,
-            &[],
+            native::stage(project.path(), &files, &[]).unwrap().path(),
             &plan_of(&[None, Some("alert")]),
             fake_ljos(),
         )
@@ -2417,13 +2420,29 @@ Rectangle {
             to: "pictures".to_owned(),
         }];
         let rendered = native::render_slides(
-            project.path(),
-            &files,
-            &links,
+            native::stage(project.path(), &files, &links)
+                .unwrap()
+                .path(),
             &plan_of(&[None]),
             fake_ljos(),
         );
         assert!(rendered.is_ok(), "{:?}", rendered.err());
+    }
+
+    #[cfg(all(feature = "native", unix))]
+    #[test]
+    fn a_deck_renders_the_files_it_was_staged_from() {
+        let log = tempfile::tempdir().unwrap();
+        let at = log.path().join("seen");
+        let (project, files) =
+            deck_project(&format!("cat \"$stage/$entry\" >> '{}'\n", at.display()));
+        let staged = native::stage(project.path(), &files, &[]).unwrap();
+        // A save after the plan, while the slides render.
+        std::fs::write(project.path().join("Main.qml"), "saved later").unwrap();
+        native::render_slides(staged.path(), &plan_of(&[Some("alert")]), fake_ljos()).unwrap();
+        let seen = std::fs::read_to_string(&at).unwrap();
+        assert!(seen.contains(r#"state: "alert""#), "{seen}");
+        assert!(!seen.contains("saved later"), "{seen}");
     }
 
     #[cfg(all(feature = "native", unix))]
@@ -2433,9 +2452,7 @@ Rectangle {
         // cannot be written back over the state slide's rewrite.
         let (project, files) = deck_project("chmod 0444 \"$stage/$entry\"\n");
         let rendered = native::render_slides(
-            project.path(),
-            &files,
-            &[],
+            native::stage(project.path(), &files, &[]).unwrap().path(),
             &plan_of(&[Some("alert")]),
             fake_ljos(),
         );

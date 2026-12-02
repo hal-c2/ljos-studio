@@ -855,9 +855,9 @@ fn being_built(w: &mut StudioWorld, bundle: String) -> StepResult {
 #[given(regex = r#"^a deck is being exported to "([^"]+)"$"#)]
 fn deck_being_written(w: &mut StudioWorld, bundle: String) -> StepResult {
     let root = w.dir.path().canonicalize().map_err(|e| e.to_string())?;
-    w.deck_written = Some(studio_mcp::export::DeckBeingWritten::hold(
-        &root.join(bundle),
-    ));
+    let held = studio_mcp::export::DeckBeingWritten::hold(&root, &root.join(bundle))
+        .map_err(|e| e.message)?;
+    w.deck_written = Some(held);
     Ok(())
 }
 
