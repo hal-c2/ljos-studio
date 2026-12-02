@@ -12,7 +12,8 @@ use ljos_mcp_core::{CallCtx, Cap, CapSet, McpSurface};
 use serde_json::json;
 use studio_mcp::{Studio, StudioServer};
 
-const USAGE: &str = "usage: export DIR ENTRY [native]\n       export DIR ENTRY web [--build]";
+const USAGE: &str =
+    "usage: export DIR ENTRY [native | pdf | pptx]\n       export DIR ENTRY web [--build]";
 
 /// The target and whether to build it, from what follows DIR and ENTRY:
 /// anything else is refused, so a word misspelt is not a native export.
@@ -22,7 +23,7 @@ fn parse(rest: &[String]) -> Result<(String, bool), String> {
     for arg in rest {
         match arg.as_str() {
             "--build" if !build => build = true,
-            "native" | "web" if target.is_none() => target = Some(arg.clone()),
+            "native" | "web" | "pdf" | "pptx" if target.is_none() => target = Some(arg.clone()),
             _ => return Err(format!("`{arg}` is not an argument here")),
         }
     }
@@ -57,6 +58,8 @@ fn main() {
     if build {
         caps = caps.with(Cap::Run);
         call["build"] = json!(true);
+    } else if matches!(target.as_str(), "pdf" | "pptx") {
+        caps = caps.with(Cap::Run);
     }
     let ctx = CallCtx::new(caps);
     let (out, _) = server.tools().call("export", &ctx, call);
@@ -86,6 +89,8 @@ mod tests {
         assert_eq!(parse(&args(&[])), Ok(("native".to_owned(), false)));
         assert_eq!(parse(&args(&["native"])), Ok(("native".to_owned(), false)));
         assert_eq!(parse(&args(&["web"])), Ok(("web".to_owned(), false)));
+        assert_eq!(parse(&args(&["pdf"])), Ok(("pdf".to_owned(), false)));
+        assert_eq!(parse(&args(&["pptx"])), Ok(("pptx".to_owned(), false)));
         assert_eq!(
             parse(&args(&["web", "--build"])),
             Ok(("web".to_owned(), true))

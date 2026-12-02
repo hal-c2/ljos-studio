@@ -289,8 +289,9 @@ impl StudioWorld {
             let state = self.state.path().join("preview");
             let clock: Arc<dyn Timer> = self.clock.clone();
             let program = self.program.clone();
+            let deck_ljos = self.program.clone();
             let heard = self.input_heard.clone();
-            let studio = Studio::open_with_timer(self.dir.path(), clock)
+            let mut studio = Studio::open_with_timer(self.dir.path(), clock)
                 .map_err(|e| e.to_string())?
                 .with_previews(Arc::new(move |dir| {
                     Box::new(Watched(
@@ -302,6 +303,9 @@ impl StudioWorld {
                         heard.clone(),
                     ))
                 }));
+            if let Some(ljos) = deck_ljos {
+                studio = studio.with_ljos(ljos);
+            }
             self.server = Some(StudioServer::new(studio));
         }
         Ok(self.server.as_ref().expect("just made"))
@@ -1738,6 +1742,201 @@ fn token_file_private(w: &mut StudioWorld) -> StepResult {
 /// repository, whose `env!` path is that clone's.
 fn manifest_dir() -> String {
     std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| env!("CARGO_MANIFEST_DIR").to_owned())
+}
+
+// ── Deck export assertions (PDF & PPTX) ──────────────────────────────────────
+
+#[then(regex = r#"^the PDF "([^"]+)" has (\d+) pages?$"#)]
+fn pdf_has_pages(w: &mut StudioWorld, path: String, expected: usize) -> StepResult {
+    let bytes = std::fs::read(w.dir.path().join(&path)).map_err(|e| format!("{path}: {e}"))?;
+    if !bytes.starts_with(b"%PDF-1.4\n") {
+        return Err(format!("{path} does not start with %PDF-1.4"));
+    }
+    let tail = String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(64)..]);
+    if !tail.contains("%%EOF") {
+        return Err(format!("{path} does not end with %%EOF"));
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let count_marker = format!("/Count {expected}");
+    if !text.contains(&count_marker) {
+        return Err(format!(
+            "{path}: missing `{count_marker}` in Pages dictionary"
+        ));
+    }
+    let page_objs = text.matches("/Type /Page ").count() + text.matches("/Type /Page\n").count();
+    if page_objs != expected {
+        return Err(format!(
+            "{path}: expected {expected} `/Type /Page` objects, found {page_objs}"
+        ));
+    }
+    Ok(())
+}
+
+#[then(regex = r#"^the PDF "([^"]+)" pages differ visually$"#)]
+fn pdf_pages_differ_visually(w: &mut StudioWorld, path: String) -> StepResult {
+    let bytes = std::fs::read(w.dir.path().join(&path)).map_err(|e| format!("{path}: {e}"))?;
+    let needle = b"/Subtype /Image";
+    let mut streams: Vec<&[u8]> = Vec::new();
+    let mut pos = 0;
+    while let Some(rel) = bytes[pos..].windows(needle.len()).position(|w| w == needle) {
+        let idx = pos + rel;
+        let stream_tag = b"stream\n";
+        let end_tag = b"\nendstream";
+        let start = bytes[idx..]
+            .windows(stream_tag.len())
+            .position(|w| w == stream_tag)
+            .ok_or_else(|| format!("{path}: image XObject missing stream"))?
+            + idx
+            + stream_tag.len();
+        let end = bytes[start..]
+            .windows(end_tag.len())
+            .position(|w| w == end_tag)
+            .ok_or_else(|| format!("{path}: image XObject missing endstream"))?
+            + start;
+        streams.push(&bytes[start..end]);
+        pos = end + end_tag.len();
+    }
+    if streams.len() < 2 {
+        return Err(format!(
+            "{path}: expected at least 2 image XObjects, found {}",
+            streams.len()
+        ));
+    }
+    if streams[0] == streams[1] {
+        return Err(format!(
+            "{path}: page 1 and page 2 rendered identical image bytes"
+        ));
+    }
+    Ok(())
+}
+
+/// Minimal independent ZIP parser verifying local headers, CRC-32, and deflate
+/// streams for PPTX deck tests.
+fn read_zip_entries(bytes: &[u8]) -> Result<std::collections::BTreeMap<String, Vec<u8>>, String> {
+    use std::io::Read;
+    let mut entries = std::collections::BTreeMap::new();
+    let mut i = 0usize;
+    while i + 4 <= bytes.len() && &bytes[i..i + 4] == b"PK\x03\x04" {
+        if i + 30 > bytes.len() {
+            return Err("truncated ZIP local header".to_owned());
+        }
+        let method = u16::from_le_bytes([bytes[i + 8], bytes[i + 9]]);
+        let expected_crc = u32::from_le_bytes(bytes[i + 14..i + 18].try_into().unwrap());
+        let comp_len = u32::from_le_bytes(bytes[i + 18..i + 22].try_into().unwrap()) as usize;
+        let uncomp_len = u32::from_le_bytes(bytes[i + 22..i + 26].try_into().unwrap()) as usize;
+        let name_len = u16::from_le_bytes([bytes[i + 26], bytes[i + 27]]) as usize;
+        let extra_len = u16::from_le_bytes([bytes[i + 28], bytes[i + 29]]) as usize;
+        let name_start = i + 30;
+        let data_start = name_start + name_len + extra_len;
+        let data_end = data_start + comp_len;
+        if data_end > bytes.len() {
+            return Err("truncated ZIP entry data".to_owned());
+        }
+        let name = std::str::from_utf8(&bytes[name_start..name_start + name_len])
+            .map_err(|e| format!("non-UTF8 ZIP name: {e}"))?
+            .to_owned();
+        let raw = &bytes[data_start..data_end];
+        let data = match method {
+            0 => raw.to_vec(),
+            8 => {
+                let mut dec = flate2::read::DeflateDecoder::new(raw);
+                let mut out = Vec::with_capacity(uncomp_len);
+                dec.read_to_end(&mut out)
+                    .map_err(|e| format!("deflate error in {name}: {e}"))?;
+                out
+            }
+            other => return Err(format!("unsupported ZIP method {other} in {name}")),
+        };
+        if data.len() != uncomp_len {
+            return Err(format!(
+                "{name}: expected {uncomp_len} bytes, inflated {}",
+                data.len()
+            ));
+        }
+        let actual_crc = crc32fast::hash(&data);
+        if actual_crc != expected_crc {
+            return Err(format!(
+                "{name}: CRC mismatch (expected {expected_crc:#x}, got {actual_crc:#x})"
+            ));
+        }
+        entries.insert(name, data);
+        i = data_end;
+    }
+    if i + 4 > bytes.len() || &bytes[i..i + 4] != b"PK\x01\x02" {
+        return Err("missing ZIP central directory".to_owned());
+    }
+    Ok(entries)
+}
+
+#[then(regex = r#"^the PPTX "([^"]+)" has (\d+) slides?$"#)]
+fn pptx_has_slides(w: &mut StudioWorld, path: String, expected: usize) -> StepResult {
+    let bytes = std::fs::read(w.dir.path().join(&path)).map_err(|e| format!("{path}: {e}"))?;
+    let entries = read_zip_entries(&bytes).map_err(|e| format!("{path}: {e}"))?;
+    for req in ["[Content_Types].xml", "_rels/.rels", "ppt/presentation.xml"] {
+        if !entries.contains_key(req) {
+            return Err(format!("{path}: missing required OOXML part `{req}`"));
+        }
+    }
+    let slide_count = entries
+        .keys()
+        .filter(|k| k.starts_with("ppt/slides/slide") && k.ends_with(".xml"))
+        .count();
+    if slide_count != expected {
+        return Err(format!(
+            "{path}: expected {expected} slides, found {slide_count}"
+        ));
+    }
+    for idx in 1..=expected {
+        let img_key = format!("ppt/media/image{idx}.png");
+        let img = entries
+            .get(&img_key)
+            .ok_or_else(|| format!("{path}: missing `{img_key}`"))?;
+        if !img.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err(format!("{path}: `{img_key}` is not a PNG"));
+        }
+    }
+    Ok(())
+}
+
+#[then(regex = r#"^the PPTX "([^"]+)" slide (\d+) notes contain "([^"]*)"$"#)]
+fn pptx_slide_notes_contain(
+    w: &mut StudioWorld,
+    path: String,
+    slide: usize,
+    needle: String,
+) -> StepResult {
+    let bytes = std::fs::read(w.dir.path().join(&path)).map_err(|e| format!("{path}: {e}"))?;
+    let entries = read_zip_entries(&bytes).map_err(|e| format!("{path}: {e}"))?;
+    let key = format!("ppt/notesSlides/notesSlide{slide}.xml");
+    let raw = entries
+        .get(&key)
+        .ok_or_else(|| format!("{path}: missing `{key}`"))?;
+    let text = String::from_utf8_lossy(raw)
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&");
+    if !text.contains(&needle) {
+        return Err(format!(
+            "{path}: `{key}` did not contain `{needle}`:\n{text}"
+        ));
+    }
+    Ok(())
+}
+
+#[then(regex = r#"^the files "([^"]+)" and "([^"]+)" have identical bytes$"#)]
+fn files_have_identical_bytes(w: &mut StudioWorld, a: String, b: String) -> StepResult {
+    let bytes_a = std::fs::read(w.dir.path().join(&a)).map_err(|e| format!("{a}: {e}"))?;
+    let bytes_b = std::fs::read(w.dir.path().join(&b)).map_err(|e| format!("{b}: {e}"))?;
+    if bytes_a != bytes_b {
+        return Err(format!(
+            "`{a}` ({} bytes) and `{b}` ({} bytes) differ",
+            bytes_a.len(),
+            bytes_b.len()
+        ));
+    }
+    Ok(())
 }
 
 fn main() {

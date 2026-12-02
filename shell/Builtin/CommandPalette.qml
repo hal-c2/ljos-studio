@@ -146,8 +146,11 @@ Popup {
             out.push(row((bar.codeOpen ? "Hide" : "Show") + " the code", "", "", () => { bar.codeOpen = !bar.codeOpen }))
         }
         const ex = exporter
-        if (ex !== null)
+        if (ex !== null) {
             out.push(row("Export…", "Ctrl+E", "Write a bundle", () => ex.show()))
+            out.push(row("Export PDF deck…", "", "Render screens and states to PDF", () => ex.showTarget("pdf")))
+            out.push(row("Export PPTX deck…", "", "Render screens and states to PowerPoint", () => ex.showTarget("pptx")))
+        }
         out.push(row("Export DESIGN.md", "", "Write DESIGN.md and tokens.css", () => {
             const args = {action: "export"}
             if (ws.doc !== "")

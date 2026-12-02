@@ -42,6 +42,10 @@ const VERSION: u32 = 1;
 pub const SITE_MANIFEST: &str = "ljos-site.json";
 const SITE_FORMAT: &str = "ljos-site";
 const SITE_VERSION: u32 = 1;
+/// A deck export's manifest, at the deck directory's root.
+pub const DECK_MANIFEST: &str = "ljos-deck.json";
+const DECK_FORMAT: &str = "ljos-deck";
+const DECK_VERSION: u32 = 1;
 /// The ljos-web commit Studio is checked against; its one place is
 /// `web/ljos-web.rev`, which the tasks and CI read too.
 pub const LJOS_WEB: &str = include_str!("../../../web/ljos-web.rev").trim_ascii();
@@ -121,6 +125,10 @@ pub enum Target {
     Native,
     /// A directory ljos-web builds a static site from.
     Web,
+    /// A deterministic multi-page PDF deck of screens and declared states.
+    Pdf,
+    /// A deterministic OOXML PowerPoint deck of screens, states, and speaker notes.
+    Pptx,
 }
 
 impl Target {
@@ -128,6 +136,20 @@ impl Target {
         match self {
             Target::Native => "native",
             Target::Web => "web",
+            Target::Pdf => "pdf",
+            Target::Pptx => "pptx",
+        }
+    }
+
+    fn is_deck(self) -> bool {
+        matches!(self, Target::Pdf | Target::Pptx)
+    }
+
+    fn deck_file(self) -> Option<&'static str> {
+        match self {
+            Target::Pdf => Some("deck.pdf"),
+            Target::Pptx => Some("deck.pptx"),
+            Target::Native | Target::Web => None,
         }
     }
 }
@@ -161,6 +183,15 @@ struct ExportArgs {
     ljos_web: Option<String>,
     // The `qmlc` to build with, when Studio does not find one.
     qmlc: Option<String>,
+    // Ordered QML screens to include in a deck (`pdf`/`pptx`); defaults to
+    // the project's visual screens starting from `entry`.
+    screens: Option<Vec<String>>,
+    // Viewport size `"WxH"` for deck renders (`pdf`/`pptx`), e.g. `"1280x720"`.
+    size: Option<String>,
+    // Include declared QML `State`s as additional slides (`pdf`/`pptx`, default true).
+    states: Option<bool>,
+    // Include speaker notes from state changes, flows, and review comments (`pdf`/`pptx`, default true).
+    notes: Option<bool>,
 }
 
 impl ExportArgs {
@@ -169,6 +200,17 @@ impl ExportArgs {
             ("open", self.open.is_some()),
             ("ljos_web", self.ljos_web.is_some()),
             ("qmlc", self.qmlc.is_some()),
+        ]
+        .into_iter()
+        .find_map(|(argument, given)| given.then_some(argument))
+    }
+
+    fn only_a_deck_uses(&self) -> Option<&'static str> {
+        [
+            ("screens", self.screens.is_some()),
+            ("size", self.size.is_some()),
+            ("states", self.states.is_some()),
+            ("notes", self.notes.is_some()),
         ]
         .into_iter()
         .find_map(|(argument, given)| given.then_some(argument))
@@ -240,6 +282,15 @@ pub struct Manifest {
     /// The page's title, description and pictures (web).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<Page>,
+    /// Ordered slides / pages in an exported deck (`pdf`/`pptx`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slides: Option<Vec<crate::deck::SlideEntry>>,
+    /// Viewport `"WxH"` rendered for each slide (`pdf`/`pptx`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewport: Option<String>,
+    /// Lowercase hex SHA-256 of the written deck file (`pdf`/`pptx`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -720,6 +771,9 @@ fn plan(
         imports,
         ljos_web: web.then(|| LJOS_WEB.to_owned()),
         page,
+        slides: None,
+        viewport: None,
+        sha256: None,
     };
     Ok(manifest)
 }
@@ -1194,6 +1248,7 @@ fn manifest_name(target: Target) -> &'static str {
     match target {
         Target::Native => MANIFEST,
         Target::Web => SITE_MANIFEST,
+        Target::Pdf | Target::Pptx => DECK_MANIFEST,
     }
 }
 
@@ -1275,16 +1330,20 @@ pub(crate) fn leads_elsewhere(root: &Path, full: &Path) -> bool {
 /// one is somebody's, and the directory with it; so is a site built from
 /// a bundle.
 fn holds_bundle(dir: &Path) -> bool {
-    [(MANIFEST, FORMAT), (SITE_MANIFEST, SITE_FORMAT)]
-        .iter()
-        .any(|(name, format)| {
-            let at = dir.join(name);
-            fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_file())
-                && fs::read_to_string(&at)
-                    .ok()
-                    .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-                    .is_some_and(|v| v.get("format").and_then(|f| f.as_str()) == Some(format))
-        })
+    [
+        (MANIFEST, FORMAT),
+        (SITE_MANIFEST, SITE_FORMAT),
+        (DECK_MANIFEST, DECK_FORMAT),
+    ]
+    .iter()
+    .any(|(name, format)| {
+        let at = dir.join(name);
+        fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_file())
+            && fs::read_to_string(&at)
+                .ok()
+                .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+                .is_some_and(|v| v.get("format").and_then(|f| f.as_str()) == Some(format))
+    })
 }
 
 /// Refuses an `out` that leads elsewhere now, or that holds something other
@@ -1388,6 +1447,44 @@ struct Copied {
 /// bundle is never half one export and half another.
 fn write(root: &Path, out: &Path, manifest: &Manifest) -> Result<Copied, SurfaceError> {
     write_with(root, out, manifest, link_dir, || {})
+}
+
+/// Writes an exported deck file (`deck.pdf` / `deck.pptx`) and its manifest
+/// (`ljos-deck.json`) atomically via a staged directory beside `out`.
+#[cfg(feature = "native")]
+fn write_deck(
+    root: &Path,
+    out: &Path,
+    deck_filename: &str,
+    deck_bytes: &[u8],
+    manifest: &Manifest,
+) -> Result<(), SurfaceError> {
+    may_replace(root, out)?;
+    let parent = out.parent().expect("below build/");
+    let name = out.file_name().expect("a name").to_string_lossy();
+    let staging: PathBuf = parent.join(format!(".{name}.partial"));
+    if fs::symlink_metadata(&staging).is_ok() {
+        fs::remove_dir_all(&staging).map_err(|e| io(&staging, &e))?;
+    }
+    fs::create_dir_all(&staging).map_err(|e| io(&staging, &e))?;
+    let deck_at = staging.join(deck_filename);
+    fs::write(&deck_at, deck_bytes).map_err(|e| io(&deck_at, &e))?;
+    let mut text = serde_json::to_string_pretty(manifest).expect("a manifest is JSON");
+    text.push('\n');
+    let at = staging.join(manifest_name(manifest.target));
+    fs::write(&at, text).map_err(|e| io(&at, &e))?;
+    may_replace(root, out)?;
+    if leads_elsewhere(root, &staging) {
+        return Err(SurfaceError::new(
+            ErrorCode::PathDenied,
+            format!("`{}` goes through a link now", staging.display()),
+        ));
+    }
+    if fs::symlink_metadata(out).is_ok() {
+        fs::remove_dir_all(out).map_err(|e| io(out, &e))?;
+    }
+    fs::rename(&staging, out).map_err(|e| io(out, &e))?;
+    Ok(())
 }
 
 /// A link at `at` to the directory `to`, relative to where `at` is.
@@ -1673,6 +1770,7 @@ impl Drop for BeingBuilt {
 
 fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<ExportOut, SurfaceError> {
     let web = a.target == Target::Web;
+    let deck = a.target.is_deck();
     if !web && (a.build || a.page.is_some()) {
         let (what, kind) = if a.build {
             ("built", "build_target")
@@ -1684,6 +1782,15 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
             kind,
             format!("only a web export is {what}: give `\"target\": \"web\"`"),
         ));
+    }
+    if !deck && let Some(argument) = a.only_a_deck_uses() {
+        return Err(SurfaceError::new(
+            ErrorCode::InvalidArgument,
+            format!(
+                "`{argument}` is only for a deck export: give `\"target\": \"pdf\"` or `\"target\": \"pptx\"`"
+            ),
+        )
+        .with_details(json!({ "kind": "deck_target", "argument": argument })));
     }
     // `tools/list` has no room to say that these go with `build`, and
     // ignoring them would answer a success and no site.
@@ -1701,9 +1808,12 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
         )
         .with_details(json!({ "kind": "needs_build", "argument": argument })));
     }
-    // Building runs ljos-web's compiler and bundler, which are programs.
-    if a.build && !ctx.caps.contains(Cap::Run) {
+    // Building runs ljos-web's compiler and bundler; writing a deck runs `ljos render`.
+    if (a.build || (deck && !a.dry_run)) && !ctx.caps.contains(Cap::Run) {
         return Err(ljos_mcp_core::denied("export", Cap::Run, ctx));
+    }
+    if deck {
+        return export_deck(studio, a);
     }
     let studio = lock(studio);
     let started = studio.timer.now();
@@ -1883,6 +1993,159 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
     })
 }
 
+fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, SurfaceError> {
+    let mut studio = lock(studio);
+    let started = studio.timer.now();
+    let Some(root) = studio.dir() else {
+        return Err(refused(
+            ErrorCode::NotActionable,
+            "no_directory",
+            "this project is not in a directory: there are no files to export",
+        ));
+    };
+    let root = root.canonicalize().map_err(|e| io(&root, &e))?;
+    let base = plan(&root, &studio, &a.entry, Target::Native, None)?;
+    let deck_plan = crate::deck::plan_deck(
+        &mut studio.session,
+        &a.entry,
+        &base.files,
+        &base.blocks,
+        base.left_out,
+        a.screens.as_deref(),
+        a.size.as_deref(),
+        a.states.unwrap_or(true),
+        a.notes.unwrap_or(true),
+    )?;
+    let out = out_dir(&root, a.out.as_deref(), a.target)?;
+    let bundle = root.join(&out);
+    let replaces = holds_bundle(&bundle);
+    let path = bundle.to_string_lossy().into_owned();
+    let deck_filename = a.target.deck_file().expect("deck target");
+    let viewport = format!("{}x{}", deck_plan.width, deck_plan.height);
+
+    may_replace(&root, &bundle)?;
+    if !a.dry_run && BeingBuilt::holds(&bundle) {
+        return Err(SurfaceError::new(
+            ErrorCode::Busy,
+            format!(
+                "`{out}` overlaps a site build that is running: export there again when it is done"
+            ),
+        )
+        .with_details(json!({ "kind": "build_running" })));
+    }
+
+    let timer = studio.timer.clone();
+    let ljos = studio.ljos_program();
+    drop(studio);
+
+    if a.dry_run {
+        let manifest = Manifest {
+            format: DECK_FORMAT.to_owned(),
+            version: DECK_VERSION,
+            target: a.target,
+            entry: a.entry,
+            run: None,
+            theme: base.theme,
+            blocks: base.blocks,
+            files: vec![FileEntry {
+                path: deck_filename.to_owned(),
+                bytes: 0,
+            }],
+            links: Vec::new(),
+            left_out: deck_plan.left_out,
+            modules: None,
+            imports: None,
+            ljos_web: None,
+            page: None,
+            slides: Some(deck_plan.slides),
+            viewport: Some(viewport),
+            sha256: None,
+        };
+        let ms = studio_core::preview::ms(timer.now().saturating_sub(started));
+        return Ok(ExportOut {
+            out,
+            path,
+            files: 1,
+            bytes: 0,
+            writes: 2,
+            writes_unlinked: None,
+            manifest,
+            written: false,
+            replaces,
+            ms,
+            build: None,
+        });
+    }
+
+    #[cfg(not(feature = "native"))]
+    {
+        let _ = (
+            ljos,
+            deck_filename,
+            viewport,
+            path,
+            replaces,
+            started,
+            timer,
+        );
+        Err(refused(
+            ErrorCode::Unsupported,
+            "no_native_deck",
+            "deck rendering (`pdf`/`pptx`) requires native Studio with `ljos`",
+        ))
+    }
+
+    #[cfg(feature = "native")]
+    {
+        let rendered = crate::deck::native::render_slides(&root, &base.files, &deck_plan, &ljos)?;
+        let deck_title = a.entry.strip_suffix(".qml").unwrap_or(&a.entry).to_owned();
+        let deck_bytes = match a.target {
+            Target::Pdf => crate::deck::native::encode_pdf(&deck_title, &rendered)?,
+            Target::Pptx => crate::deck::native::encode_pptx(&deck_title, &rendered)?,
+            Target::Native | Target::Web => unreachable!(),
+        };
+        let sha256 = crate::deck::sha256_hex(&deck_bytes);
+        let bytes = deck_bytes.len() as u64;
+        let manifest = Manifest {
+            format: DECK_FORMAT.to_owned(),
+            version: DECK_VERSION,
+            target: a.target,
+            entry: a.entry,
+            run: None,
+            theme: base.theme,
+            blocks: base.blocks,
+            files: vec![FileEntry {
+                path: deck_filename.to_owned(),
+                bytes,
+            }],
+            links: Vec::new(),
+            left_out: deck_plan.left_out,
+            modules: None,
+            imports: None,
+            ljos_web: None,
+            page: None,
+            slides: Some(deck_plan.slides),
+            viewport: Some(viewport),
+            sha256: Some(sha256),
+        };
+        write_deck(&root, &bundle, deck_filename, &deck_bytes, &manifest)?;
+        let ms = studio_core::preview::ms(timer.now().saturating_sub(started));
+        Ok(ExportOut {
+            out,
+            path,
+            files: 1,
+            bytes,
+            writes: 2,
+            writes_unlinked: None,
+            manifest,
+            written: true,
+            replaces,
+            ms,
+            build: None,
+        })
+    }
+}
+
 /// `e` with what the export wrote in its details, as `export`.
 fn with_export(e: SurfaceError, export: &ExportOut) -> SurfaceError {
     let mut details = e.details.clone().unwrap_or_else(|| json!({}));
@@ -1993,7 +2256,7 @@ pub(crate) fn add(registry: ToolRegistry, studio: &Arc<Mutex<Studio>>) -> ToolRe
     registry.with(
         ToolDef::new::<ExportArgs>(
             "export",
-            "Write a bundle that runs without Studio: QML, theme, assets, own modules; no mocks or `.studio/`. `native`: `ljos run` reads `ljos-bundle.json`. `web`: ljos-web builds from `ljos-site.json`, here with `build` (needs `run`). `dry_run`: what it would hold; writes nothing.",
+            "Export without Studio. `native`: `ljos-bundle.json` for `ljos run`. `web`: `ljos-site.json` (`build` runs ljos-web, needs `run`). `pdf`/`pptx`: deterministic deck of screens and states (needs `run` when writing). `dry_run`: plan only, writes nothing.",
         )
         .answers::<ExportOut>()
         .requires(Cap::Fs)
@@ -2035,6 +2298,9 @@ mod tests {
             imports: None,
             ljos_web: None,
             page: None,
+            slides: None,
+            viewport: None,
+            sha256: None,
         }
     }
 

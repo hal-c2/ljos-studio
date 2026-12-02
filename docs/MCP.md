@@ -52,7 +52,7 @@ documents: export), `run` (start previews). They are granted at launch with
 | 20 | `preview_state` | Read an object's state and a block's published state in the preview; set it when the block is mocked; hold an object in a state of its own (`show`); click, scroll, swipe, press keys or type first | run |
 | 21 | `preview_screenshot` | A PNG of the preview (≤ 1280 px), or its outline as text | inspect |
 | 22 | `preview_events` | Since a cursor: opened, reloaded (with ms), reload failed, logs, ended; or wait until its app rests saying something new (`wait_ms`, past `rests`), answering when it wakes next (`wake_in_ms`) and asking the app nothing meanwhile | inspect |
-| 23 | `export` | Write a bundle that `ljos run` starts (`native`) or a site's (`web`): the project's QML, theme, own modules and the assets its code names, with a manifest, never mocks or `.studio/`; `build` makes the site with ljos-web and serves it | fs (`build`: run) |
+| 23 | `export` | Write a bundle (`native` / `web`) or a deterministic screen-and-state deck (`pdf` / `pptx`) with a manifest, never mocks or `.studio/`; `build` makes the site with ljos-web | fs (`build` or writing `pdf`/`pptx`: run) |
 | 24 | `review` | Add, reply to, resolve, reopen, delete or list design review comments pinned on objects, kept in `.studio/` | inspect (writing: mutate) |
 | 25 | `node_arrange` | What a canvas gesture does: `geometry` (boxes, what a drag does, siblings), `place` (`record` writes into a state), `align`, `copy`, `paste`, `duplicate`, `remove`, `component_extract` (below), `wrap`, `unwrap`, `relayout`, `anchor`; each edit is one undo step, all or none | inspect; mutate to edit |
 
@@ -646,8 +646,8 @@ fitting its screen. The answer and the window's preview say `fit`.
   the few a trigger is for. `node_inspect` lists them, marked `change`.
 ## Export and review (S6)
 
-`export {entry, target?, out?, dry_run?, page?, build?, open?, ljos_web?, qmlc?}`
-(`fs`; `build` also `run`) writes a bundle of the
+`export {entry, target?, out?, dry_run?, page?, build?, open?, ljos_web?, qmlc?, screens?, size?, states?, notes?}`
+(`fs`; `build` and writing `pdf`/`pptx` also `run`) writes a bundle of the
 project below its `build/` (`build/native` by default) and answers `out`,
 `path` (the same, absolute),
 `files` and `bytes` (totals that stay true when a long manifest is cut
@@ -824,6 +824,25 @@ which replacing the bundle would remove, in a dry run too.
   than code: documents and scripts are kept whole, since a page may load
   another by a name it makes. A string naming a directory or the start of a
   path keeps everything below it rather than guessing.
+- **Decks (`target: "pdf"` or `"pptx"`):** renders each screen and its declared
+  QML `State`s offscreen via `ljos render` (bundled fonts, offline, fixed clock
+  `2026-01-01T00:00:00Z`) in an isolated staging copy of the project (so the
+  project directory is untouched and mocks, `build/`, and `.studio/` stay out),
+  and writes `deck.pdf` or `deck.pptx` alongside `ljos-deck.json` under
+  `build/pdf` or `build/pptx` (or `out`). `screens` picks an explicit ordered
+  list of `.qml` documents (otherwise visual screens starting from `entry`,
+  ordered by Studio flows then path, leaving out block modules and non-visual
+  roots). `size` sets `"WxH"` (`64..=4096`, defaulting to the entry root's
+  literal `width`x`height`, else `1280x720`). `states` (default `true`) appends
+  a slide for each declared `State` on the root or an `id`-bearing object.
+  `notes` (default `true`) attaches deterministic speaker notes from state
+  changes, prototype flows, and open review comments. `dry_run: true` plans
+  the slides without running `ljos` (needs only `fs`); writing a deck requires
+  `run`. Outputs are byte-for-byte deterministic for identical inputs, and
+  `manifest.sha256` records the SHA-256 of the written deck.
+- **MP4 walkthrough export:** video encoding must go through Ljós itself rather
+  than calling FFmpeg directly; the required offscreen scripted capture and
+  pure-Rust MP4 encoder are tracked upstream in `hal-c2/ljos-ui#922`.
 - DECISION: `export` writes no history entry; it changes no document.
 - DECISION: what the arguments take is said here and, of `entry` and `out`
   alone, in `tools/list`: the list has a cap every session pays for, so a

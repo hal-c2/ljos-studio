@@ -54,7 +54,8 @@ Popup {
     // Where the site's links are made: a block a page uses as any other.
     readonly property string linkBlock: "Site/Link.qml"
 
-    readonly property string target: web.checked ? "web" : "native"
+    property string target: "native"
+    readonly property bool isDeck: target === "pdf" || target === "pptx"
     readonly property string entry: workspace.documents.indexOf(chosen) >= 0 ? chosen : ""
 
     // Main.qml when the project has one, else the document shown, else the
@@ -95,6 +96,12 @@ Popup {
                 if (builder.text.trim() !== "")
                     a.ljos_web = builder.text.trim()
             }
+        }
+        if (isDeck) {
+            if (deckSize.text.trim() !== "")
+                a.size = deckSize.text.trim()
+            a.states = includeStates.checked
+            a.notes = includeNotes.checked
         }
         return a
     }
@@ -185,6 +192,16 @@ Popup {
         run(true)
     }
 
+    function showTarget(kind) {
+        target = kind
+        for (let i = 0; i < kinds.buttons.length; i++) {
+            const btn = kinds.buttons[i]
+            if (btn.modelData && btn.modelData.kind === kind)
+                btn.checked = true
+        }
+        show()
+    }
+
     function show() {
         answer = null
         refusal = ""
@@ -224,8 +241,14 @@ Popup {
             if (p.image)
                 rows.push("Picture for shared links " + p.image)
         }
+        if (m.viewport)
+            rows.push("Viewport " + m.viewport)
+        for (const s of (m.slides || []))
+            rows.push("Slide " + s.index + " " + s.title + " (" + s.doc + (s.state ? ", state " + s.state : "") + ")")
         for (const f of m.files)
             rows.push("File " + f.path + " (" + size(f.bytes) + ")")
+        if (m.sha256)
+            rows.push("SHA-256 " + m.sha256.slice(0, 16) + "…")
         for (const b of m.blocks)
             rows.push("Block " + b.block + " in " + b.file)
         if (m.theme)
@@ -244,7 +267,8 @@ Popup {
     readonly property var kinds_: [
         ["Left out", "close"], ["Picture for shared links", "image"], ["Entry", "play"],
         ["Manifest", "data"], ["Page", "window"], ["Icon", "image"], ["File", "document"],
-        ["Block", "component"], ["Theme", "sun"], ["Link", "link"], ["Import", "down"]
+        ["Block", "component"], ["Theme", "sun"], ["Link", "link"], ["Import", "down"],
+        ["Viewport", "window"], ["Slide", "image"], ["SHA-256", "check"]
     ]
     function lineKind(row) {
         for (const k of kinds_)
@@ -254,13 +278,26 @@ Popup {
     }
 
     function manifestName(a) {
-        return a.manifest.target === "web" ? "ljos-site.json" : "ljos-bundle.json"
+        if (a.manifest.target === "web")
+            return "ljos-site.json"
+        if (a.manifest.target === "pdf" || a.manifest.target === "pptx")
+            return "ljos-deck.json"
+        return "ljos-bundle.json"
     }
 
     // As many files as the export writes: the project's and its manifest.
     function summary(a) {
         if (a === null)
             return busy ? "Checking…" : ""
+        if (a.manifest.target === "pdf" || a.manifest.target === "pptx") {
+            const count = (a.manifest.slides || []).length
+            const noun = a.manifest.target === "pdf"
+                ? (count === 1 ? "page" : "pages")
+                : (count === 1 ? "slide" : "slides")
+            const file = a.manifest.target === "pdf" ? "deck.pdf" : "deck.pptx"
+            return (a.written ? "Wrote " : "Would write ") + file + " (" + count + " " + noun
+                + (a.written ? ", " + size(a.bytes) : "") + ") and ljos-deck.json to " + a.out
+        }
         return (a.written ? "Wrote " : "Would write ") + a.writes + " files to " + a.out + ": "
             + a.files + " of the project's (" + size(a.bytes)
             + ") and " + manifestName(a)
@@ -310,6 +347,8 @@ Popup {
             return ""
         if (a.manifest.run)
             return "Start it with: " + a.manifest.run.map(quoted).join(" ") + "  (in " + quoted(a.path) + ")"
+        if (a.manifest.target === "pdf" || a.manifest.target === "pptx")
+            return "Deck written to " + a.path + "/" + (a.manifest.target === "pdf" ? "deck.pdf" : "deck.pptx")
         if (a.build)
             return ""
         return "Build and open makes the site from it and opens it in your browser"
@@ -453,7 +492,9 @@ Popup {
                 Repeater {
                     model: [
                         {kind: "native", text: "Native app", icon: "window"},
-                        {kind: "web", text: "Web site", icon: "code"}
+                        {kind: "web", text: "Web site", icon: "code"},
+                        {kind: "pdf", text: "PDF deck", icon: "document"},
+                        {kind: "pptx", text: "PPTX deck", icon: "image"}
                     ]
                     delegate: RadioButton {
                         id: kindButton
@@ -467,16 +508,17 @@ Popup {
                         }
                         text: modelData.text
                         Accessible.name: text
-                        checked: modelData.kind === "native"
+                        checked: panel.target === modelData.kind
                         ButtonGroup.group: kinds
                         hoverEnabled: true
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        onCheckedChanged: if (checked) panel.target = modelData.kind
                         onClicked: {
+                            panel.target = modelData.kind
                             panel.buildReady = false
                             panel.check()
                         }
-                        onCheckedChanged: if (modelData.kind === "web") web.checked = checked
                         indicator: Item {}
                         contentItem: Row {
                             spacing: Spacing.xxs
@@ -531,11 +573,7 @@ Popup {
                 }
             }
         }
-        // Which kind is picked, for the rest of the panel to read.
-        QtObject {
-            id: web
-            property bool checked: false
-        }
+
 
         RowLayout {
             spacing: Spacing.xs
@@ -580,6 +618,55 @@ Popup {
                 onAccepted: {
                     settle.stop()
                     panel.check()
+                }
+            }
+        }
+
+        // Deck options: viewport size, declared states, and speaker notes.
+        ColumnLayout {
+            visible: panel.isDeck
+            spacing: Spacing.xxs
+            Layout.fillWidth: true
+
+            RowLayout {
+                spacing: Spacing.xs
+                Layout.fillWidth: true
+                Label {
+                    text: "Size"
+                    color: Colors.textMuted
+                    font.pixelSize: Typography.captionSize
+                    Layout.preferredWidth: widest.implicitWidth
+                }
+                Field {
+                    id: deckSize
+                    leadIcon: "window"
+                    placeholderText: "1280x720"
+                    Accessible.name: "Deck size"
+                    Layout.fillWidth: true
+                    onTextEdited: settle.restart()
+                    onAccepted: {
+                        settle.stop()
+                        panel.check()
+                    }
+                }
+            }
+
+            RowLayout {
+                spacing: Spacing.md
+                Layout.fillWidth: true
+                CheckBox {
+                    id: includeStates
+                    text: "Include states"
+                    checked: true
+                    Accessible.name: text
+                    onClicked: panel.check()
+                }
+                CheckBox {
+                    id: includeNotes
+                    text: "Include notes"
+                    checked: true
+                    Accessible.name: text
+                    onClicked: panel.check()
                 }
             }
         }
@@ -884,7 +971,7 @@ Popup {
                 onClicked: panel.check()
             }
             TextButton {
-                text: "Write bundle"
+                text: panel.isDeck ? "Write deck" : "Write bundle"
                 Accessible.name: text
                 // A build reads the bundle this would replace.
                 enabled: panel.entry !== "" && !panel.busy && !panel.building

@@ -9,7 +9,7 @@ expression: value
     "open_world": false,
     "read_only": false
   },
-  "description": "Write a bundle that runs without Studio: QML, theme, assets, own modules; no mocks or `.studio/`. `native`: `ljos run` reads `ljos-bundle.json`. `web`: ljos-web builds from `ljos-site.json`, here with `build` (needs `run`). `dry_run`: what it would hold; writes nothing.",
+  "description": "Export without Studio. `native`: `ljos-bundle.json` for `ljos run`. `web`: `ljos-site.json` (`build` runs ljos-web, needs `run`). `pdf`/`pptx`: deterministic deck of screens and states (needs `run` when writing). `dry_run`: plan only, writes nothing.",
   "inputSchema": {
     "properties": {
       "build": {
@@ -24,6 +24,9 @@ expression: value
       },
       "ljos_web": {
         "type": "string"
+      },
+      "notes": {
+        "type": "boolean"
       },
       "open": {
         "type": "boolean"
@@ -52,11 +55,25 @@ expression: value
       "qmlc": {
         "type": "string"
       },
+      "screens": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "size": {
+        "type": "string"
+      },
+      "states": {
+        "type": "boolean"
+      },
       "target": {
         "default": "native",
         "enum": [
           "native",
-          "web"
+          "web",
+          "pdf",
+          "pptx"
         ],
         "type": "string"
       }

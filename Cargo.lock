@@ -5610,7 +5610,9 @@ name = "studio_mcp"
 version = "0.0.0"
 dependencies = [
  "base64",
+ "crc32fast",
  "cucumber",
+ "flate2",
  "insta",
  "ljos_blocks",
  "ljos_design",
