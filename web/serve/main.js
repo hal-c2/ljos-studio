@@ -14,7 +14,7 @@ import { openBackend } from "./store.js";
 import { openStudio } from "./studio.js";
 import { serve } from "./Workspace.js";
 import { TAG, VERSION } from "./preview.js";
-import { entriesOf, firstEntry } from "./entries.js";
+import { entriesOf, keptEntry } from "./entries.js";
 import Window from "./qml/Window.qml";
 import sample from "./sample.txt?raw";
 
@@ -126,8 +126,9 @@ const ask = (request) =>
 const entries = () => entriesOf(files.keys());
 const fillEntries = () => {
   const select = element("entry");
-  const was = select.value || firstEntry(entries());
-  select.replaceChildren(...entries().map((path) => new Option(path, path, false, path === was)));
+  const all = entries();
+  const was = keptEntry(all, select.value);
+  select.replaceChildren(...all.map((path) => new Option(path, path, false, path === was)));
 };
 
 let busy = false;

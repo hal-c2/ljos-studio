@@ -14,3 +14,9 @@ export const entriesOf = (paths) => {
 
 // Main, in Ljós's API when it is written in it; else the first document.
 export const firstEntry = (entries) => ["Main.ljos", "Main.qml"].find((main) => entries.includes(main)) ?? entries[0];
+
+// The entry chosen before a change, while the project still has it. A `.qml`
+// document a new `.ljos` namesake replaced is gone from the list, and a select
+// whose value is gone falls back to its first option, so the choice starts
+// over at Main.
+export const keptEntry = (entries, was) => (entries.includes(was) ? was : firstEntry(entries));
