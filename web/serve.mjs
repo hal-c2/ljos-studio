@@ -61,11 +61,12 @@ export function forQmlc(files, aliases = []) {
 // is shown beside itself under a name that is one.
 export function entryForQmlc(files, entry) {
   const at = entry.lastIndexOf("/") + 1;
-  const stem = entry.slice(at).replace(/\.qml$/, "");
-  if (!entry.endsWith(".qml") || !(entry in files) || /^[A-Za-z_$][\w$]*$/.test(stem)) return { files, entry };
+  const ext = /\.(?:qml|ljos)$/.exec(entry)?.[0];
+  const stem = entry.slice(at, ext ? -ext.length : undefined);
+  if (!ext || !(entry in files) || /^[A-Za-z_$][\w$]*$/.test(stem)) return { files, entry };
   let name = stem.replace(/[^\w$]/g, "_").replace(/^(?=\d)/, "_");
-  while (`${entry.slice(0, at)}${name}.qml` in files) name += "_";
-  const named = `${entry.slice(0, at)}${name}.qml`;
+  while (`${entry.slice(0, at)}${name}${ext}` in files) name += "_";
+  const named = `${entry.slice(0, at)}${name}${ext}`;
   const { [entry]: text, ...others } = files;
   return { files: { ...others, [named]: text }, entry: named };
 }
@@ -80,9 +81,14 @@ export function saidOf(error, entry, asked) {
 }
 
 // What is compiled before a frame imports the entry: what an app can reach,
-// which a hidden file is not (`ljos run` reads none it is not given).
+// which a hidden file is not (`ljos run` reads none it is not given), nor a
+// `.qml` file whose `.ljos` namesake is read in its place.
 export const compiledFirst = (files) =>
-  Object.keys(files).filter((path) => path.endsWith(".qml") && !path.slice(path.lastIndexOf("/") + 1).startsWith("."));
+  Object.keys(files).filter(
+    (path) =>
+      (path.endsWith(".ljos") || (path.endsWith(".qml") && !(`${path.slice(0, -".qml".length)}.ljos` in files))) &&
+      !path.slice(path.lastIndexOf("/") + 1).startsWith("."),
+  );
 
 // `record` keeps every error the compiler answers, for a runner that reads
 // them; a person's server, typing into a refused compile, keeps none.

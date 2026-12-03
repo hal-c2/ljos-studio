@@ -14,6 +14,7 @@ import { openBackend } from "./store.js";
 import { openStudio } from "./studio.js";
 import { serve } from "./Workspace.js";
 import { TAG, VERSION } from "./preview.js";
+import { entriesOf, firstEntry } from "./entries.js";
 import Window from "./qml/Window.qml";
 import sample from "./sample.txt?raw";
 
@@ -122,10 +123,10 @@ const ask = (request) =>
     frame.contentWindow.postMessage({ [TAG]: VERSION, id, request }, "*");
   });
 
-const entries = () => [...files.keys()].filter((path) => path.endsWith(".qml")).sort();
+const entries = () => entriesOf(files.keys());
 const fillEntries = () => {
   const select = element("entry");
-  const was = select.value || (entries().includes("Main.qml") ? "Main.qml" : entries()[0]);
+  const was = select.value || firstEntry(entries());
   select.replaceChildren(...entries().map((path) => new Option(path, path, false, path === was)));
 };
 
@@ -144,14 +145,8 @@ async function refresh() {
     fillEntries();
     const entry = element("entry").value;
     if (!entry) {
-      // DECISION: a `.ljos` document is not an entry here until ljos-web
-      // compiles one (ljos-web#300); a project of only those says so rather
-      // than leaving the preview blank.
-      const ljos = [...files.keys()].some((path) => path.endsWith(".ljos"));
-      element("state").textContent = ljos ? "Not updated" : "";
-      element("problem").textContent = ljos
-        ? "The web preview starts at a .qml document; it reads .ljos ones once ljos-web does."
-        : "";
+      element("state").textContent = "";
+      element("problem").textContent = "";
       break;
     }
     element("state").textContent = "Compiling…";
