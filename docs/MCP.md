@@ -47,7 +47,7 @@ documents: export), `run` (start previews). They are granted at launch with
 | 15 | `state_edit` | Add, rename or remove a `State`; set its changes, its `when` or a breakpoint; add or remove a `Transition` or an interaction; move or add a target's `bound` | mutate |
 | 16 | `slot_contribute` | Write a `Contribution` to a block's slot or to one instance's own (`node`), or take one out | mutate |
 | 17 | `history` | List, undo or redo edits (each with its inverse changes and its author); undo and redo take the caller's own, `all` the newest | inspect to list; mutate to undo or redo |
-| 18 | `theme_set` | Read the tokens (`Ljos.Design` roles and the theme file, light and dark), set one, or `export`/`import` `DESIGN.md` + `tokens.css`; the preview reloads live | mutate; fs to write `export` or read `import` files |
+| 18 | `theme_set` | Read the tokens (`Ljos.Design` roles and the theme file, light and dark), set one, or `export`/`import` `DESIGN.md` + `tokens.css` or Design Tokens JSON; the preview reloads live | mutate; fs to write `export` or read `import` files |
 | 19 | `preview_open` | Start a preview of a shell on one of the project's targets (desktop, tablet, phone unless it has its own) or size with live or mocked state, its height the screen's or its content's (`fit`); on the open one, change size, fit or state in place | run |
 | 20 | `preview_state` | Read an object's state and a block's published state in the preview; set it when the block is mocked; hold an object in a state of its own (`show`); click, scroll, swipe, press keys or type first | run |
 | 21 | `preview_screenshot` | A PNG of the preview (≤ 1280 px), or its outline as text | inspect |
@@ -486,7 +486,7 @@ otherwise stays hidden until that component is previewed again.
 
 ## Tokens (S4)
 
-`theme_set {doc?, token?, value?, variant?, generation?, dry_run?, action?, dir?, design_md?, tokens_css?}` works
+`theme_set {doc?, token?, value?, variant?, generation?, dry_run?, action?, format?, dir?, design_md?, tokens_css?, tokens_json?}` works
 on the theme file of `doc`: the one Ljós reads for it, the nearest
 `theme.json` from its directory up to the project's, the document itself
 when it is a `theme.json`, the open preview's when `doc` is left out. When
@@ -547,6 +547,37 @@ imported again. Writing an export (`dry_run` false) and reading files
 from `dir` require `fs`, while `dry_run` export and inline import stay
 under `mutate`. Both actions also appear in the *Tokens* panel and the
 command palette.
+
+`Shape.small`, `Shape.medium`, `Shape.large` and `Shape.full` are the
+theme's corner radii in pixels (4, 8, 12 and 9999 in the module), read
+and set like every other role. `tokens.css` names them `--radius-*`, and
+`DESIGN.md` lists them in a *Shape Tokens* table in section 4 after the
+motion table; re-exporting into a `DESIGN.md` written before Shape adds
+that table there and leaves the author's prose where it was.
+
+With `format: "dtcg"`, both actions trade the theme with design tools as
+Design Tokens (the Design Tokens Community Group's JSON format):
+`export` writes `theme.tokens.json` into `dir` (or answers `tokens_json`
+with `dry_run`), holding the roles the theme sets, and `import` reads it
+from `dir` or takes `tokens_json` inline (inline `tokens_json` implies
+`format: "dtcg"`). Ljós's own adapter (`ljos_design::dtcg`) reads and
+writes the file, so a file Ljós cannot read, a `rem` dimension say, is
+refused with Ljós's message (`theme.tokens.json:line:column: …`) and
+nothing is written. An import sets each role whose value differs in one
+undoable edit (`import DTCG tokens`) and keeps every role the file does
+not give; an unmodified export imported again changes nothing. A role is
+taken back to the module with `value: null`, never by leaving it out of
+the file. `fs` is needed as for `DESIGN.md`. `design_md`/`tokens_css`
+with `format: "dtcg"`, and `tokens_json` with `format: "design_md"`, are
+refused with `invalid_argument`, as are `format`, `dir` and the inline
+files without `action`. The *Tokens* panel has *Export tokens* and
+*Import tokens* beside the DESIGN.md buttons.
+
+- DECISION: an import merges rather than replaces: a design tool that
+  exports only the roles it knows does not take the others back to the
+  module.
+- DECISION: `theme_set` grows a `format` rather than a new tool; the tool
+  budget is full.
 ## Flows and list data (S6)
 
 A prototype's flow is the app's own QML: a tap goes to one of a

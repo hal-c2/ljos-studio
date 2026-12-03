@@ -107,6 +107,24 @@ Feature: A person reads and sets tokens in Studio's window
     And the tokens panel says "1 unmapped: --brand-font"
     And the file "theme.json" says "24"
 
+  Scenario: A corner role shows its radius and is set like the others
+    Given the person has opened the "Tokens tab"
+    Then the tokens panel shows "Shape.medium: 8"
+    When the person sets "Shape.medium" to "10" in the tokens panel
+    Then the file "theme.json" says "\"medium\": 10"
+
+  Scenario: Exporting and re-importing Design Tokens from the tokens panel
+    Given the person has set "Shape.medium" to "10" in the tokens panel
+    And the person has opened the "Tokens tab"
+    When the person clicks the button "Export Design Tokens"
+    Then the file "theme.tokens.json" exists
+    And the file "theme.tokens.json" says "\"medium\""
+    And the file "DESIGN.md" does not exist
+    And the tokens panel says "Exported theme.tokens.json"
+    When the person clicks the button "Import Design Tokens"
+    Then the tokens panel says "Tokens already match theme.tokens.json"
+    And the history does not list "import DTCG tokens"
+
   Scenario: Exporting DESIGN.md from the command palette
     Given the person has pressed "Ctrl+K"
     And the person has typed "export design" into the command palette

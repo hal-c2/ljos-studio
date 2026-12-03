@@ -42,6 +42,9 @@ pub const SECTIONS: [&str; 9] = [
     "9. Agent Prompt Guide",
 ];
 
+/// The heading over the corner radii in "4. Component Stylings".
+const SHAPE_HEADING: &str = "### Shape Tokens";
+
 /// Generated `DESIGN.md` and `tokens.css` texts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Exported {
@@ -117,14 +120,17 @@ impl VariantSlot {
 }
 
 /// Converts a `Ljos.Design` token name (`Colors.accent`, `Spacing.md`,
-/// `Typography.bodySize`, `Motion.easeOut`) into its canonical CSS custom
-/// property (`--color-accent`, `--spacing-md`, `--font-size-body`,
-/// `--motion-ease-out`).
+/// `Shape.medium`, `Typography.bodySize`, `Motion.easeOut`) into its
+/// canonical CSS custom property (`--color-accent`, `--spacing-md`,
+/// `--radius-medium`, `--font-size-body`, `--motion-ease-out`).
 pub fn css_var(token: &str) -> Option<String> {
     let (singleton, name) = token.split_once('.')?;
     match singleton {
         "Colors" => Some(format!("--color-{}", to_kebab(name))),
         "Spacing" => Some(format!("--spacing-{}", to_kebab(name))),
+        // A corner is a radius on the web, and `--radius-*` is the name
+        // design tools give it.
+        "Shape" => Some(format!("--radius-{}", to_kebab(name))),
         "Typography" => {
             if let Some(step) = name.strip_suffix("Size") {
                 Some(format!("--font-size-{}", to_kebab(step)))
@@ -176,7 +182,7 @@ fn role_index() -> &'static RoleIndex {
             let kind = match (spec.singleton, spec.name.as_str(), spec.kind) {
                 (_, _, Kind::Color) => RoleKind::Color,
                 ("Colors", "seedHue", _) => RoleKind::SeedHue,
-                ("Spacing", _, Kind::Int { .. }) => RoleKind::Pixels,
+                ("Spacing" | "Shape", _, Kind::Int { .. }) => RoleKind::Pixels,
                 ("Typography", n, Kind::Int { .. }) if n.ends_with("Weight") => RoleKind::Weight,
                 ("Typography", _, Kind::Int { .. }) => RoleKind::Pixels,
                 ("Motion", _, Kind::Int { .. }) => RoleKind::Milliseconds,
@@ -260,6 +266,7 @@ fn render_tokens_css(theme_file: &str, tokens: &[Token]) -> String {
 
     let mut colors = Vec::new();
     let mut spacing = Vec::new();
+    let mut shape = Vec::new();
     let mut typography = Vec::new();
     let mut motion = Vec::new();
 
@@ -271,6 +278,7 @@ fn render_tokens_css(theme_file: &str, tokens: &[Token]) -> String {
         match meta.singleton {
             "Colors" => colors.push((meta, tok)),
             "Spacing" => spacing.push((meta, tok)),
+            "Shape" => shape.push((meta, tok)),
             "Typography" => typography.push((meta, tok)),
             "Motion" => motion.push((meta, tok)),
             _ => {}
@@ -289,6 +297,16 @@ fn render_tokens_css(theme_file: &str, tokens: &[Token]) -> String {
 
     out.push_str("\n  /* Spacing */\n");
     for &(meta, tok) in &spacing {
+        let _ = writeln!(
+            out,
+            "  {}: {};",
+            meta.css_var,
+            format_css_value(meta.kind, effective_value(tok))
+        );
+    }
+
+    out.push_str("\n  /* Shape */\n");
+    for &(meta, tok) in &shape {
         let _ = writeln!(
             out,
             "  {}: {};",
@@ -439,36 +457,19 @@ fn render_typography_table(tokens: &[Token], by_token: &HashMap<&str, &Token>) -
 }
 
 fn render_motion_table(tokens: &[Token]) -> String {
-    let idx = role_index();
-    let mut out = String::new();
-    out.push_str("| Token | CSS Variable | Value | Source |\n");
-    out.push_str("| --- | --- | --- | --- |");
-    for tok in tokens {
-        let Some(&i) = idx.by_token.get(&tok.token) else {
-            continue;
-        };
-        let meta = &idx.list[i];
-        if meta.singleton != "Motion" {
-            continue;
-        }
-        let source = if tok.theme.is_some() {
-            "theme"
-        } else {
-            "module"
-        };
-        let _ = write!(
-            out,
-            "\n| `{}` | `{}` | `{}` | {} |",
-            tok.token,
-            meta.css_var,
-            format_css_value(meta.kind, effective_value(tok)),
-            source
-        );
-    }
-    out
+    render_value_table(tokens, "Motion")
 }
 
 fn render_spacing_table(tokens: &[Token]) -> String {
+    render_value_table(tokens, "Spacing")
+}
+
+fn render_shape_table(tokens: &[Token]) -> String {
+    render_value_table(tokens, "Shape")
+}
+
+/// A table of `singleton`'s roles, one value each.
+fn render_value_table(tokens: &[Token], singleton: &str) -> String {
     let idx = role_index();
     let mut out = String::new();
     out.push_str("| Token | CSS Variable | Value | Source |\n");
@@ -478,7 +479,7 @@ fn render_spacing_table(tokens: &[Token]) -> String {
             continue;
         };
         let meta = &idx.list[i];
-        if meta.singleton != "Spacing" {
+        if meta.singleton != singleton {
             continue;
         }
         let source = if tok.theme.is_some() {
@@ -558,6 +559,10 @@ fn render_standard_section(
         3 => {
             out.push_str("### Motion & Interaction Tokens\n\n");
             out.push_str(&render_motion_table(tokens));
+            out.push_str("\n\n");
+            out.push_str(SHAPE_HEADING);
+            out.push_str("\n\n");
+            out.push_str(&render_shape_table(tokens));
             out.push_str(
                 "\n\n<!-- Document button, input, card, badge, modal recipes and border radii here. -->",
             );
@@ -586,7 +591,7 @@ fn render_standard_section(
         }
         8 => {
             out.push_str(
-                "<!-- Add project-specific coding agent instructions here. Reference tokens.css (--color-*, --spacing-*, --font-size-*, --line-height-*, --font-weight-*, --motion-*) or Ljos.Design singletons in QML. -->",
+                "<!-- Add project-specific coding agent instructions here. Reference tokens.css (--color-*, --spacing-*, --radius-*, --font-size-*, --line-height-*, --font-weight-*, --motion-*) or Ljos.Design singletons in QML. -->",
             );
         }
         _ => {}
@@ -956,6 +961,55 @@ fn is_motion_table(t: &TableSpan<'_>) -> bool {
     h3_motion || row_motion
 }
 
+/// A Shape table is told from Motion's, which shares its columns, by its
+/// rows or the `### Shape` heading over it.
+fn is_shape_table(t: &TableSpan<'_>) -> bool {
+    let header_ok = has_header(&t.headers, &["value"])
+        && has_header(
+            &t.headers,
+            &["token", "css variable", "css var", "variable"],
+        );
+    if !header_ok {
+        return false;
+    }
+    let h3_shape = t
+        .preceding_h3
+        .is_some_and(|h| h.to_ascii_lowercase().starts_with("shape"));
+    let row_shape = t
+        .rows
+        .iter()
+        .any(|r| r.contains("Shape.") || r.contains("--radius-"));
+    h3_shape || row_shape
+}
+
+/// `body` with its Shape table refreshed, or, in a DESIGN.md written before
+/// Shape roles existed, the table added under its heading right after the
+/// Motion table, so the author's prose below keeps its place.
+fn replace_or_follow_motion(body: &str, table: &str, eol: &str) -> String {
+    let tables = find_md_tables(body);
+    if let Some(found) = tables.iter().find(|t| is_shape_table(t)) {
+        let mut out = String::with_capacity(body.len() + table.len());
+        out.push_str(&body[..found.start]);
+        out.push_str(&with_eol(table, eol));
+        out.push_str(&body[found.end..]);
+        return out;
+    }
+    let block = with_eol(&format!("{SHAPE_HEADING}\n\n{table}"), eol);
+    let Some(motion) = tables.iter().find(|t| is_motion_table(t)) else {
+        return format!(
+            "{}{eol}{eol}{block}{eol}",
+            body.trim_end_matches(['\r', '\n'])
+        );
+    };
+    let mut out = String::with_capacity(body.len() + block.len() + 8);
+    out.push_str(&body[..motion.end]);
+    out.push_str(eol);
+    out.push_str(eol);
+    out.push_str(&block);
+    out.push_str(&body[motion.end..]);
+    out
+}
+
 fn is_spacing_table(t: &TableSpan<'_>) -> bool {
     let header_ok = has_header(&t.headers, &["value"])
         && has_header(
@@ -1067,11 +1121,11 @@ fn merge_design_md(existing: &str, theme_file: &str, tokens: &[Token]) -> String
             3 => {
                 let table = render_motion_table(tokens);
                 let prepend = format!("### Motion & Interaction Tokens\n\n{table}");
-                out.push_str(&replace_or_prepend_table(
-                    sec.body,
-                    is_motion_table,
-                    &table,
-                    &prepend,
+                let body =
+                    replace_or_prepend_table(sec.body, is_motion_table, &table, &prepend, eol);
+                out.push_str(&replace_or_follow_motion(
+                    &body,
+                    &render_shape_table(tokens),
                     eol,
                 ));
             }
@@ -2433,6 +2487,66 @@ mod tests {
     }
 
     #[test]
+    fn shape_roles_are_radii_in_css_and_a_table_under_component_stylings() {
+        let text = "{\n  \"Shape\": { \"medium\": 10 }\n}\n";
+        let parsed = theme::check("theme.json", text).unwrap();
+        let out = export("theme.json", Some(&parsed));
+        assert!(
+            out.tokens_css.contains("  /* Shape */\n"),
+            "{}",
+            out.tokens_css
+        );
+        assert!(out.tokens_css.contains("--radius-small: 4px;"));
+        assert!(out.tokens_css.contains("--radius-medium: 10px;"));
+        assert!(out.tokens_css.contains("--radius-large: 12px;"));
+        assert!(out.tokens_css.contains("--radius-full: 9999px;"));
+
+        let md = &out.design_md;
+        let motion = md.find("### Motion & Interaction Tokens").unwrap();
+        let shape = md.find(SHAPE_HEADING).unwrap();
+        let layout = md.find("## 5. Layout Principles").unwrap();
+        assert!(motion < shape && shape < layout, "{md}");
+        assert!(md.contains("| `Shape.medium` | `--radius-medium` | `10px` | theme |"));
+        assert!(md.contains("| `Shape.small` | `--radius-small` | `4px` | module |"));
+    }
+
+    #[test]
+    fn importing_a_radius_sets_its_shape_role() {
+        let css = ":root { --radius-large: 20px; --radius-md: 8px; }";
+        let plan = plan_import("theme.json", "", None, Some(css)).unwrap();
+        assert_eq!(plan.imported, vec!["Shape.large".to_owned()]);
+        let checked = theme::check("theme.json", &plan.text).unwrap();
+        let tokens = theme::tokens(Some(&checked), Some("Shape.large"));
+        assert_eq!(tokens[0].theme, Some(json!(20)));
+        // `md` is no corner Ljos.Design names, so it stays the author's.
+        let unmapped: Vec<&str> = plan.unmapped.iter().map(|u| u.name.as_str()).collect();
+        assert_eq!(unmapped, vec!["--radius-md"]);
+    }
+
+    #[test]
+    fn merge_adds_the_shape_table_after_motion_in_a_design_md_written_before_it() {
+        let fresh = export("theme.json", None).design_md;
+        let table = render_shape_table(&theme::tokens(None, None));
+        let shape_block = format!("\n\n{SHAPE_HEADING}\n\n{table}");
+        assert!(fresh.contains(&shape_block));
+        let older = fresh.replace(&shape_block, "").replace(
+            "<!-- Document button, input, card, badge, modal recipes and border radii here. -->",
+            "Cards use soft corners.",
+        );
+        assert!(!older.contains(SHAPE_HEADING));
+
+        let merged = export_merging("theme.json", None, Some(&older)).design_md;
+        let motion = merged.find("### Motion & Interaction Tokens").unwrap();
+        let shape = merged.find(SHAPE_HEADING).unwrap();
+        let prose = merged.find("Cards use soft corners.").unwrap();
+        assert!(motion < shape && shape < prose, "{merged}");
+        assert!(merged.contains("| `Shape.medium` | `--radius-medium` | `8px` | module |"));
+
+        let again = export_merging("theme.json", None, Some(&merged)).design_md;
+        assert_eq!(again, merged);
+    }
+
+    #[test]
     fn import_design_md_only_maps_tables_and_reports_prose() {
         let out = export("theme.json", None);
         let edited = out
@@ -2530,7 +2644,7 @@ mod tests {
                 "Collapse the sidebar into a drawer below 820px.",
             )
             .replace(
-                "<!-- Add project-specific coding agent instructions here. Reference tokens.css (--color-*, --spacing-*, --font-size-*, --line-height-*, --font-weight-*, --motion-*) or Ljos.Design singletons in QML. -->",
+                "<!-- Add project-specific coding agent instructions here. Reference tokens.css (--color-*, --spacing-*, --radius-*, --font-size-*, --line-height-*, --font-weight-*, --motion-*) or Ljos.Design singletons in QML. -->",
                 "Always reference Ljos.Design singletons instead of hex literals.",
             );
         authored
@@ -2634,7 +2748,7 @@ mod tests {
     fn merge_ignores_headings_and_tables_inside_code_fences() {
         let initial = export("theme.json", None);
         let authored = initial.design_md.replace(
-            "<!-- Add project-specific coding agent instructions here. Reference tokens.css (--color-*, --spacing-*, --font-size-*, --line-height-*, --font-weight-*, --motion-*) or Ljos.Design singletons in QML. -->",
+            "<!-- Add project-specific coding agent instructions here. Reference tokens.css (--color-*, --spacing-*, --radius-*, --font-size-*, --line-height-*, --font-weight-*, --motion-*) or Ljos.Design singletons in QML. -->",
             "Example:\n\n```markdown\n## 2. Color Palette & Roles\n\n| Token | Light |\n| --- | --- |\n| fake | #123456 |\n```",
         );
         let merged = export_merging("theme.json", None, Some(&authored));

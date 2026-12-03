@@ -1170,6 +1170,55 @@ fn a_theme_file_reached_through_a_link_is_one_document() {
     );
 }
 
+#[test]
+fn design_tokens_set_what_they_give_and_keep_the_rest_in_one_undo() {
+    let before = "{\n  \"Spacing\": { \"md\": 20 },\n  \"Shape\": { \"medium\": 10 }\n}\n";
+    let mut s = Session::open(Box::new(MemStore::new([(
+        theme::FILE.to_owned(),
+        before.to_owned(),
+    )])));
+    let g = s.text(theme::FILE).unwrap().1;
+
+    // What Studio exported comes back as it went: no entry, no byte moved.
+    let current = theme::read(theme::FILE, before).unwrap();
+    let exported = theme::to_tokens(theme::FILE, Some(&current));
+    let again = s
+        .import_tokens(theme::FILE, Some(g), theme::TOKENS_FILE, &exported, false)
+        .unwrap();
+    assert!(again.outcome.unchanged);
+    assert_eq!(again.imported, vec!["Shape.medium", "Spacing.md"]);
+
+    // Tokens that give only a corner change that corner alone.
+    let large = r#"{ "Shape": { "large": { "$type": "dimension", "$value": { "value": 16, "unit": "px" } } } }"#;
+    let out = s
+        .import_tokens(theme::FILE, Some(g), theme::TOKENS_FILE, large, false)
+        .unwrap();
+    assert!(!out.outcome.unchanged);
+    assert_eq!(out.imported, vec!["Shape.large"]);
+    let (text, _) = s.text(theme::FILE).unwrap();
+    assert!(text.contains("\"md\": 20"), "{text}");
+    assert!(text.contains("\"medium\": 10"), "{text}");
+    assert!(text.contains("\"large\": 16"), "{text}");
+    s.undo().unwrap();
+    assert_eq!(s.text(theme::FILE).unwrap().0, before);
+}
+
+#[test]
+fn design_tokens_ljos_cannot_read_are_refused_in_their_own_file() {
+    let mut s = session();
+    let em = r#"{ "Spacing": { "md": { "$type": "dimension", "$value": { "value": 1.5, "unit": "rem" } } } }"#;
+    let Err(Error::Theme(reasons)) =
+        s.import_tokens(theme::FILE, None, "app/theme.tokens.json", em, false)
+    else {
+        panic!("a rem is no unit Ljós reads");
+    };
+    assert!(
+        reasons[0].to_string().starts_with("app/theme.tokens.json:"),
+        "{reasons:?}"
+    );
+    assert!(!s.store().exists(theme::FILE));
+}
+
 /// A store that refuses to write the sidecar while `refuse` is set.
 struct Refusing {
     inner: MemStore,
