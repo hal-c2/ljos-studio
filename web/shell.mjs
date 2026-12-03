@@ -39,6 +39,10 @@ const check = (what, ok, detail) => {
   if (!ok) failures.push(what);
 };
 const labelled = (name) => page.locator(`[aria-label="${name}"]`);
+// A text field's name is on its form element, the one a reader edits
+// (ljos-web's Accessible: "a text box says its name on its field"), not on
+// the box around it.
+const field = (name) => page.locator(`input[aria-label="${name}"]`);
 const code = () => page.evaluate(() => window.studio.text("Main.qml").text);
 // The shell answers a gesture once the call and the view after it are in:
 // wait for what it shows, not for a time.
@@ -59,7 +63,7 @@ check("selecting a layer shows its bindings in the inspector", await shows("Bind
 // The inspector's row for `width`: a field that sets it on Enter. (The
 // row for a new property has no room for its value under ljos-web's Basic
 // style in a 300-pixel panel: DESIGN.md S5.)
-const width = labelled("width").locator("input");
+const width = field("width");
 await width.fill("150");
 await width.press("Enter");
 await page.waitForFunction(() => window.studio.text("Main.qml").text.includes("width: 150"), null, { timeout: 5000 }).catch(() => {});
@@ -73,15 +77,15 @@ check("undo takes it back", (await code()).includes("width: 120") && !(await cod
 // The tokens panel: a role filtered into view, set from its field, is the
 // `theme_set` call, written into the theme file beside the document.
 await labelled("Tokens tab").click();
-await labelled("Filter tokens").locator("input").fill("Spacing.md");
-const md = labelled("Spacing.md").locator("input");
+await field("Filter tokens").fill("Spacing.md");
+const md = field("Spacing.md");
 await md.waitFor({ timeout: 5000 }).catch(() => {});
 await md.fill("20");
 await md.press("Enter");
 const theme = () => page.evaluate(() => window.files.get("theme.json") ?? "");
 await page.waitForFunction(() => (window.files.get("theme.json") ?? "").includes('"md": 20'), null, { timeout: 5000 }).catch(() => {});
 check("setting a token in the tokens panel writes the theme file", (await theme()).includes('"md": 20'), await theme());
-await page.waitForFunction(() => document.querySelector('[aria-label="Spacing.md"] input')?.value === "20", null, { timeout: 5000 }).catch(() => {});
+await page.waitForFunction(() => document.querySelector('input[aria-label="Spacing.md"]')?.value === "20", null, { timeout: 5000 }).catch(() => {});
 check("the tokens panel shows the token's new value", (await md.inputValue()) === "20", await md.inputValue());
 
 // A call that follows from an edit. This page has no preview, so `preview_state`
@@ -122,7 +126,7 @@ check("what is no literal is refused", !(await code()).includes("cube"), await c
 // has to answer as the native one does.
 await labelled("Rectangle card").click();
 await labelled("Pick color").first().click();
-const colour = labelled("Colour").locator("input");
+const colour = field("Colour");
 const before = await code();
 for (const wrong of ["gren", "#12345"]) {
   await colour.fill(wrong);
