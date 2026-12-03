@@ -916,7 +916,7 @@ Panel {
         // An id is a name, neither a value nor an expression.
         if (name === "id" || t === "" || workspace.literal(t) || choices(name).indexOf(t) >= 0)
             return "literal"
-        if (/^(Colors|Typography|Spacing|Motion|Radius|Elevation)\.[A-Za-z]+$/.test(t))
+        if (/^(Colors|Typography|Spacing|Shape|Motion|Radius|Elevation)\.[A-Za-z]+$/.test(t))
             return "token"
         return "binding"
     }

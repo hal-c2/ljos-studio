@@ -419,6 +419,29 @@ pub struct DesignImport {
     pub unmapped: Vec<design_md::Unmapped>,
 }
 
+/// A theme file before and after an import, and what the import read.
+struct ThemeImport {
+    file: String,
+    exists: bool,
+    before: String,
+    after: String,
+    imported: Vec<String>,
+    unmapped: Vec<design_md::Unmapped>,
+    label: &'static str,
+}
+
+/// Why `before` could not be edited: Ljós's reasons when it would not read
+/// the file either, for they say where it is wrong; else Studio's.
+fn theme_edit_error(file: &str, before: &str, e: theme::SetError) -> Error {
+    match e {
+        theme::SetError::NotJson(_) => match theme::read(file, before) {
+            Err(reasons) => Error::Theme(reasons),
+            Ok(_) => Error::Invalid(e.to_string()),
+        },
+        e => Error::Invalid(e.to_string()),
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Outcome {
     pub doc: String,
@@ -2508,29 +2531,122 @@ impl Session {
         tokens_css_text: Option<&str>,
         dry_run: bool,
     ) -> Result<DesignImport, Error> {
+        let (file, exists, before) = self.theme_before(file, generation)?;
+        let plan = design_md::plan_import(&file, &before, design_md_text, tokens_css_text)
+            .map_err(|e| theme_edit_error(&file, &before, e))?;
+        self.write_import(
+            ThemeImport {
+                file,
+                exists,
+                before,
+                after: plan.text,
+                imported: plan.imported,
+                unmapped: plan.unmapped,
+                label: "import design tokens",
+            },
+            dry_run,
+        )
+    }
+
+    /// Imports Design Tokens (DTCG JSON, as design tools write them; `source`
+    /// names it in errors) into `file`: each role the tokens give is set and
+    /// the rest of the theme is kept, as one undoable history entry. A role
+    /// the tokens leave out is left as it is, as the DESIGN.md import leaves
+    /// it, so a tool that writes only colours takes no spacing away.
+    ///
+    /// Re-importing an unmodified export leaves `file` untouched and
+    /// returns `outcome.unchanged == true`.
+    ///
+    /// # Errors
+    /// The tokens are not ones Ljós can read, in their own words; else as
+    /// [`Self::import_design`].
+    pub fn import_tokens(
+        &mut self,
+        file: &str,
+        generation: Option<u64>,
+        source: &str,
+        text: &str,
+        dry_run: bool,
+    ) -> Result<DesignImport, Error> {
+        let incoming = theme::from_tokens(source, text).map_err(Error::Theme)?;
+        let (file, exists, before) = self.theme_before(file, generation)?;
+        let current = if before.trim().is_empty() {
+            None
+        } else {
+            theme::read(&file, &before).ok()
+        };
+        let mut after = before.clone();
+        let mut imported = Vec::new();
+        for entry in &incoming.entries {
+            let token = format!("{}.{}", entry.singleton, entry.name);
+            let value = theme::setting(&entry.value);
+            // Compared as values, so a re-import of what Studio exported
+            // keeps every byte, the file's own layout too.
+            let same = current.as_ref().is_some_and(|t| {
+                t.entries.iter().any(|c| {
+                    c.singleton == entry.singleton
+                        && c.name == entry.name
+                        && theme::setting(&c.value) == value
+                })
+            });
+            if !same {
+                after = theme::set(&after, &token, None, Some(&value))
+                    .map_err(|e| theme_edit_error(&file, &before, e))?;
+            }
+            imported.push(token);
+        }
+        imported.sort();
+        imported.dedup();
+        self.write_import(
+            ThemeImport {
+                file,
+                exists,
+                before,
+                after,
+                imported,
+                unmapped: Vec::new(),
+                label: "import DTCG tokens",
+            },
+            dry_run,
+        )
+    }
+
+    /// The canonical theme file, whether it exists, and its text (empty
+    /// when it does not), with `generation` checked against it.
+    fn theme_before(
+        &mut self,
+        file: &str,
+        generation: Option<u64>,
+    ) -> Result<(String, bool, String), Error> {
         let file = self.canonical(file)?;
         let exists = self.store.exists(&file) || self.docs.contains_key(&file);
-        let before = if exists {
+        if exists {
             self.check_generation(&file, generation)?;
-            self.doc(&file)?.text.clone()
-        } else {
-            if let Some(given) = generation.filter(|g| *g != 0) {
-                return Err(Error::Stale {
-                    doc: file,
-                    given,
-                    current: 0,
-                });
-            }
-            String::new()
-        };
-        let plan = design_md::plan_import(&file, &before, design_md_text, tokens_css_text)
-            .map_err(|e| match e {
-                theme::SetError::NotJson(_) if theme::read(&file, &before).is_err() => {
-                    Error::Theme(theme::read(&file, &before).err().unwrap_or_default())
-                }
-                e => Error::Invalid(e.to_string()),
-            })?;
-        let after = plan.text;
+            let before = self.doc(&file)?.text.clone();
+            return Ok((file, true, before));
+        }
+        if let Some(given) = generation.filter(|g| *g != 0) {
+            return Err(Error::Stale {
+                doc: file,
+                given,
+                current: 0,
+            });
+        }
+        Ok((file, false, String::new()))
+    }
+
+    /// Checks an imported theme with Ljós (contrast too) and writes it as
+    /// one history entry, or answers what it would be on a dry run.
+    fn write_import(&mut self, plan: ThemeImport, dry_run: bool) -> Result<DesignImport, Error> {
+        let ThemeImport {
+            file,
+            exists,
+            before,
+            after,
+            imported,
+            unmapped,
+            label,
+        } = plan;
         let unchanged = (!exists && after.is_empty()) || (exists && after == before);
         if !unchanged && !after.is_empty() {
             theme::check(&file, &after).map_err(Error::Theme)?;
@@ -2556,8 +2672,8 @@ impl Session {
                     unchanged,
                     rebased: None,
                 },
-                imported: plan.imported,
-                unmapped: plan.unmapped,
+                imported,
+                unmapped,
             });
         }
         if unchanged {
@@ -2577,11 +2693,11 @@ impl Session {
             };
             return Ok(DesignImport {
                 outcome,
-                imported: plan.imported,
-                unmapped: plan.unmapped,
+                imported,
+                unmapped,
             });
         }
-        let label = "import design tokens".to_owned();
+        let label = label.to_owned();
         let entry = if exists {
             self.commit(&file, before, after, None, label, None)?
         } else {
@@ -2625,8 +2741,8 @@ impl Session {
                 unchanged: false,
                 rebased: None,
             },
-            imported: plan.imported,
-            unmapped: plan.unmapped,
+            imported,
+            unmapped,
         })
     }
 

@@ -9,11 +9,11 @@ expression: value
     "open_world": false,
     "read_only": false
   },
-  "description": "Read or set Ljos.Design tokens in theme.json (made if none, rest kept), or export/import DESIGN.md and tokens.css (file export/import needs fs). Invalid themes are refused.",
+  "description": "Read or set Ljos.Design tokens in theme.json (made if none, rest kept), or export/import DESIGN.md and tokens.css or DTCG theme.tokens.json (file export/import needs fs). Invalid themes are refused.",
   "inputSchema": {
     "properties": {
       "action": {
-        "description": "`export` or `import` DESIGN.md + tokens.css.",
+        "description": "`export` or `import` the files of `format`.",
         "enum": [
           "export",
           "import"
@@ -25,7 +25,7 @@ expression: value
         "type": "string"
       },
       "dir": {
-        "description": "Project dir for DESIGN.md and tokens.css.",
+        "description": "Project dir for the files.",
         "type": "string"
       },
       "doc": {
@@ -34,6 +34,14 @@ expression: value
       },
       "dry_run": {
         "type": "boolean"
+      },
+      "format": {
+        "description": "`design_md`: DESIGN.md + tokens.css; `dtcg`: theme.tokens.json.",
+        "enum": [
+          "design_md",
+          "dtcg"
+        ],
+        "type": "string"
       },
       "generation": {
         "description": "Theme file generation; 0 if absent.",
@@ -45,6 +53,10 @@ expression: value
       },
       "tokens_css": {
         "description": "Inline tokens.css.",
+        "type": "string"
+      },
+      "tokens_json": {
+        "description": "Inline theme.tokens.json.",
         "type": "string"
       },
       "value": {
@@ -89,6 +101,7 @@ expression: value
       "text": {},
       "tokens": {},
       "tokens_css": {},
+      "tokens_json": {},
       "unchanged": {},
       "unmapped": {},
       "written": {}

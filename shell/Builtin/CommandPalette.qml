@@ -163,6 +163,18 @@ Popup {
                 args.doc = ws.doc
             ws.dispatch("theme_set", args)
         }))
+        out.push(row("Export Design Tokens", "", "Write theme.tokens.json for design tools", () => {
+            const args = {action: "export", format: "dtcg"}
+            if (ws.doc !== "")
+                args.doc = ws.doc
+            ws.dispatch("theme_set", args)
+        }))
+        out.push(row("Import Design Tokens", "", "Load theme.tokens.json into theme.json", () => {
+            const args = {action: "import", format: "dtcg"}
+            if (ws.doc !== "")
+                args.doc = ws.doc
+            ws.dispatch("theme_set", args)
+        }))
         for (const doc of ws.documents) {
             if (doc !== ws.doc)
                 out.push(row("Open " + doc, "", "Show it on the canvas", () => {

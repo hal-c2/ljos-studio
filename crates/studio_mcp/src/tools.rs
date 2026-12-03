@@ -747,14 +747,18 @@ struct ThemeArgs {
     generation: Option<u64>,
     #[serde(default)]
     dry_run: bool,
-    /// `export` or `import` DESIGN.md + tokens.css.
+    /// `export` or `import` the files of `format`.
     action: Option<ThemeAction>,
-    /// Project dir for DESIGN.md and tokens.css.
+    /// `design_md`: DESIGN.md + tokens.css; `dtcg`: theme.tokens.json.
+    format: Option<ThemeFormat>,
+    /// Project dir for the files.
     dir: Option<String>,
     /// Inline DESIGN.md.
     design_md: Option<String>,
     /// Inline tokens.css.
     tokens_css: Option<String>,
+    /// Inline theme.tokens.json.
+    tokens_json: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema, Clone, Copy)]
@@ -762,6 +766,16 @@ struct ThemeArgs {
 enum ThemeAction {
     Export,
     Import,
+}
+
+// What a theme is exported to and imported from: the DESIGN.md contract
+// with its stylesheet, or Design Tokens, the JSON design tools trade. A
+// plain comment, so the field's own line is all the schema carries.
+#[derive(Deserialize, JsonSchema, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum ThemeFormat {
+    DesignMd,
+    Dtcg,
 }
 
 /// A list that may be `null`: an agent that has nothing to give often says
@@ -828,6 +842,9 @@ struct ThemeOut {
     design_md: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tokens_css: Option<String>,
+    /// Export with `format: dtcg`: the Design Tokens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tokens_json: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     files: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -946,16 +963,7 @@ fn theme_export(
         return Err(denied("theme_set", Cap::Fs, ctx));
     }
     let dir = design_dir(file, a.dir.as_deref())?;
-    let read = studio.session.tokens(file, None).map_err(error)?;
-    let parsed = if read.exists {
-        let (text, _) = studio.session.text(&read.file).map_err(error)?;
-        Some(
-            studio_core::theme::read(&read.file, text)
-                .map_err(|e| error(studio_core::Error::Theme(e)))?,
-        )
-    } else {
-        None
-    };
+    let (read, parsed) = current_theme(studio, file)?;
     let md_path = join_rel(&dir, studio_core::design_md::DESIGN_MD);
     let css_path = join_rel(&dir, studio_core::design_md::TOKENS_CSS);
     let existing_md = if ctx.caps.contains(Cap::Fs) {
@@ -991,11 +999,116 @@ fn theme_export(
         unchanged: None,
         design_md: Some(exported.design_md),
         tokens_css: Some(exported.tokens_css),
+        tokens_json: None,
         files: Some(vec![md_path, css_path]),
         written: Some(!a.dry_run),
         imported: None,
         unmapped: None,
     })
+}
+
+/// The theme file `file` as the session has it, and the theme it gives
+/// when it exists; a theme Ljós would not read is refused with its reasons.
+fn current_theme(
+    studio: &mut Studio,
+    file: &str,
+) -> Result<(studio_core::Tokens, Option<ljos_design::theme::Theme>), SurfaceError> {
+    let read = studio.session.tokens(file, None).map_err(error)?;
+    if !read.exists {
+        return Ok((read, None));
+    }
+    let (text, _) = studio.session.text(&read.file).map_err(error)?;
+    let theme = studio_core::theme::read(&read.file, text)
+        .map_err(|e| error(studio_core::Error::Theme(e)))?;
+    Ok((read, Some(theme)))
+}
+
+/// Writes the theme as Design Tokens beside it (or in `dir`): the roles it
+/// sets and none of the module's, for a design tool to take up.
+fn theme_export_tokens(
+    ctx: &CallCtx,
+    studio: &mut Studio,
+    file: &str,
+    a: ThemeArgs,
+) -> Result<ThemeOut, SurfaceError> {
+    if a.tokens_json.is_some() {
+        return Err(SurfaceError::invalid_argument(
+            "`tokens_json` goes with `action: \"import\"`".to_owned(),
+        ));
+    }
+    if !a.dry_run && !ctx.caps.contains(Cap::Fs) {
+        return Err(denied("theme_set", Cap::Fs, ctx));
+    }
+    let dir = design_dir(file, a.dir.as_deref())?;
+    let (read, parsed) = current_theme(studio, file)?;
+    let path = join_rel(&dir, studio_core::theme::TOKENS_FILE);
+    let tokens_json = studio_core::theme::to_tokens(&read.file, parsed.as_ref());
+    if !a.dry_run {
+        studio
+            .session
+            .store()
+            .write(&path, &tokens_json)
+            .map_err(|e| error(studio_core::Error::Store(e)))?;
+    }
+    Ok(ThemeOut {
+        file: read.file,
+        generation: read.generation,
+        exists: None,
+        problem: None,
+        tokens: None,
+        roles: None,
+        doc: None,
+        changes: None,
+        history: None,
+        text: None,
+        unchanged: None,
+        design_md: None,
+        tokens_css: None,
+        tokens_json: Some(tokens_json),
+        files: Some(vec![path]),
+        written: Some(!a.dry_run),
+        imported: None,
+        unmapped: None,
+    })
+}
+
+/// Reads Design Tokens (inline, or the file beside the theme or in `dir`)
+/// into the theme: each role they give is set, the rest kept, as one edit.
+fn theme_import_tokens(
+    ctx: &CallCtx,
+    studio: &mut Studio,
+    file: &str,
+    a: ThemeArgs,
+) -> Result<ThemeOut, SurfaceError> {
+    let inline = a.tokens_json.is_some();
+    if inline && a.dir.is_some() {
+        return Err(SurfaceError::invalid_argument(
+            "`dir` cannot be combined with inline `tokens_json`".to_owned(),
+        ));
+    }
+    if !inline && !ctx.caps.contains(Cap::Fs) {
+        return Err(denied("theme_set", Cap::Fs, ctx));
+    }
+    let (source, text, files) = match a.tokens_json {
+        // Inline tokens are named in errors as the file they would be.
+        Some(text) => (studio_core::theme::TOKENS_FILE.to_owned(), text, Vec::new()),
+        None => {
+            let dir = design_dir(file, a.dir.as_deref())?;
+            let path = join_rel(&dir, studio_core::theme::TOKENS_FILE);
+            let Some(text) = read_optional_file(studio.session.store(), &path)? else {
+                return Err(SurfaceError::new(
+                    ErrorCode::NotFound,
+                    format!("{path} does not exist"),
+                ));
+            };
+            (path.clone(), text, vec![path])
+        }
+    };
+    let result = studio
+        .session
+        .import_tokens(file, a.generation, &source, &text, a.dry_run)
+        .map_err(error)?;
+    Ok(import_out(result, files))
 }
 
 fn read_optional_file(
@@ -1051,8 +1164,14 @@ fn theme_import(
         .session
         .import_design(file, a.generation, md.as_deref(), css.as_deref(), a.dry_run)
         .map_err(error)?;
+    Ok(import_out(result, files))
+}
+
+/// An import's answer: the edit to the theme file, the files read, what
+/// was taken and what was not.
+fn import_out(result: studio_core::DesignImport, files: Vec<String>) -> ThemeOut {
     let edit = EditOut::from(result.outcome);
-    Ok(ThemeOut {
+    ThemeOut {
         file: edit.doc.clone(),
         generation: edit.generation,
         exists: None,
@@ -1066,6 +1185,7 @@ fn theme_import(
         unchanged: Some(edit.unchanged),
         design_md: None,
         tokens_css: None,
+        tokens_json: None,
         files: Some(files),
         written: None,
         imported: Some(result.imported),
@@ -1081,7 +1201,7 @@ fn theme_import(
                 })
                 .collect(),
         ),
-    })
+    }
 }
 
 fn theme_set(
@@ -1089,10 +1209,36 @@ fn theme_set(
     studio: &Mutex<Studio>,
     a: ThemeArgs,
 ) -> Result<ThemeOut, SurfaceError> {
-    if a.action.is_none() && (a.dir.is_some() || a.design_md.is_some() || a.tokens_css.is_some()) {
+    let files_args = a.format.is_some()
+        || a.dir.is_some()
+        || a.design_md.is_some()
+        || a.tokens_css.is_some()
+        || a.tokens_json.is_some();
+    if a.action.is_none() && files_args {
         return Err(SurfaceError::invalid_argument(
-            "`dir`, `design_md` and `tokens_css` go with `action`".to_owned(),
+            "`format`, `dir`, `design_md`, `tokens_css` and `tokens_json` go with `action`"
+                .to_owned(),
         ));
+    }
+    // Inline Design Tokens say which files they are; anything else is the
+    // DESIGN.md pair, as it was before there was a choice.
+    let format = a.format.unwrap_or(if a.tokens_json.is_some() {
+        ThemeFormat::Dtcg
+    } else {
+        ThemeFormat::DesignMd
+    });
+    match format {
+        ThemeFormat::DesignMd if a.tokens_json.is_some() => {
+            return Err(SurfaceError::invalid_argument(
+                "`tokens_json` goes with `format: \"dtcg\"`".to_owned(),
+            ));
+        }
+        ThemeFormat::Dtcg if a.design_md.is_some() || a.tokens_css.is_some() => {
+            return Err(SurfaceError::invalid_argument(
+                "`design_md` and `tokens_css` go with `format: \"design_md\"`".to_owned(),
+            ));
+        }
+        _ => {}
     }
     if a.action.is_some() && (a.token.is_some() || a.value.is_some() || a.variant.is_some()) {
         return Err(SurfaceError::invalid_argument(
@@ -1108,9 +1254,19 @@ fn theme_set(
     });
     let file = running_theme_file(studio.session.store(), doc.as_deref().unwrap_or(""));
     if let Some(action) = a.action {
-        return match action {
-            ThemeAction::Export => theme_export(ctx, &mut studio, &file, a),
-            ThemeAction::Import => theme_import(ctx, &mut studio, &file, a),
+        return match (action, format) {
+            (ThemeAction::Export, ThemeFormat::DesignMd) => {
+                theme_export(ctx, &mut studio, &file, a)
+            }
+            (ThemeAction::Import, ThemeFormat::DesignMd) => {
+                theme_import(ctx, &mut studio, &file, a)
+            }
+            (ThemeAction::Export, ThemeFormat::Dtcg) => {
+                theme_export_tokens(ctx, &mut studio, &file, a)
+            }
+            (ThemeAction::Import, ThemeFormat::Dtcg) => {
+                theme_import_tokens(ctx, &mut studio, &file, a)
+            }
         };
     }
     let Some(value) = a.value else {
@@ -1147,6 +1303,7 @@ fn theme_set(
             unchanged: None,
             design_md: None,
             tokens_css: None,
+            tokens_json: None,
             files: None,
             written: None,
             imported: None,
@@ -1185,6 +1342,7 @@ fn theme_set(
         unchanged: Some(edit.unchanged),
         design_md: None,
         tokens_css: None,
+        tokens_json: None,
         files: None,
         written: None,
         imported: None,
@@ -3039,7 +3197,7 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
         .with(
             ToolDef::new::<ThemeArgs>(
                 "theme_set",
-                "Read or set Ljos.Design tokens in theme.json (made if none, rest kept), or export/import DESIGN.md and tokens.css (file export/import needs fs). Invalid themes are refused.",
+                "Read or set Ljos.Design tokens in theme.json (made if none, rest kept), or export/import DESIGN.md and tokens.css or DTCG theme.tokens.json (file export/import needs fs). Invalid themes are refused.",
             )
             .answers::<ThemeOut>()
             .requires(Cap::Mutate)

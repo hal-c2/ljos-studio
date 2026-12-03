@@ -7,7 +7,8 @@
 //! and a theme is judged by [`ljos_design::theme::parse`] and
 //! [`Theme::check_contrast`](ljos_design::theme::Theme::check_contrast).
 //! Studio only edits the file's bytes ([`set`]): one value or member, the
-//! rest of the file as it was.
+//! rest of the file as it was. Design Tokens (DTCG JSON) are read and
+//! written by Ljós's own adapter too ([`to_tokens`], [`from_tokens`]).
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -18,6 +19,7 @@ use ljos_design::scale;
 use ljos_design::theme::{self as ljos_theme, Kind, Setting, Theme};
 use serde_json::{Map, Value as Json, json};
 
+pub use ljos_design::dtcg::FILE as TOKENS_FILE;
 pub use ljos_design::theme::{FILE, ThemeError};
 
 /// One role: its name as a theme names it (`Colors.accent`), what it
@@ -105,7 +107,8 @@ fn kind(kind: Kind) -> &'static str {
     }
 }
 
-fn setting(value: &Setting) -> Json {
+/// A role's value as a theme file writes it, and as [`set`] takes it.
+pub(crate) fn setting(value: &Setting) -> Json {
     match value {
         Setting::Color(v) => {
             let mut out = Map::new();
@@ -179,6 +182,27 @@ fn module_values() -> &'static HashMap<String, Json> {
 /// Ljós's reasons, each `file:line:column: message`.
 pub fn read(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
     ljos_theme::parse(file, text)
+}
+
+/// `theme` as Design Tokens (DTCG 2025.10): the roles it sets, nothing of
+/// the module's. With no theme, the tokens of one that sets nothing, named
+/// `file`.
+pub fn to_tokens(file: &str, theme: Option<&Theme>) -> String {
+    match theme {
+        Some(theme) => ljos_design::dtcg::export(theme),
+        None => ljos_design::dtcg::export(&Theme {
+            file: file.to_owned(),
+            entries: Vec::new(),
+        }),
+    }
+}
+
+/// Design Tokens as the theme they give; `file` names them in errors.
+///
+/// # Errors
+/// Ljós's reasons, each `file:line:column: message`.
+pub fn from_tokens(file: &str, text: &str) -> Result<Theme, Vec<ThemeError>> {
+    ljos_design::dtcg::import(file, text)
 }
 
 /// Whether Ljós would load `text`: it reads, and its colours keep text
@@ -733,6 +757,58 @@ mod tests {
             set("{}", "Colors.accent", None, None),
             Err(SetError::NotSet("Colors.accent".to_owned()))
         );
+    }
+
+    #[test]
+    fn shape_roles_are_corners_in_pixels() {
+        let shape = tokens(None, Some("Shape"));
+        let named: Vec<(&str, &str, &Json)> = shape
+            .iter()
+            .map(|t| (t.token.as_str(), t.kind, &t.module))
+            .collect();
+        assert_eq!(
+            named,
+            vec![
+                ("Shape.small", "int", &json!(4)),
+                ("Shape.medium", "int", &json!(8)),
+                ("Shape.large", "int", &json!(12)),
+                ("Shape.full", "int", &json!(9999)),
+            ]
+        );
+        let text = set_ok("", "Shape.medium", None, Some(json!(10)));
+        let theme = check(FILE, &text).unwrap();
+        assert_eq!(
+            tokens(Some(&theme), Some("Shape.medium"))[0].theme,
+            Some(json!(10))
+        );
+    }
+
+    #[test]
+    fn a_theme_goes_to_design_tokens_and_back() {
+        let text = concat!(
+            "{\n",
+            "  \"Colors\": { \"accent\": { \"light\": \"#6a1b9a\", \"dark\": \"#9c4dc4\" } },\n",
+            "  \"Shape\": { \"medium\": 10 },\n",
+            "  \"Spacing\": { \"md\": 20 }\n",
+            "}\n"
+        );
+        let theme = check(FILE, text).unwrap();
+        let tokens_json = to_tokens(FILE, Some(&theme));
+        assert!(tokens_json.contains("\"Shape\""), "{tokens_json}");
+        let back = from_tokens(TOKENS_FILE, &tokens_json).unwrap();
+        let values = |t: &Theme| -> Vec<(String, Json)> {
+            t.entries
+                .iter()
+                .map(|e| (format!("{}.{}", e.singleton, e.name), setting(&e.value)))
+                .collect()
+        };
+        assert_eq!(values(&back), values(&theme));
+    }
+
+    #[test]
+    fn no_theme_is_design_tokens_of_nothing() {
+        let empty = from_tokens(TOKENS_FILE, &to_tokens(FILE, None)).unwrap();
+        assert!(empty.entries.is_empty());
     }
 
     #[test]

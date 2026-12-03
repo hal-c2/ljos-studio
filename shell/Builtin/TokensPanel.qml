@@ -46,17 +46,25 @@ Panel {
         workspace.dispatch("theme_set", args)
     }
 
-    function designAction(action) {
+    // What the last import read, for the message saying nothing changed.
+    property string importedFrom: "DESIGN.md"
+
+    // `format` "dtcg" trades Design Tokens with design tools; none, the
+    // DESIGN.md contract and its stylesheet.
+    function designAction(action, format) {
         noticeIsError = true
         refusal.text = ""
         const args = {action: action}
+        if (format)
+            args.format = format
+        importedFrom = format === "dtcg" ? "theme.tokens.json" : "DESIGN.md"
         if (workspace.doc !== "")
             args.doc = workspace.doc
         workspace.dispatch("theme_set", args)
     }
 
     function unitOf(token) {
-        return /^(Spacing|Radius)\.|Size$/.test(token) ? "px"
+        return /^(Spacing|Shape|Radius)\.|Size$/.test(token) ? "px"
             : /^Motion\.(enter|exit|move|change)[A-Z]/.test(token) ? "ms" : ""
     }
 
@@ -78,7 +86,7 @@ Panel {
                 if (answer.unchanged)
                     refusal.text = unmapped.length > 0
                         ? "No token changes" + suffix
-                        : "Tokens already match DESIGN.md"
+                        : "Tokens already match " + panel.importedFrom
                 else
                     refusal.text = "Imported " + answer.imported.length + " tokens" + suffix
             } else {
@@ -225,6 +233,18 @@ Panel {
                         color: Colors.link
                         Accessible.ignored: true
                     }
+                    // A corner at its own radius, on a square the size of
+                    // the largest one a panel shows; `full` rounds it whole.
+                    Rectangle {
+                        visible: /^Shape\./.test(row.modelData.token)
+                        implicitWidth: 24
+                        implicitHeight: 24
+                        radius: Math.min(width / 2, Number(row.modelData.value))
+                        color: "transparent"
+                        border.color: Colors.link
+                        border.width: 2
+                        Accessible.ignored: true
+                    }
                     Field {
                         text: row.modelData.value
                         unit: panel.unitOf(row.modelData.token)
@@ -303,6 +323,23 @@ Panel {
                 Accessible.name: "Import DESIGN.md"
                 Layout.fillWidth: true
                 onClicked: panel.designAction("import")
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Spacing.xs
+            TextButton {
+                text: "Export Design Tokens"
+                Accessible.name: "Export Design Tokens"
+                Layout.fillWidth: true
+                onClicked: panel.designAction("export", "dtcg")
+            }
+            TextButton {
+                text: "Import Design Tokens"
+                Accessible.name: "Import Design Tokens"
+                Layout.fillWidth: true
+                onClicked: panel.designAction("import", "dtcg")
             }
         }
 
