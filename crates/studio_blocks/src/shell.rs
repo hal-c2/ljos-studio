@@ -1,7 +1,7 @@
 //! The shell Studio ships, as text: what a watched window compiles from
 //! the disk beneath the person's own, and what a person's shell starts as.
 //!
-//! `Window.qml` shows the person's shell ([`file`]: `Shell.ljos`, else
+//! `Window.qml` shows the person's shell ([`file()`]: `Shell.ljos`, else
 //! `Shell.qml`) through a `ShellLoader`, or `Builtin/Shell.qml` when they
 //! have none or theirs does not work. The
 //! same texts are compiled ahead of time into the program (the `studio`
