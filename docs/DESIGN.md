@@ -1275,6 +1275,14 @@ studio_blocks --test ui` for the panel):
     it: the view's box, the camera's position, rotation and field of view, and
     each model's scene position, rotation, scale and source. Until then a click
     on a `View3D` in the browser selects the view and a model has no arrows.
+38. A plain item's palette in a page as Ljós gives it: the style's colours
+    (Basic's in a light scheme: `highlight` #0066ff, `highlightedText`
+    #090909), not Qt's platform palette (#308cc6, #ffffff). ljos-ui gives a
+    plain item the style's colours (`ljos_quick` `palette.rs`,
+    `features/controls/item-palette.feature`); ljos-web's `QtQuick/Palette.ts`
+    answers with Fusion's light palette, so a `.ljos` card read in a page
+    differs from the canvas (#60, `features/preview/ljos_palette.feature`,
+    in `WAITING`; hal-c2/ljos-web#306). The dark scheme already agrees.
 
 **Request to ljos-ui:** a way for `Ljos.Design` to take a `theme.json`
 without Rust (its palette's seed and overrides as QML can be given them),

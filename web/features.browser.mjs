@@ -64,6 +64,9 @@ export const WAITING = new Map([
   ["The outline lists every item, with its box and where it is written", { request: 26, cause: said(/`\/outline` is .*without "Rectangle#card 10,20/s) }],
   // So a comment has no place to be pinned at on the page's picture.
   ["A pin's box is where the preview draws its object", { request: 26, cause: said(/\/comments\/0\/box/) }],
+  // A plain item's palette in a page is Qt's platform one, not the style's
+  // the canvas draws with (#60, hal-c2/ljos-web#306).
+  ["The card's highlight and its highlighted text are the style's colours", { request: 38, cause: said(/\b0 pixels of #(0066ff|090909)\b/) }],
 ]);
 
 // Every event of the preview's, and the reloads among them, as the native
@@ -169,6 +172,30 @@ const PREVIEW_STEPS = [
         return found;
       }, colour === "red" ? [png, 0, [1, 2]] : [png, 1, [0, 2]]);
       if ((found > 0) !== (some === "some")) throw new Error(`${found} pixels of ${colour}`);
+    },
+  },
+  {
+    kinds: ["then"],
+    // As the native step: a palette role is one flat colour, so a fill or a
+    // glyph's inside has it to within a few levels a channel.
+    pattern: /^the answer's picture has (some|no) pixels of "#([0-9a-fA-F]{6})"$/,
+    async action(w, s, some, hex) {
+      const png = (w.ok(), JSON.stringify(w.answer)).match(/"(iVBORw0KGgo[A-Za-z0-9+/=]+)"/)?.[1];
+      if (!png) throw new Error("the answer has no PNG");
+      const want = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
+      const found = await w.page.evaluate(async ([png, want]) => {
+        const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const context = canvas.getContext("2d");
+        context.drawImage(bitmap, 0, 0);
+        const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+        let found = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (want.every((c, at) => Math.abs(data[i + at] - c) <= 4)) found += 1;
+        }
+        return found;
+      }, [png, want]);
+      if ((found > 0) !== (some === "some")) throw new Error(`${found} pixels of #${hex}`);
     },
   },
 ];

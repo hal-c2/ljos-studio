@@ -1604,6 +1604,31 @@ fn picture_colour(w: &mut StudioWorld, some: String, colour: String) -> StepResu
         .ok_or_else(|| format!("{found} pixels of {colour}"))
 }
 
+/// A colour the preview drew, as near as rounding and blending leave it: a
+/// palette role is drawn as one flat colour, so a fill or a glyph's inside
+/// has it to within a few levels a channel.
+#[then(regex = r##"^the answer's picture has (some|no) pixels of "#([0-9a-fA-F]{6})"$"##)]
+fn picture_pixels_of(w: &mut StudioWorld, some: String, hex: String) -> StepResult {
+    w.answer()?;
+    let [image] = w.images.as_slice() else {
+        return Err(format!("{} pictures", w.images.len()));
+    };
+    let want = u32::from_str_radix(&hex, 16).map_err(|e| e.to_string())?;
+    let want = [(want >> 16) as u8, (want >> 8) as u8, want as u8];
+    let mut reader = png::Decoder::new(std::io::Cursor::new(&image.data))
+        .read_info()
+        .map_err(|e| e.to_string())?;
+    let mut pixels = vec![0; reader.output_buffer_size().ok_or("too large")?];
+    let info = reader.next_frame(&mut pixels).map_err(|e| e.to_string())?;
+    let found = pixels[..info.buffer_size()]
+        .chunks_exact(info.color_type.samples())
+        .filter(|p| (0..3).all(|c| p[c].abs_diff(want[c]) <= 4))
+        .count();
+    ((found > 0) == (some == "some"))
+        .then_some(())
+        .ok_or_else(|| format!("{found} pixels of #{hex}"))
+}
+
 /// Width and height from a PNG's header chunk, which comes first.
 fn png_size(data: &[u8]) -> Option<(u32, u32)> {
     const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
