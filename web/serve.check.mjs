@@ -41,6 +41,8 @@ const check = (what, ok, detail) => {
   if (!ok) failures.push(what);
 };
 const labelled = (name) => page.locator(`#app [aria-label="${name}"]`);
+// A text field's name is on its form element, not on the box around it.
+const field = (name) => page.locator(`#app input[aria-label="${name}"]`);
 const shows = (name) => labelled(name).first().waitFor({ timeout: 10000 }).then(() => true, () => false);
 const preview = page.frameLocator("#frame");
 const state = () => page.locator("#state").innerText();
@@ -78,7 +80,7 @@ check("the preview is laid over the shell's Canvas panel", over === true, over);
 await labelled("Documents").locator('[aria-label="Main.qml"]').click();
 await shows("Rectangle card");
 await labelled("Rectangle card").click();
-const width = labelled("width").locator("input");
+const width = field("width");
 await width.waitFor({ timeout: 10000 });
 await width.fill("150");
 await width.press("Enter");
