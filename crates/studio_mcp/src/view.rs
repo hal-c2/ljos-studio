@@ -187,10 +187,11 @@ pub struct Edge {
 }
 
 /// Something wrong in the running preview: a warning or error its last
-/// reload, or the app since, logged, placed on the object written there.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+/// reload, or the app since, logged, or what Ljós's design audit found in
+/// it, placed on the object written there.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Problem {
-    /// `warning` or `error`.
+    /// `warning` or `error`; a design finding can be a `hint`.
     pub severity: String,
     pub message: String,
     /// As the project names it; empty when the preview did not say.
@@ -200,6 +201,17 @@ pub struct Problem {
     /// The handle of the innermost object written on that line of `file`;
     /// empty when none is known.
     pub node: String,
+    /// A design finding's rule (`a11y-target-size`); empty for what was
+    /// logged.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub code: String,
+    /// What the rule says to write instead.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub fix: String,
+    /// The settings it shows under (`scheme=dark contrast=normal`); empty
+    /// for the app as it shows.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<String>,
 }
 
 impl Problem {
@@ -213,6 +225,14 @@ impl Problem {
         }
         if self.line > 0 {
             out["line"] = Json::from(self.line);
+        }
+        for (key, value) in [("code", &self.code), ("fix", &self.fix)] {
+            if !value.is_empty() {
+                out[key] = Json::from(value.as_str());
+            }
+        }
+        if !self.points.is_empty() {
+            out["points"] = Json::from(self.points.clone());
         }
         out
     }
@@ -651,8 +671,15 @@ impl Studio {
         view
     }
 
-    /// The preview's problems, each on the object written on its line.
+    /// The preview's problems, each on the object written on its line:
+    /// what was logged, then what the last design audit found.
     pub(crate) fn problems(&mut self, lines: &[LogLine]) -> Vec<Problem> {
+        let mut problems = self.logged_problems(lines);
+        problems.extend(self.design_problems());
+        problems
+    }
+
+    fn logged_problems(&mut self, lines: &[LogLine]) -> Vec<Problem> {
         let mut trees: std::collections::HashMap<String, Option<Vec<Written>>> =
             std::collections::HashMap::new();
         let (mocked, unplaced) = {
@@ -688,6 +715,56 @@ impl Studio {
                     file,
                     line,
                     node,
+                    ..Problem::default()
+                }
+            })
+            .collect()
+    }
+
+    /// What the last design audit found, each on the object written where
+    /// the app says it was made: after what was logged, which says why
+    /// something does not show at all.
+    fn design_problems(&mut self) -> Vec<Problem> {
+        let Some(audit) = preview::lock(&self.previews).design.clone() else {
+            return Vec::new();
+        };
+        let mut trees: std::collections::HashMap<String, Option<Vec<Written>>> =
+            std::collections::HashMap::new();
+        let store = self.session.store();
+        let resolved: Vec<(String, u32)> = audit
+            .findings
+            .iter()
+            .map(|f| {
+                let file = f.file.clone().map_or_else(String::new, |file| {
+                    store.resolved(&file).unwrap_or(file)
+                });
+                (file, f.line.unwrap_or(0))
+            })
+            .collect();
+        audit
+            .findings
+            .into_iter()
+            .zip(resolved)
+            .map(|(f, (file, line))| {
+                let node = if file.is_empty() || line == 0 {
+                    String::new()
+                } else {
+                    trees
+                        .entry(file.clone())
+                        .or_insert_with(|| self.spans(&file))
+                        .as_deref()
+                        .and_then(|spans| innermost(spans, line))
+                        .unwrap_or_default()
+                };
+                Problem {
+                    severity: f.severity,
+                    message: f.message,
+                    file,
+                    line,
+                    node,
+                    code: f.code,
+                    fix: f.fix,
+                    points: f.points,
                 }
             })
             .collect()

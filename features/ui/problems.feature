@@ -338,3 +338,57 @@ Feature: The built-in shell shows what is wrong in the preview
     And Studio's window shows the project
     When the person opens "Late.qml" in the documents list
     Then the window counts 1 problem within 10 seconds
+
+  # The audit runs when asked, so the badge is not there until it is.
+  Scenario: A design check lists what it found, and choosing one selects its object
+    Given the file "Tiny.qml":
+      """qml
+      import QtQuick
+
+      Rectangle {
+          id: page
+          width: 200; height: 120
+          color: "#ffffff"
+
+          MouseArea {
+              id: shut
+              width: 12; height: 12
+              Accessible.role: Accessible.Button
+              Accessible.name: "Shut"
+          }
+      }
+      """
+    And Studio's window shows the project
+    And the person has opened "Tiny.qml" in the documents list
+    When the person clicks "Check design"
+    Then the window says something starting "Problem count: "
+    When the person clicks "Show the problems"
+    Then the window says something starting "error (a11y-target-size): "
+    When the person clicks the problem starting "error (a11y-target-size): "
+    Then the layers panel has "MouseArea shut" selected
+
+  Scenario: An edit forgets what the design check found
+    Given the file "Tiny.qml":
+      """qml
+      import QtQuick
+
+      Rectangle {
+          id: page
+          width: 200; height: 120
+          color: "#ffffff"
+
+          MouseArea {
+              id: shut
+              width: 12; height: 12
+              Accessible.role: Accessible.Button
+              Accessible.name: "Shut"
+          }
+      }
+      """
+    And Studio's window shows the project
+    And the person has opened "Tiny.qml" in the documents list
+    When the person clicks "Check design"
+    And the person clicks "Show the problems"
+    Then the window says something starting "error (a11y-target-size): "
+    When the person replaces "width: 12; height: 12" with "width: 48; height: 48" in the code view
+    Then the window does not say "Show the problems"

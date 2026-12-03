@@ -4975,6 +4975,18 @@ fn clicks_named(w: &mut UiWorld, name: String) -> StepResult {
     window.click_node(&node)
 }
 
+/// A row whose words end in what a scenario cannot know: a design finding
+/// says its measure in Ljós's words.
+#[when(regex = r#"^the person clicks the problem starting "(.+)"$"#)]
+fn clicks_problem_starting(w: &mut UiWorld, start: String) -> StepResult {
+    let window = w.window()?;
+    let tree = window.tree();
+    let node = find(&tree, &|n| n.name.starts_with(&start) && n.key.is_some())
+        .cloned()
+        .ok_or_else(|| format!("nothing starts {start:?}; the window holds {}", names(&tree)))?;
+    window.click_node(&node)
+}
+
 #[then(regex = r#"^the window says something starting "(.+)"$"#)]
 fn says_starting(w: &mut UiWorld, start: String) -> StepResult {
     let tree = w.window()?.tree();

@@ -474,6 +474,13 @@ impl PreviewHost for NativeHost {
         Ok(Picture { png, width, height })
     }
 
+    fn audit(&mut self, matrix: &str) -> Result<Value, PreviewError> {
+        // As many as an answer lists at all: the panel scrolls, and an
+        // export must see every error it stops at.
+        let answer = self.call("app_audit", json!({ "matrix": matrix, "max_findings": 500 }))?;
+        Ok(answer.structured)
+    }
+
     fn outline(&mut self) -> Result<String, PreviewError> {
         let answer = self.call("app_snapshot", json!({}))?;
         let shown = answer.text.unwrap_or_else(|| answer.structured.to_string());

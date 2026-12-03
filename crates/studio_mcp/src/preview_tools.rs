@@ -188,6 +188,29 @@ struct EventsArgs {
     wait_ms: Option<u64>,
     /// An earlier answer's `rests`; left out, the answer comes at once.
     rests: Option<u64>,
+    /// Run Ljós's design audit first, under `current` (as it shows) or
+    /// `full` (light and dark, both contrasts, larger text, a small
+    /// window). Its findings join `problems` until the next reload.
+    audit: Option<String>,
+}
+
+/// What a design audit asked for found, beside its findings in `problems`.
+#[derive(Serialize, JsonSchema)]
+struct AuditOut {
+    matrix: String,
+    errors: usize,
+    warnings: usize,
+    hints: usize,
+    /// How many more it found than it listed.
+    #[serde(skip_serializing_if = "is_zero")]
+    more: usize,
+    /// Rules not checked here: no finding of one says nothing of it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    not_checked: Vec<String>,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -208,6 +231,9 @@ struct EventsOut {
     /// something happens, so its picture will not change by itself.
     #[serde(skip_serializing_if = "Option::is_none")]
     wake_in_ms: Option<u64>,
+    /// With `audit`: what it found, counted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audit: Option<AuditOut>,
 }
 
 pub(crate) fn preview_error(e: PreviewError) -> SurfaceError {
@@ -1172,6 +1198,7 @@ fn wait_for_rest(
         problems: known_problems(studio),
         rests: Some(rest.rests),
         wake_in_ms: rest.wake_in_ms,
+        audit: None,
     })
 }
 
@@ -1273,8 +1300,11 @@ fn answered(problems: &[crate::view::Problem]) -> Vec<Value> {
 }
 
 fn events(studio: &Mutex<Studio>, a: EventsArgs) -> Result<EventsOut, SurfaceError> {
+    let audit = a.audit.as_deref().map(|m| audited(studio, m)).transpose()?;
     if let Some(wait_ms) = a.wait_ms {
-        return wait_for_rest(studio, a.since.unwrap_or(0), a.rests, wait_ms);
+        let mut out = wait_for_rest(studio, a.since.unwrap_or(0), a.rests, wait_ms)?;
+        out.audit = audit;
+        return Ok(out);
     }
     let mut studio = lock(studio);
     // What a burst of writes left out is reloaded first, so its outcome
@@ -1296,10 +1326,35 @@ fn events(studio: &Mutex<Studio>, a: EventsArgs) -> Result<EventsOut, SurfaceErr
         problems: answered(&studio.problems(&lines)),
         rests: None,
         wake_in_ms: None,
+        audit,
     };
     out.events = fitting(events, json_bytes(&out));
     out.next = since + out.events.len();
     Ok(out)
+}
+
+/// Runs the design audit on the open preview, with what a burst of writes
+/// left out reloaded first: an audit of the text before it would be
+/// forgotten by the reload that follows.
+fn audited(studio: &Mutex<Studio>, matrix: &str) -> Result<AuditOut, SurfaceError> {
+    let matrix = matrix.trim();
+    if matrix.is_empty() {
+        return Err(SurfaceError::new(
+            ErrorCode::InvalidArgument,
+            "`audit` is `current`, `full` or settings such as `scheme=dark`",
+        ));
+    }
+    let studio = lock(studio);
+    let mut previews = preview::caught_up(&studio.previews);
+    let audit = previews.audit(matrix).map_err(preview_error)?;
+    Ok(AuditOut {
+        matrix: audit.matrix.clone(),
+        errors: audit.count("error"),
+        warnings: audit.count("warning"),
+        hints: audit.count("hint"),
+        more: audit.left_out,
+        not_checked: audit.not_checked.clone(),
+    })
 }
 
 /// The first of `events` that an answer of `others` bytes has room for, at
@@ -1378,7 +1433,7 @@ pub(crate) fn add(registry: ToolRegistry, studio: &Arc<Mutex<Studio>>) -> ToolRe
         .with(
             ToolDef::new::<EventsArgs>(
                 "preview_events",
-                "The preview's events since a cursor: opened, reloaded (ms), reload_failed (the last good one stays), log lines, ended. `wait_ms` waits instead for it to rest past `rests`, saying `wake_in_ms`.",
+                "The preview's events since a cursor: opened, reloaded (ms), reload_failed (the last good one stays), log lines, ended. `wait_ms` waits instead for it to rest past `rests`, saying `wake_in_ms`. `audit` (`current`, `full`) runs Ljós's design audit first; its findings join `problems` (with `code`, `fix`) until the next reload.",
             )
             .answers_typing::<EventsOut>(&["problems"])
             .requires(Cap::Inspect)
