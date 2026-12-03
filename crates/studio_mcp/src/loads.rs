@@ -358,7 +358,8 @@ pub(crate) fn imports_for(
             }
             Lands::CantTell => {
                 let file = name.split('.').next().unwrap_or(name);
-                let beside_it = store.exists(&in_dir(there, &format!("{file}.qml")));
+                let beside_it =
+                    studio_core::files::type_file(store, &in_dir(there, file)).is_some();
                 wanted.extend(
                     offers
                         .iter()

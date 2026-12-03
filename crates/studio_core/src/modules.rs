@@ -202,7 +202,7 @@ pub(crate) fn may_be_anothers(
             "" => file.to_owned(),
             _ => format!("{dir}/{file}"),
         };
-        store.exists(&file(&format!("{name}.qml")))
+        crate::files::type_file(store, &file(name)).is_some()
             || store
                 .read(&file("qmldir"))
                 .is_ok_and(|listing| exported(&listing).any(|n| n == name))

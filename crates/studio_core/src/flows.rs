@@ -332,7 +332,8 @@ impl Session {
                     .id
                     .clone()
                     .ok_or_else(|| Error::NoId(format!("{nav_handle} (`{}`)", nav.ty)))?;
-                if !doc.ends_with(".qml") || !self.store().exists(&beside(path, doc)) {
+                if !crate::files::is_component_file(doc) || !self.store().exists(&beside(path, doc))
+                {
                     return Err(Error::NoDocument(doc.clone()));
                 }
                 if kind == "Loader" {

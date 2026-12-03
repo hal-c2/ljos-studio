@@ -583,7 +583,7 @@ fn plan(
     page: Option<&Page>,
 ) -> Result<Manifest, SurfaceError> {
     let store = studio.session.store();
-    if !entry.ends_with(".qml") || !store.exists(entry) {
+    if !studio_core::files::is_component_file(entry) || !store.exists(entry) {
         return Err(SurfaceError::not_found(format!(
             "no document `{entry}` to start the app with"
         )));
@@ -623,7 +623,7 @@ fn plan(
     for path in files
         .iter()
         .map(|f| f.path.as_str())
-        .filter(|p| p.ends_with(".qml"))
+        .filter(|p| studio_core::files::is_component_file(p))
     {
         let text = read(path)?;
         // Reading its imports parses it, and no more than that: the
@@ -813,7 +813,7 @@ fn is_code(path: &str) -> bool {
     let name = file_name(path);
     name == "qmldir"
         || name == "ljostypes.json"
-        || [".qml", ".js", ".mjs", ".ts", ".mts"]
+        || [".qml", ".ljos", ".js", ".mjs", ".ts", ".mts"]
             .iter()
             .any(|ext| name.ends_with(ext))
 }
@@ -2238,7 +2238,7 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
         let staged = staged.expect("a written deck is staged");
         let rendered = crate::deck::native::render_slides(staged.path(), &deck_plan, &ljos)?;
         drop(staged);
-        let deck_title = a.entry.strip_suffix(".qml").unwrap_or(&a.entry).to_owned();
+        let deck_title = studio_core::files::stem(&a.entry).to_owned();
         let deck_bytes = match a.target {
             Target::Pdf => crate::deck::native::encode_pdf(&deck_title, &rendered)?,
             Target::Pptx => crate::deck::native::encode_pptx(&deck_title, &rendered)?,

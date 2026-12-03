@@ -212,13 +212,13 @@ impl FsStore {
     }
 }
 
-/// Whether `path` can be a document: a `.qml` file or a theme file, in
+/// Whether `path` can be a document: a `.qml` or `.ljos` file or a theme file, in
 /// normal form so one file is not two documents by spelling, outside the
 /// directories a walk leaves out.
 pub fn document_path(path: &str) -> bool {
     let mut parts = path.split('/').rev();
     let file = parts.next().unwrap_or_default();
-    (file.ends_with(".qml") || file == crate::theme::FILE)
+    (crate::files::is_component_file(file) || file == crate::theme::FILE)
         && !matches!(file, "." | "..")
         && parts.all(|dir| !dir.is_empty() && dir != "." && dir != ".." && !skipped(dir))
 }

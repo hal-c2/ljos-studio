@@ -356,7 +356,9 @@ pub(crate) fn harness(store: &dyn Store, doc: &str) -> Option<Harness> {
         Some((dir, file)) => (Some(dir), file),
         None => (None, doc),
     };
-    let name = file.strip_suffix(".qml")?;
+    // A `.ljos` component's harness is a `.qml` file all the same: what it
+    // holds is Studio's, and a file of either API finds the type beside it.
+    let (name, _) = studio_core::files::split(file)?;
     if !name.starts_with(|c: char| c.is_ascii_uppercase())
         || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     {

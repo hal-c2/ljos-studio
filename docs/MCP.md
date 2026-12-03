@@ -56,11 +56,21 @@ documents: export), `run` (start previews). They are granted at launch with
 | 24 | `review` | Add, reply to, resolve, reopen, delete or list design review comments pinned on objects, kept in `.studio/` | inspect (writing: mutate) |
 | 25 | `node_arrange` | What a canvas gesture does: `geometry` (boxes, what a drag does, siblings), `place` (`record` writes into a state), `align`, `copy`, `paste`, `duplicate`, `remove`, `component_extract` (below), `wrap`, `unwrap`, `relayout`, `anchor`; each edit is one undo step, all or none | inspect; mutate to edit |
 
-A document is a `.qml` file or a `theme.json` of the project outside the
-directories a walk leaves out, judged where its links lead; anything else is
-`path_denied`. A file reached by two names is one document: answers name it
-by where it really is, and it has one generation and one history whichever
-name an edit uses.
+A document is a `.qml` or `.ljos` file or a `theme.json` of the project
+outside the directories a walk leaves out, judged where its links lead;
+anything else is `path_denied`. A file reached by two names is one document:
+answers name it by where it really is, and it has one generation and one
+history whichever name an edit uses.
+
+A `.ljos` file is written in Ljós's API, a `.qml` one in Qt's QML (ljos-ui's
+docs/DIALECT.md §4.23); Studio reads and edits both alike. A file's type is
+its name without the extension, beside a document or named by a module's
+`qmldir`. Of `X.ljos` and `X.qml` in one directory the `.ljos` one is the type
+`X`, as `ljos run` reads it, and `project_open` answers the other in
+`left_out` (`` "X.qml is left out: `X.ljos` is read in its place" ``). A new
+document, a block or an extracted component is written in its extension's API:
+`document_new` with no text starts a `.ljos` file at `import Ljos.Ui`, and
+`component_extract` from a `.ljos` document writes a `.ljos` file.
 
 - DECISION: `theme_tokens` folds into `theme_set`, which reads the tokens
   when it is given no value, as `history` lists when given no action.
@@ -830,7 +840,7 @@ which replacing the bundle would remove, in a dry run too.
   project directory is untouched and mocks, `build/`, and `.studio/` stay out),
   and writes `deck.pdf` or `deck.pptx` alongside `ljos-deck.json` under
   `build/pdf` or `build/pptx` (or `out`). `screens` picks an explicit ordered
-  list of `.qml` documents (otherwise visual screens starting from `entry`,
+  list of `.qml` or `.ljos` documents (otherwise visual screens starting from `entry`,
   ordered by Studio flows then path, leaving out block modules and non-visual
   roots). `size` sets `"WxH"` (`64..=4096`, defaulting to the entry root's
   literal `width`x`height`, else `1280x720`). `states` (default `true`) appends
@@ -1132,7 +1142,7 @@ own for the same reason as `asset`: the list stays at 25 tools.
 | `rename` | `file`, `to` | `file`, at `to` | fs |
 | `remove` | `file` | | fs |
 
-- A document (`.qml`) is saved as it is edited, with its history, so `edit`,
+- A document (`.qml`, `.ljos`) is saved as it is edited, with its history, so `edit`,
   `save`, `revert` and `new` refuse it `invalid_argument`, kind `document`,
   and send the caller to the document tools. `rename` and `remove` take it,
   and the documents list follows.

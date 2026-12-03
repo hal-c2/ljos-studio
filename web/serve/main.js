@@ -58,7 +58,7 @@ element("new").onclick = async () => {
 
 // What a project is made of in storage: text. A folder's pictures and the
 // like are left out, as the session has no way to hold them.
-const TEXT = /(\.(qml|js|mjs|json|conf|txt|ts)|\/qmldir)$/;
+const TEXT = /(\.(qml|ljos|js|mjs|json|conf|txt|ts)|\/qmldir)$/;
 const SKIPPED = /(^|\/)(\.git|node_modules|target|build-[^/]*)\//;
 element("import").onchange = async (e) => {
   const chosen = [...e.target.files]

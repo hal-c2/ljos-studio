@@ -209,8 +209,7 @@ impl Session {
         if ty.contains('.') {
             return Ok(None);
         }
-        let near = beside(path, &format!("{ty}.qml"));
-        if self.store().exists(&near) {
+        if let Some(near) = crate::files::type_file(self.store(), &beside(path, ty)) {
             return Ok(Some(near));
         }
         let text = self.text(path)?.0.to_owned();
