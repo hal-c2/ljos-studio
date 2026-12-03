@@ -19,9 +19,6 @@ use studio_core::{
 use crate::{Studio, blocks, error, lock, store_error};
 use serde_json::json;
 
-/// What a document gets when `document_new` is given no text.
-const NEW_DOCUMENT: &str = "import QtQuick\n\nItem {\n}\n";
-
 /// Tree pages hold this many objects unless asked for fewer.
 const TREE_PAGE: usize = 200;
 
@@ -53,8 +50,11 @@ struct ProjectOpenArgs {
 #[derive(Serialize, JsonSchema)]
 struct ProjectInfo {
     project: String,
-    /// QML documents, relative to the project.
+    /// `.qml` and `.ljos` documents, relative to the project.
     documents: Vec<String>,
+    /// Documents a `.ljos` file of the same name is read in place of, and why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    left_out: Vec<String>,
     /// What `files` `list` found.
     #[serde(skip_serializing_if = "Option::is_none")]
     files: Option<Vec<String>>,
@@ -1180,9 +1180,11 @@ fn found(doc: &str, handle: String, node: &Node) -> Found {
 }
 
 fn info(studio: &Studio) -> ProjectInfo {
+    let documents = crate::harness::documents(&studio.session);
     ProjectInfo {
         project: studio.project().to_owned(),
-        documents: crate::harness::documents(&studio.session),
+        left_out: studio_core::files::left_out(&documents),
+        documents,
         files: None,
         more: false,
         file: None,
@@ -1290,6 +1292,7 @@ fn project_open(
         None => {}
     }
     out.documents = crate::harness::documents(&studio.session);
+    out.left_out = studio_core::files::left_out(&out.documents);
     Ok(out)
 }
 
@@ -2353,7 +2356,12 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
                                 DataModel::List => list_model(&data, &json)?,
                             }
                         }
-                        (None, None) => NEW_DOCUMENT.to_owned(),
+                        // What a document gets when given no text: an
+                        // empty one of the API its extension says.
+                        (None, None) => studio_core::files::Dialect::of(&a.doc)
+                            .unwrap_or_default()
+                            .new_document()
+                            .to_owned(),
                     };
                     let session = &mut studio.session;
                     if a.block {

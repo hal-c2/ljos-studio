@@ -184,7 +184,7 @@ fn news_of(
     // temporary files and stand-ins (`.Main.qml`).
     if !listed(&rel)
         || name.ends_with(".studio-tmp")
-        || (name.starts_with('.') && name.ends_with(".qml"))
+        || (name.starts_with('.') && studio_core::files::is_component_file(name))
     {
         return None;
     }

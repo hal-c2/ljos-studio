@@ -133,7 +133,7 @@ fn module_values() -> &'static HashMap<String, Json> {
     VALUES.get_or_init(|| {
         let mut out = HashMap::new();
         for file in module::files(Seeds::Hues) {
-            let Some(singleton) = file.name.strip_suffix(".qml") else {
+            let Some((singleton, _)) = crate::files::split(&file.name) else {
                 continue;
             };
             if !module::SINGLETONS.contains(&singleton) {

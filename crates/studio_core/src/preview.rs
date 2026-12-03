@@ -223,10 +223,12 @@ pub fn place_of(text: &str) -> Option<(&str, u32, &str)> {
 /// Where a file's name may end in `text`: at each colon after an extension,
 /// as a name may hold one itself (`Odd.qml:Card.qml`).
 fn file_ends(text: &str) -> impl Iterator<Item = usize> + '_ {
-    [".qml:", ".js:", ".mjs:"].into_iter().flat_map(move |ext| {
-        text.match_indices(ext)
-            .map(move |(at, _)| at + ext.len() - 1)
-    })
+    [".qml:", ".ljos:", ".js:", ".mjs:"]
+        .into_iter()
+        .flat_map(move |ext| {
+            text.match_indices(ext)
+                .map(move |(at, _)| at + ext.len() - 1)
+        })
 }
 
 /// `line[:column]: words`, what follows a file's name and its colon.
@@ -296,14 +298,15 @@ fn place_after(message: &str, end: usize) -> Option<(String, Option<u32>, &str)>
 }
 
 /// `key.qml.js[?generation=N|?text=N]:line[:column]: rest`, the pin's name for the
-/// program of `key.qml`. The line is the generated script's: line 21 there
-/// can be the document's 15, so it is never passed on as the document's.
+/// program of `key.qml` (`key.ljos.js` for `key.ljos`). The line is the
+/// generated script's: line 21 there can be the document's 15, so it is
+/// never passed on as the document's.
 fn script_place<'a>(message: &'a str, is_file: &dyn Fn(&str) -> bool) -> Option<(String, &'a str)> {
-    let (key, after) = message.split_once(".qml.js")?;
-    let file = format!("{key}.qml");
-    if !is_file(&file) {
-        return None;
-    }
+    let (file, after) = [".qml", ".ljos"].into_iter().find_map(|ext| {
+        let (key, after) = message.split_once(&format!("{ext}.js"))?;
+        let file = format!("{key}{ext}");
+        is_file(&file).then_some((file, after))
+    })?;
     let (query, place) = after.split_once(':')?;
     if !(query.is_empty() || query.starts_with('?')) {
         return None;

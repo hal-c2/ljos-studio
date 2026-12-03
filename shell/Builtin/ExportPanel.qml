@@ -58,10 +58,12 @@ Popup {
     readonly property bool isDeck: target === "pdf" || target === "pptx"
     readonly property string entry: workspace.documents.indexOf(chosen) >= 0 ? chosen : ""
 
-    // Main.qml when the project has one, else the document shown, else the
-    // first.
+    // Main.ljos or Main.qml when the project has one (the `.ljos` one is
+    // read in place of the other), else the document shown, else the first.
     function defaultEntry() {
         const docs = workspace.documents
+        if (docs.indexOf("Main.ljos") >= 0)
+            return "Main.ljos"
         if (docs.indexOf("Main.qml") >= 0)
             return "Main.qml"
         if (docs.indexOf(workspace.doc) >= 0)

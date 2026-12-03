@@ -128,7 +128,7 @@ fn checked(store: &dyn Store, path: &str) -> Result<(String, bool), SurfaceError
 /// is writing.
 fn shown(path: &str) -> Option<()> {
     let name = path.rsplit('/').next()?;
-    let standin = name.starts_with('.') && name.ends_with(".qml");
+    let standin = name.starts_with('.') && studio_core::files::is_component_file(name);
     (!standin && !name.ends_with(".studio-tmp")).then_some(())
 }
 

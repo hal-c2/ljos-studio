@@ -16,6 +16,7 @@ use std::sync::OnceLock;
 use ljos_blocks::{DumpedType, DumpedTypes};
 use schemars::JsonSchema;
 use serde::Serialize;
+use studio_core::files::{self, Dialect};
 use studio_core::{Import, Node, Store};
 
 /// One signal, which `on<Name>` handles.
@@ -662,14 +663,15 @@ impl Types<'_> {
     /// The QML file a project `qmldir` of the module `uri` names `name`.
     fn qmldir_file(&self, uri: &str, name: &str) -> Option<String> {
         self.qmldirs.get(uri)?.iter().find_map(|(qmldir, text)| {
-            // `Name 1.0 File.qml`, or `Name File.qml` without a version.
+            // `Name 1.0 File.qml`, or `Name File.qml` without a version;
+            // `File.ljos` the same.
             // A block is announced in a comment, with its category and summary
             // after the file.
             let file = text.lines().find_map(|line| {
                 if let Some(block) = line.trim_start().strip_prefix("# block ") {
                     let words: Vec<&str> = block.split_whitespace().collect();
                     return match words.as_slice() {
-                        [n, _, file, ..] if *n == name && file.ends_with(".qml") => {
+                        [n, _, file, ..] if *n == name && files::is_component_file(file) => {
                             Some(file.to_string())
                         }
                         _ => None,
@@ -677,7 +679,7 @@ impl Types<'_> {
                 }
                 let words: Vec<&str> = line.split_whitespace().collect();
                 match words.as_slice() {
-                    [n, file] | [n, _, file] if *n == name && file.ends_with(".qml") => {
+                    [n, file] | [n, _, file] if *n == name && files::is_component_file(file) => {
                         Some(file.to_string())
                     }
                     _ => None,
@@ -687,8 +689,14 @@ impl Types<'_> {
         })
     }
 
+    /// The type `name` in `dir`: its `.ljos` file when it has one, as
+    /// `ljos run` reads that one in place of the `.qml` one.
     fn in_dir(&self, dir: &str, name: &str, found: &mut Found, depth: usize) -> Described {
-        match crate::blocks::join(dir, &format!("{name}.qml")) {
+        let file = [Dialect::Ljos, Dialect::Qml]
+            .into_iter()
+            .filter_map(|d| crate::blocks::join(dir, &d.file_name(name)))
+            .find(|file| self.store.exists(file));
+        match file {
             Some(file) => self.file(&file, found, depth),
             None => Described::Not,
         }

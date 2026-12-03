@@ -34,7 +34,8 @@ Panel {
     }
 
     function make(name, block) {
-        let doc = name.endsWith(".qml") ? name : name + ".qml"
+        // A name that says its API keeps it; one that says none is `.qml`.
+        let doc = name.endsWith(".qml") || name.endsWith(".ljos") ? name : name + ".qml"
         // A block belongs to a module, which is its directory.
         if (block === true && doc.indexOf("/") < 0)
             doc = "Blocks/" + doc

@@ -6,6 +6,7 @@
 use std::ops::Range;
 
 use ljos_mcp_core::SurfaceError;
+use studio_core::files::{self, Dialect};
 use studio_core::place::{Word, code_words};
 use studio_core::{Address, Error, Node, Step, outline};
 
@@ -521,12 +522,15 @@ pub(crate) fn extract(
             "it is inside an inline component, whose ids are its own: extract that first",
         ));
     }
-    let component = match doc.rsplit_once('/') {
-        Some((dir, _)) => format!("{dir}/{name}.qml"),
-        None => format!("{name}.qml"),
+    // The component is written in the document's own API, and a file of
+    // its name in either would be the type the instance is.
+    let stem = match doc.rsplit_once('/') {
+        Some((dir, _)) => format!("{dir}/{name}"),
+        None => name.to_owned(),
     };
-    if studio.session.store().exists(&component) {
-        return Err(refused("exists", format!("`{component}` is there already")));
+    let component = Dialect::of(doc).unwrap_or_default().file_name(&stem);
+    if let Some(there) = files::type_file(studio.session.store(), &stem) {
+        return Err(refused("exists", format!("`{there}` is there already")));
     }
     // An import is found before the file beside the document: the instance
     // would be the other type, and the object gone from what shows.

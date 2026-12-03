@@ -166,7 +166,7 @@ fn resolve_size(
 /// Human-readable slide title from a project-relative document path and
 /// optional state/owner.
 pub(crate) fn slide_title(doc: &str, owner: Option<&str>, state: Option<&str>) -> String {
-    let base = doc.strip_suffix(".qml").unwrap_or(doc);
+    let base = studio_core::files::stem(doc);
     match (owner, state) {
         (None, None) => base.to_owned(),
         (None, Some(st)) => format!("{base} \u{2014} {st}"),
@@ -225,7 +225,7 @@ pub(crate) fn plan_deck(
     let block_files: BTreeSet<&str> = blocks.iter().map(|b| b.file.as_str()).collect();
     let project_qml: BTreeSet<String> = files
         .iter()
-        .filter(|f| f.path.ends_with(".qml"))
+        .filter(|f| studio_core::files::is_component_file(&f.path))
         .map(|f| f.path.clone())
         .collect();
 
@@ -234,7 +234,7 @@ pub(crate) fn plan_deck(
             return Err(refused(
                 ErrorCode::InvalidArgument,
                 "no_screens",
-                "`screens` must name at least one `.qml` document",
+                "`screens` must name at least one `.qml` or `.ljos` document",
             ));
         }
         let mut seen = BTreeSet::new();
@@ -244,14 +244,14 @@ pub(crate) fn plan_deck(
                 refused(
                     ErrorCode::InvalidArgument,
                     "no_entry",
-                    format!("`{raw}` is not a QML document in this project"),
+                    format!("`{raw}` is not a document in this project"),
                 )
             })?;
-            if !doc.ends_with(".qml") || !project_qml.contains(&doc) {
+            if !project_qml.contains(&doc) {
                 return Err(refused(
                     ErrorCode::InvalidArgument,
                     "no_entry",
-                    format!("`{raw}` is not a QML document in this project"),
+                    format!("`{raw}` is not a document in this project"),
                 ));
             }
             session.tree(&doc).map_err(crate::error)?;

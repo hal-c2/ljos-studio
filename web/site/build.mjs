@@ -157,7 +157,7 @@ copyFileSync(join(bundle, "ljos-site.json"), join(site, "ljos-site.json"));
 // show of it.
 const html = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const head = [];
-const title = page.title || entry.replace(/\.qml$/, "");
+const title = page.title || entry.replace(/\.(qml|ljos)$/, "");
 if (page.description) {
   head.push(`<meta name="description" content="${html(page.description)}" />`);
   head.push(`<meta property="og:description" content="${html(page.description)}" />`);

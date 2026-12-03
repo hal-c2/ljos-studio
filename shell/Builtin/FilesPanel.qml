@@ -44,7 +44,7 @@ Panel {
     readonly property var otherFolders: workspace.recent.filter(f => f !== workspace.folder)
 
     function isDocument(path) {
-        return path.endsWith(".qml")
+        return path.endsWith(".qml") || path.endsWith(".ljos")
     }
 
     // Folders first, each sorted, as a file manager lists them. A folder's

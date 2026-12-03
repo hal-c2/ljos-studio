@@ -15,6 +15,7 @@
 
 mod address;
 pub mod design_md;
+pub mod files;
 pub mod flows;
 mod history;
 mod log;
@@ -69,7 +70,7 @@ impl Declared {
                 "a block is in a module's directory, and `{path}` is in none"
             ))
         })?;
-        let name = file.strip_suffix(".qml").unwrap_or(file);
+        let name = files::stem(file);
         if !name.starts_with(|c: char| c.is_ascii_uppercase())
             || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
         {
@@ -673,9 +674,9 @@ impl Session {
         self.store.as_ref()
     }
 
-    /// The project's QML documents.
+    /// The project's documents: its `.qml` and its `.ljos` files.
     pub fn documents(&self) -> Vec<String> {
-        self.store.list(".qml")
+        files::documents(self.store.as_ref())
     }
 
     /// Whether the project holds no file at all that a walk would list.
@@ -732,7 +733,7 @@ impl Session {
     }
 
     /// Refuses a path that is not one of the project's documents (its `.qml`
-    /// files and theme files), as written or where its links lead: the right
+    /// and `.ljos` files and theme files), as written or where its links lead: the right
     /// to edit a document is not the right to change `.git/config`.
     pub fn check_document(&self, path: &str) -> Result<(), Error> {
         let real = self.store.resolved(path)?;
