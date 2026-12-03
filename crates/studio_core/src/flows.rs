@@ -13,7 +13,7 @@
 use serde::Serialize;
 
 use crate::{Address, Error, Literal, Node, NodePath, Op, Session, states};
-use qml_edit::Step;
+use ljos_edit::Step;
 
 /// The type that turns a tap on any item into a signal.
 const TAP_HANDLER: &str = "TapHandler";

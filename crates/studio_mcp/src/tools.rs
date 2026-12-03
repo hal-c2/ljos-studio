@@ -2488,10 +2488,10 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
                         }
                         // What a document gets when given no text: an
                         // empty one of the API its extension says.
-                        (None, None) => studio_core::files::Dialect::of(&a.doc)
-                            .unwrap_or_default()
-                            .new_document()
-                            .to_owned(),
+                        (None, None) => studio_core::files::new_document(
+                            studio_core::files::Dialect::of(&a.doc).unwrap_or_default(),
+                        )
+                        .to_owned(),
                     };
                     let session = &mut studio.session;
                     if a.block {

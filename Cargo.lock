@@ -2734,7 +2734,7 @@ checksum = "11d3d7f243d5c5a8b9bb5d6dd2b1602c0cb0b9db1621bafc7ed66e35ff9fe092"
 [[package]]
 name = "ljos"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "ljos_a11y",
  "ljos_aot",
@@ -2743,6 +2743,7 @@ dependencies = [
  "ljos_dev",
  "ljos_drive",
  "ljos_engine",
+ "ljos_front",
  "ljos_i18n",
  "ljos_ir",
  "ljos_js",
@@ -2752,14 +2753,13 @@ dependencies = [
  "ljos_runtime",
  "ljos_shell",
  "ljos_text",
- "qml_front",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "ljos_3d"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "slotmap",
  "thiserror 2.0.21",
@@ -2768,7 +2768,7 @@ dependencies = [
 [[package]]
 name = "ljos_a11y"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "accesskit",
 ]
@@ -2776,7 +2776,7 @@ dependencies = [
 [[package]]
 name = "ljos_accesskit_atspi_common"
 version = "0.21.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -2789,7 +2789,7 @@ dependencies = [
 [[package]]
 name = "ljos_accesskit_unix"
 version = "0.24.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "accesskit",
  "async-channel",
@@ -2807,7 +2807,7 @@ dependencies = [
 [[package]]
 name = "ljos_accesskit_winit"
 version = "0.34.1"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "accesskit",
  "accesskit_ios",
@@ -2821,7 +2821,7 @@ dependencies = [
 [[package]]
 name = "ljos_aot"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "ljos_ir",
 ]
@@ -2829,9 +2829,9 @@ dependencies = [
 [[package]]
 name = "ljos_blocks"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
- "qml_syntax",
+ "ljos_syntax",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2840,19 +2840,22 @@ dependencies = [
 [[package]]
 name = "ljos_child"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 
 [[package]]
 name = "ljos_compiler"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "anyhow",
  "blake3",
  "libc",
  "ljos_aot",
+ "ljos_front",
  "ljos_ir",
  "ljos_oxc_parser",
+ "ljos_route",
+ "ljos_syntax",
  "miniz_oxide 0.8.9",
  "oxc_allocator",
  "oxc_ast",
@@ -2863,8 +2866,6 @@ dependencies = [
  "oxc_span",
  "oxc_syntax",
  "qml_compat",
- "qml_front",
- "qml_syntax",
  "qt_types",
  "tempfile",
  "thiserror 2.0.21",
@@ -2874,7 +2875,7 @@ dependencies = [
 [[package]]
 name = "ljos_controls"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "ljos_a11y",
  "ljos_compiler",
@@ -2896,7 +2897,7 @@ dependencies = [
 [[package]]
 name = "ljos_design"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -2905,7 +2906,7 @@ dependencies = [
 [[package]]
 name = "ljos_design_qml"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "ljos_compiler",
  "ljos_design",
@@ -2917,26 +2918,28 @@ dependencies = [
 [[package]]
 name = "ljos_dev"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "blake3",
  "ljos_compiler",
  "ljos_design",
  "ljos_design_qml",
  "ljos_engine",
+ "ljos_front",
  "ljos_ir",
  "ljos_js",
+ "ljos_platform",
  "ljos_quick",
+ "ljos_route",
  "ljos_runtime",
  "notify",
- "qml_front",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "ljos_drive"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "ljos_a11y",
  "ljos_engine",
@@ -2948,9 +2951,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_edit"
+version = "0.0.0"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
+dependencies = [
+ "ljos_ir",
+ "ljos_syntax",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ljos_egui"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "egui",
  "ljos_a11y",
@@ -2965,7 +2978,7 @@ dependencies = [
 [[package]]
 name = "ljos_engine"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "arcstr",
  "bitflags 2.13.2",
@@ -2988,9 +3001,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_front"
+version = "0.0.0"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
+dependencies = [
+ "ljos_syntax",
+ "oxc_ast_visit",
+ "oxc_syntax",
+ "qt_types",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ljos_host"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "libc",
  "objc2 0.6.5",
@@ -3006,7 +3031,7 @@ dependencies = [
 [[package]]
 name = "ljos_i18n"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "icu_calendar",
  "icu_datetime",
@@ -3023,7 +3048,7 @@ dependencies = [
 [[package]]
 name = "ljos_ir"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "blake3",
  "postcard",
@@ -3034,7 +3059,7 @@ dependencies = [
 [[package]]
 name = "ljos_jni"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "jni",
  "log",
@@ -3045,7 +3070,7 @@ dependencies = [
 [[package]]
 name = "ljos_js"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "libc",
  "ljos_rquickjs_core",
@@ -3061,7 +3086,7 @@ dependencies = [
 [[package]]
 name = "ljos_macros"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -3072,7 +3097,7 @@ dependencies = [
 [[package]]
 name = "ljos_mcp_core"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "bytes",
  "constant_time_eq",
@@ -3094,7 +3119,7 @@ dependencies = [
 [[package]]
 name = "ljos_oxc_parser"
 version = "0.144.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "bitflags 2.13.2",
  "cow-utils",
@@ -3117,7 +3142,7 @@ dependencies = [
 [[package]]
 name = "ljos_platform"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "arboard",
  "futures",
@@ -3142,7 +3167,7 @@ dependencies = [
 [[package]]
 name = "ljos_quick"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "bitflags 2.13.2",
  "fancy-regex",
@@ -3154,6 +3179,7 @@ dependencies = [
  "ljos_platform",
  "ljos_reactive",
  "ljos_render",
+ "ljos_route",
  "ljos_runtime",
  "ljos_shader",
  "ljos_text",
@@ -3172,7 +3198,7 @@ dependencies = [
 [[package]]
 name = "ljos_reactive"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "slotmap",
  "smallvec",
@@ -3182,7 +3208,7 @@ dependencies = [
 [[package]]
 name = "ljos_render"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "bitflags 2.13.2",
  "egui",
@@ -3201,9 +3227,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_route"
+version = "0.0.0"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ljos_rquickjs_core"
 version = "0.14.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "hashbrown 0.17.1",
  "ljos_rquickjs_sys",
@@ -3213,7 +3247,7 @@ dependencies = [
 [[package]]
 name = "ljos_rquickjs_sys"
 version = "0.14.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "cc",
 ]
@@ -3221,7 +3255,7 @@ dependencies = [
 [[package]]
 name = "ljos_runtime"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "bitflags 2.13.2",
  "smallvec",
@@ -3231,7 +3265,7 @@ dependencies = [
 [[package]]
 name = "ljos_shader"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "naga",
  "serde",
@@ -3242,7 +3276,7 @@ dependencies = [
 [[package]]
 name = "ljos_shell"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "block2 0.6.2",
  "blocking",
@@ -3283,7 +3317,7 @@ dependencies = [
 [[package]]
 name = "ljos_studio"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "ljos_compiler",
  "ljos_engine",
@@ -3292,9 +3326,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_syntax"
+version = "0.0.0"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
+dependencies = [
+ "ljos_oxc_parser",
+ "oxc_allocator",
+ "oxc_ast",
+ "oxc_ast_visit",
+ "oxc_diagnostics",
+ "oxc_span",
+ "oxc_syntax",
+]
+
+[[package]]
 name = "ljos_text"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "harfrust",
  "icu_properties",
@@ -4668,59 +4716,23 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 [[package]]
 name = "qml_compat"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
+ "ljos_edit",
  "ljos_oxc_parser",
+ "ljos_syntax",
  "oxc_allocator",
  "oxc_ast",
  "oxc_ast_visit",
  "oxc_span",
  "oxc_syntax",
- "qml_edit",
- "qml_syntax",
  "qt_types",
-]
-
-[[package]]
-name = "qml_edit"
-version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
-dependencies = [
- "ljos_ir",
- "qml_syntax",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "qml_front"
-version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
-dependencies = [
- "oxc_ast_visit",
- "oxc_syntax",
- "qml_syntax",
- "qt_types",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "qml_syntax"
-version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
-dependencies = [
- "ljos_oxc_parser",
- "oxc_allocator",
- "oxc_ast",
- "oxc_ast_visit",
- "oxc_diagnostics",
- "oxc_span",
- "oxc_syntax",
 ]
 
 [[package]]
 name = "qt_signals"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 dependencies = [
  "qt_types",
 ]
@@ -4728,7 +4740,7 @@ dependencies = [
 [[package]]
 name = "qt_types"
 version = "0.0.0"
-source = "git+https://github.com/hal-c2/ljos-ui?rev=ef64e611d30caaa089a411be41f9b6c96c0d0473#ef64e611d30caaa089a411be41f9b6c96c0d0473"
+source = "git+https://github.com/hal-c2/ljos-ui?rev=9c983c1eef8d8ba1ba4c4587beb438d6d94614ca#9c983c1eef8d8ba1ba4c4587beb438d6d94614ca"
 
 [[package]]
 name = "quick-error"
@@ -5595,9 +5607,9 @@ name = "studio_core"
 version = "0.0.0"
 dependencies = [
  "ljos_design",
+ "ljos_edit",
  "ljos_ir",
- "qml_edit",
- "qml_syntax",
+ "ljos_syntax",
  "schemars",
  "serde",
  "serde_json",
@@ -5616,10 +5628,10 @@ dependencies = [
  "insta",
  "ljos_blocks",
  "ljos_design",
+ "ljos_edit",
  "ljos_mcp_core",
  "notify",
  "png",
- "qml_edit",
  "qt_signals",
  "qt_types",
  "regex",

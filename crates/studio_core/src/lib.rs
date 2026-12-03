@@ -9,7 +9,7 @@
 //! wrote since (by the handles it names, or by its byte ranges) or refused
 //! as a conflict that says who changed what.
 //!
-//! The file is the document (DESIGN.md goal 1). Edits are `qml_edit`'s
+//! The file is the document (DESIGN.md goal 1). Edits are `ljos_edit`'s
 //! lossless splices, history entries are the changed ranges and their
 //! inverses, and undo gives back the bytes.
 
@@ -37,9 +37,9 @@ use std::collections::BTreeMap;
 pub use address::{Address, PathChange, parse_path};
 pub use flows::{Goal, Interaction};
 pub use history::{Entry, EntrySummary};
+pub use ljos_edit::{Change, Error as EditError, NodePath, Step};
 pub use models::Model;
 pub use outline::{Binding, DeclaredSignal, Import, Member, MemberKind, Node, is_literal_text};
-pub use qml_edit::{Change, Error as EditError, NodePath, Step};
 pub use review::{Anchor, Comment, Note};
 pub use slots::Mode;
 pub use states::{ChangeInfo, StateEdit, StateInfo, TransitionInfo, Variants};
@@ -128,7 +128,7 @@ pub enum Error {
     #[error(transparent)]
     Store(#[from] StoreError),
     #[error("{0}")]
-    Edit(#[from] qml_edit::Error),
+    Edit(#[from] ljos_edit::Error),
     #[error("`{doc}` is at generation {current}, not {given}: read it again and redo the edit")]
     Stale {
         doc: String,
@@ -495,7 +495,7 @@ impl Document {
 }
 
 fn problem(text: &str) -> String {
-    match qml_edit::objects(text) {
+    match ljos_edit::objects(text) {
         Err(e) => e.to_string(),
         Ok(_) => "unknown".to_owned(),
     }
@@ -1081,11 +1081,11 @@ impl Session {
     pub fn declared_where(&mut self, path: &str, node: &Node) -> Result<(usize, usize), Error> {
         let text = &self.doc(path)?.text;
         let start = u32::try_from(node.start).unwrap_or(u32::MAX);
-        Ok(qml_syntax::position(text, start))
+        Ok(ljos_syntax::position(text, start))
     }
 
     /// The object declared at `line` and `column` (one-based; `column` counted
-    /// in characters, as [`qml_syntax::position`] counts) of `path`: the
+    /// in characters, as [`ljos_syntax::position`] counts) of `path`: the
     /// one declared there, never one enclosing it. A `column` of 0 means
     /// only the line is known, and then the line must hold one object.
     pub fn declared_at(
@@ -1098,7 +1098,7 @@ impl Session {
         let text = &self.doc(path)?.text;
         let at = |node: &Node| {
             let start = u32::try_from(node.start).unwrap_or(u32::MAX);
-            qml_syntax::position(text, start)
+            ljos_syntax::position(text, start)
         };
         let mut found: Vec<(String, Node)> = tree
             .into_iter()
@@ -1363,7 +1363,7 @@ impl Session {
                 if !r.is_empty()
                     && r.start <= node.start
                     && node.end <= r.end
-                    && let Some((qml_edit::Step::Child(_), up)) = node.path.0.split_last()
+                    && let Some((ljos_edit::Step::Child(_), up)) = node.path.0.split_last()
                     && let Some((parent, _)) = tree.iter().find(|(_, m)| m.path.0 == up)
                 {
                     let touch = (number(parent), Some(CHILDREN.to_owned()));
@@ -1731,7 +1731,7 @@ impl Session {
                 .filter(|(_, n)| {
                     n.path.0.len() == parent.0.len() + 1
                         && n.path.0.starts_with(&parent.0)
-                        && matches!(n.path.0.last(), Some(qml_edit::Step::Child(_)))
+                        && matches!(n.path.0.last(), Some(ljos_edit::Step::Child(_)))
                 })
                 .count()
         };
@@ -1760,9 +1760,9 @@ impl Session {
                             parent_node.ty
                         )));
                     }
-                    let out = qml_edit::apply(
+                    let out = ljos_edit::apply(
                         before,
-                        &qml_edit::Edit::InsertObject {
+                        &ljos_edit::Edit::InsertObject {
                             parent: parent_node.path.clone(),
                             index: count,
                             text: text.trim().to_owned(),
@@ -1785,9 +1785,9 @@ impl Session {
                     let ids: Vec<String> = tree.iter().filter_map(|(_, n)| n.id.clone()).collect();
                     text = with_id(&text, &ids)?;
                 }
-                let mut out = qml_edit::apply(
+                let mut out = ljos_edit::apply(
                     before,
-                    &qml_edit::Edit::InsertObject {
+                    &ljos_edit::Edit::InsertObject {
                         parent: parent_node.path.clone(),
                         index,
                         text,
@@ -1826,14 +1826,14 @@ impl Session {
                 // object under the same parent is not.
                 let same_parent = moved.path.0.len() == parent_node.path.0.len() + 1
                     && moved.path.0.starts_with(&parent_node.path.0)
-                    && matches!(moved.path.0.last(), Some(qml_edit::Step::Child(_)));
+                    && matches!(moved.path.0.last(), Some(ljos_edit::Step::Child(_)));
                 if same_parent {
                     count -= 1;
                 }
                 let index = index.unwrap_or(count);
-                let out = qml_edit::apply(
+                let out = ljos_edit::apply(
                     before,
-                    &qml_edit::Edit::MoveObject {
+                    &ljos_edit::Edit::MoveObject {
                         object: moved.path.clone(),
                         parent: parent_node.path.clone(),
                         index,
@@ -1850,9 +1850,9 @@ impl Session {
             }
             Op::Remove { node } => {
                 let (_, removed) = self.resolve_now(path, node)?;
-                let out = qml_edit::apply(
+                let out = ljos_edit::apply(
                     before,
-                    &qml_edit::Edit::RemoveObject {
+                    &ljos_edit::Edit::RemoveObject {
                         object: removed.path.clone(),
                     },
                 )?
@@ -1878,9 +1878,9 @@ impl Session {
                 } else {
                     value.clone()
                 };
-                let out = qml_edit::apply(
+                let out = ljos_edit::apply(
                     before,
-                    &qml_edit::Edit::SetBinding {
+                    &ljos_edit::Edit::SetBinding {
                         object: target.path.clone(),
                         name: name.clone(),
                         value,
@@ -1891,9 +1891,9 @@ impl Session {
             }
             Op::RemoveBinding { node, name } => {
                 let (_, target) = self.resolve_now(path, node)?;
-                let out = qml_edit::apply(
+                let out = ljos_edit::apply(
                     before,
-                    &qml_edit::Edit::RemoveBinding {
+                    &ljos_edit::Edit::RemoveBinding {
                         object: target.path.clone(),
                         name: name.clone(),
                     },
@@ -2008,7 +2008,7 @@ impl Session {
                 range.start, range.end
             )));
         }
-        let after = qml_edit::splice(
+        let after = ljos_edit::splice(
             &before,
             &[Change {
                 range: range.clone(),
@@ -2112,8 +2112,8 @@ impl Session {
         let (Some(last), Some(earlier)) = (last, earlier) else {
             return Err(Error::NothingTo("join"));
         };
-        let before_last = qml_edit::splice(&after, &last.inverse);
-        let first = qml_edit::splice(&before_last, &earlier.inverse);
+        let before_last = ljos_edit::splice(&after, &last.inverse);
+        let first = ljos_edit::splice(&before_last, &earlier.inverse);
         earlier.forward = diff(&first, &after);
         earlier.inverse = diff(&after, &first);
         // Already every handle on the text this leaves.
@@ -2155,7 +2155,7 @@ impl Session {
             if entry.outside {
                 return Err(stale());
             }
-            change = match qml_edit::transform(&change, &entry.changes) {
+            change = match ljos_edit::transform(&change, &entry.changes) {
                 Ok(moved) => moved,
                 Err(_) if entry.author == self.author => return Err(stale()),
                 Err(_) => return Err(conflict(path, entry, None)),
@@ -2977,7 +2977,7 @@ impl Session {
             return Ok((generation, side(""), None));
         }
         if entry.created && forward {
-            let text = qml_edit::splice("", &entry.forward);
+            let text = ljos_edit::splice("", &entry.forward);
             let past = self.retired.get(&path).copied().unwrap_or(0);
             let mut doc = Document::new(text.clone(), past);
             doc.tracked = entry.handles_after.clone();
@@ -3004,8 +3004,10 @@ impl Session {
             self.check_leased_ranges(&path, changes)?;
             let reverts = Some(entry.generation);
             if entry.exact {
-                let touched =
-                    self.text_touches(&path, &diff(&current, &qml_edit::splice(&current, changes)));
+                let touched = self.text_touches(
+                    &path,
+                    &diff(&current, &ljos_edit::splice(&current, changes)),
+                );
                 return self.replay_exact(entry, forward, label, touched, reverts);
             }
             let changes = changes.clone();
@@ -3030,7 +3032,7 @@ impl Session {
             if e.outside {
                 return Err(conflict(&path, e, None));
             }
-            moved = qml_edit::transform_all(&moved, &e.changes)
+            moved = ljos_edit::transform_all(&moved, &e.changes)
                 .map_err(|_| conflict(&path, e, None))?;
         }
         self.check_leased_ranges(&path, &moved)?;
@@ -3050,7 +3052,7 @@ impl Session {
         rebased: bool,
         reverts: Option<u64>,
     ) -> Result<(u64, u64, Option<Replayed>), Error> {
-        let text = qml_edit::splice(current, changes);
+        let text = ljos_edit::splice(current, changes);
         if rebased && self.doc(path)?.nodes.is_some() && outline::outline(&text).is_none() {
             return Err(Error::Invalid(format!(
                 "moved past what was written to `{path}` since, `{label}` would leave it not \
@@ -3129,7 +3131,7 @@ impl Session {
         } else {
             &entry.inverse
         };
-        let text = qml_edit::splice(&doc.text, changes);
+        let text = ljos_edit::splice(&doc.text, changes);
         let mut next = doc.clone();
         for change in &diff(&doc.text, &text) {
             for t in &mut next.tracked {
@@ -3616,7 +3618,7 @@ impl Session {
         let held = self.docs.get(doc)?;
         let at = |byte: usize| {
             let byte = u32::try_from(byte).unwrap_or(u32::MAX);
-            qml_syntax::position(&held.text, byte)
+            ljos_syntax::position(&held.text, byte)
         };
         let (line, column) = at(node.start);
         Some(Source {
@@ -3831,7 +3833,7 @@ fn in_binding<'a>(doc: &'a Document, handle: u64, name: &'a str) -> impl Iterato
     doc.tracked.iter().filter_map(move |t| {
         let (at, path) = (at?, t.path.as_ref()?);
         let below = path.0.strip_prefix(at.0.as_slice())?;
-        let Some(qml_edit::Step::Value(step)) = below.first() else {
+        let Some(ljos_edit::Step::Value(step)) = below.first() else {
             return None;
         };
         let inside = step == name
@@ -4086,8 +4088,8 @@ fn handler_body(value: &str) -> String {
     }
     const BEFORE: &str = "QtObject { onA: ";
     let probe = format!("{BEFORE}{trimmed}\n}}");
-    let allocator = qml_syntax::Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, &probe);
+    let allocator = ljos_syntax::Allocator::default();
+    let parsed = ljos_syntax::parse(&allocator, &probe);
     if parsed.is_ok() && parsed.document.root.members.len() == 1 {
         return value.to_owned();
     }
@@ -4097,7 +4099,7 @@ fn handler_body(value: &str) -> String {
         // of its own: the probe above doesn't parse.
         let commented = trimmed.contains("//") && {
             let block = format!("{BEFORE}{{{trimmed}\n}}\n}}");
-            let parsed = qml_syntax::parse(&allocator, &block);
+            let parsed = ljos_syntax::parse(&allocator, &block);
             !parsed.is_ok() || parsed.comments.iter().any(|c| c.is_line())
         };
         if !commented {
@@ -4110,7 +4112,7 @@ fn handler_body(value: &str) -> String {
         .skip_while(|line| line.trim().is_empty())
         .collect();
     // Indentation added here could land inside a template string. Its value
-    // can still change: qml_edit reindents a value's later lines as it sets it.
+    // can still change: ljos_edit reindents a value's later lines as it sets it.
     if trimmed.contains('`') {
         return format!("{{\n{}\n}}", body.join("\n"));
     }
@@ -4437,13 +4439,13 @@ enum Imported {
 }
 
 fn imported(text: &str, module: &str) -> Imported {
-    let allocator = qml_syntax::Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, text);
+    let allocator = ljos_syntax::Allocator::default();
+    let parsed = ljos_syntax::parse(&allocator, text);
     let mut out = Imported::No;
     for i in &parsed.document.imports {
         let named = match &i.source {
-            qml_syntax::ast::QmlImportSource::Module(name) => name.to_string() == module,
-            qml_syntax::ast::QmlImportSource::Path(path) => path.trim_matches('"') == module,
+            ljos_syntax::ast::LjosImportSource::Module(name) => name.to_string() == module,
+            ljos_syntax::ast::LjosImportSource::Path(path) => path.trim_matches('"') == module,
         };
         match (&i.alias, named) {
             (_, false) => {}
@@ -4537,8 +4539,8 @@ fn refuse_qt_import(path: &str, before: &str, after: &str) -> Result<(), Error> 
 /// `text` importing `module`, which it does not yet: a line after the last
 /// import.
 fn with_import(text: &str, module: &str) -> Result<String, Error> {
-    let allocator = qml_syntax::Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, text);
+    let allocator = ljos_syntax::Allocator::default();
+    let parsed = ljos_syntax::parse(&allocator, text);
     let imports = &parsed.document.imports;
     let line = if module.contains('/') || module.ends_with(".js") {
         format!("import \"{module}\"")

@@ -1,11 +1,11 @@
 //! A document's objects as a designer lists them: where each is, what it
 //! is, what it is called and what it binds.
 
+use ljos_edit::{NodePath, Step};
 use ljos_ir::KeySeg;
-use qml_edit::{NodePath, Step};
-use qml_syntax::{
+use ljos_syntax::{
     Allocator, GetSpan,
-    ast::{QmlBindingValue, QmlImportSource, QmlMember, QmlObject},
+    ast::{LjosBindingValue, LjosImportSource, LjosMember, LjosObject},
 };
 use serde::Serialize;
 
@@ -105,18 +105,18 @@ pub enum Import {
 /// parse.
 pub fn imports(source: &str) -> Option<Vec<Import>> {
     let allocator = Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse(&allocator, source);
     if !parsed.is_ok() {
         return None;
     }
     let imports = parsed.document.imports.iter().map(|i| {
         let alias = i.alias.as_ref().map(|a| a.name.to_string());
         match &i.source {
-            QmlImportSource::Module(name) => Import::Module {
+            LjosImportSource::Module(name) => Import::Module {
                 uri: name.to_string(),
                 alias,
             },
-            QmlImportSource::Path(path) => Import::Path {
+            LjosImportSource::Path(path) => Import::Path {
                 path: path.trim_matches(['"', '\'']).to_owned(),
                 alias,
             },
@@ -127,7 +127,7 @@ pub fn imports(source: &str) -> Option<Vec<Import>> {
 
 /// Whether a member written as an object is a grouped property
 /// (`font { }`) rather than an object: a lowercase type name.
-pub fn is_group(object: &QmlObject<'_>) -> bool {
+pub fn is_group(object: &LjosObject<'_>) -> bool {
     object
         .type_name
         .parts
@@ -158,7 +158,7 @@ pub fn components(nodes: &[Node]) -> Vec<&str> {
 /// does not parse.
 pub fn outline(source: &str) -> Option<Vec<Node>> {
     let allocator = Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse(&allocator, source);
     if !parsed.is_ok() {
         return None;
     }
@@ -179,7 +179,7 @@ pub fn outline(source: &str) -> Option<Vec<Node>> {
 
 fn walk(
     source: &str,
-    object: &QmlObject<'_>,
+    object: &LjosObject<'_>,
     path: &mut NodePath,
     key: &mut Vec<KeySeg>,
     out: &mut Vec<Node>,
@@ -209,14 +209,14 @@ fn walk(
         depth: path.0.len(),
         start: object.span.start as usize,
         end: object.span.end as usize,
-        line: qml_syntax::position(source, object.span.start).0,
+        line: ljos_syntax::position(source, object.span.start).0,
         bindings,
         signals: declared_signals(source, object),
         properties: object
             .members
             .iter()
             .filter_map(|m| match m {
-                QmlMember::Property(p) => Some(p.name.name.to_string()),
+                LjosMember::Property(p) => Some(p.name.name.to_string()),
                 _ => None,
             })
             .collect(),
@@ -224,7 +224,7 @@ fn walk(
             .members
             .iter()
             .filter_map(|m| match m {
-                QmlMember::Property(p) if p.is_readonly => Some(p.name.name.to_string()),
+                LjosMember::Property(p) if p.is_readonly => Some(p.name.name.to_string()),
                 _ => None,
             })
             .collect(),
@@ -232,8 +232,8 @@ fn walk(
             .members
             .iter()
             .filter_map(|m| match m {
-                QmlMember::Property(p) => {
-                    let ty = qml_syntax::text(source, p.type_name.as_ref()?.span);
+                LjosMember::Property(p) => {
+                    let ty = ljos_syntax::text(source, p.type_name.as_ref()?.span);
                     (!takes_string(ty)).then(|| p.name.name.to_string())
                 }
                 _ => None,
@@ -243,7 +243,7 @@ fn walk(
             .members
             .iter()
             .filter_map(|m| match m {
-                QmlMember::Property(p)
+                LjosMember::Property(p)
                     if p.type_name
                         .as_ref()
                         .is_some_and(|t| t.name.to_string() == "color") =>
@@ -257,7 +257,7 @@ fn walk(
             .members
             .iter()
             .filter_map(|m| match m {
-                QmlMember::Function(f) => f.name().map(|n| n.to_string()),
+                LjosMember::Function(f) => f.name().map(|n| n.to_string()),
                 _ => None,
             })
             .collect(),
@@ -268,23 +268,23 @@ fn walk(
     let mut typed: Vec<(String, u32)> = Vec::new();
     for member in &object.members {
         let (step, inner) = match member {
-            QmlMember::Object(inner) if !is_group(inner) => {
+            LjosMember::Object(inner) if !is_group(inner) => {
                 child += 1;
                 (Step::Child(child - 1), inner)
             }
-            QmlMember::Binding(b) => match &b.value {
-                QmlBindingValue::Object(inner) if !is_group(inner) => {
+            LjosMember::Binding(b) => match &b.value {
+                LjosBindingValue::Object(inner) if !is_group(inner) => {
                     (Step::Value(b.name.to_string()), inner)
                 }
                 _ => continue,
             },
-            QmlMember::Property(p) => match &p.value {
-                Some(QmlBindingValue::Object(inner)) => {
+            LjosMember::Property(p) => match &p.value {
+                Some(LjosBindingValue::Object(inner)) => {
                     (Step::Value(p.name.name.to_string()), inner)
                 }
                 _ => continue,
             },
-            QmlMember::InlineComponent(c) => (Step::Component(c.name.name.to_string()), &c.object),
+            LjosMember::InlineComponent(c) => (Step::Component(c.name.name.to_string()), &c.object),
             _ => continue,
         };
         let ty = inner.type_name.to_string();
@@ -310,16 +310,17 @@ fn walk(
     }
 }
 
-fn declared_signals(source: &str, object: &QmlObject<'_>) -> Vec<DeclaredSignal> {
-    let typed = |t: &Option<qml_syntax::ast::QmlTypeName<'_>>| {
-        t.as_ref()
-            .map_or_else(String::new, |t| qml_syntax::text(source, t.span).to_owned())
+fn declared_signals(source: &str, object: &LjosObject<'_>) -> Vec<DeclaredSignal> {
+    let typed = |t: &Option<ljos_syntax::ast::LjosTypeName<'_>>| {
+        t.as_ref().map_or_else(String::new, |t| {
+            ljos_syntax::text(source, t.span).to_owned()
+        })
     };
     object
         .members
         .iter()
         .filter_map(|m| match m {
-            QmlMember::Signal(s) => Some(DeclaredSignal {
+            LjosMember::Signal(s) => Some(DeclaredSignal {
                 name: s.name.name.to_string(),
                 arguments: s
                     .params
@@ -334,14 +335,14 @@ fn declared_signals(source: &str, object: &QmlObject<'_>) -> Vec<DeclaredSignal>
 
 /// Whether an object has an `id` or a literal `objectName`, so that its key
 /// step is that name and it does not count among its unnamed siblings.
-fn is_named(source: &str, object: &QmlObject<'_>) -> bool {
+fn is_named(source: &str, object: &LjosObject<'_>) -> bool {
     object.members.iter().any(|m| match m {
-        QmlMember::Binding(b) => {
+        LjosMember::Binding(b) => {
             let name = b.name.to_string();
             name == "id"
                 || (name == "objectName"
-                    && matches!(&b.value, QmlBindingValue::Expression(e)
-                        if literal_string(qml_syntax::text(source, e.span())).is_some()))
+                    && matches!(&b.value, LjosBindingValue::Expression(e)
+                        if literal_string(ljos_syntax::text(source, e.span())).is_some()))
         }
         _ => false,
     })
@@ -377,7 +378,7 @@ pub fn takes_string(ty: &str) -> bool {
 /// that act on a property of it, and its enums.
 pub fn more_than_a_place(source: &str, start: usize) -> Vec<String> {
     let allocator = Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse(&allocator, source);
     let Some(object) = object_at(&parsed.document.root, start) else {
         return Vec::new();
     };
@@ -385,11 +386,11 @@ pub fn more_than_a_place(source: &str, start: usize) -> Vec<String> {
         .members
         .iter()
         .filter_map(|m| match m {
-            QmlMember::Binding(b) if matches!(b.value, QmlBindingValue::Objects(_)) => {
+            LjosMember::Binding(b) if matches!(b.value, LjosBindingValue::Objects(_)) => {
                 Some(b.name.to_string())
             }
-            QmlMember::Object(o) => o.on.as_ref().map(|on| format!("{} on {on}", o.type_name)),
-            QmlMember::Enum(e) => Some(format!("enum {}", e.name.name)),
+            LjosMember::Object(o) => o.on.as_ref().map(|on| format!("{} on {on}", o.type_name)),
+            LjosMember::Enum(e) => Some(format!("enum {}", e.name.name)),
             _ => None,
         })
         .collect()
@@ -400,7 +401,7 @@ pub fn more_than_a_place(source: &str, start: usize) -> Vec<String> {
 /// parent, not what it is.
 pub fn place_members(source: &str, start: usize) -> Vec<std::ops::Range<usize>> {
     let allocator = Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse(&allocator, source);
     let Some(object) = object_at(&parsed.document.root, start) else {
         return Vec::new();
     };
@@ -411,8 +412,10 @@ pub fn place_members(source: &str, start: usize) -> Vec<std::ops::Range<usize>> 
         .members
         .iter()
         .filter_map(|member| match member {
-            QmlMember::Binding(b) if places(&b.name.to_string()) => Some(b.span),
-            QmlMember::Object(inner) if is_group(inner) && places(&inner.type_name.to_string()) => {
+            LjosMember::Binding(b) if places(&b.name.to_string()) => Some(b.span),
+            LjosMember::Object(inner)
+                if is_group(inner) && places(&inner.type_name.to_string()) =>
+            {
                 Some(inner.span)
             }
             _ => None,
@@ -471,16 +474,16 @@ pub fn is_handler(name: &str) -> bool {
 /// `start` writes, in order.
 pub fn members(source: &str, start: usize) -> Vec<Member> {
     let allocator = Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse(&allocator, source);
     let Some(object) = object_at(&parsed.document.root, start) else {
         return Vec::new();
     };
-    let value_text = |value: &QmlBindingValue<'_>| match value {
-        QmlBindingValue::Expression(e) => Some(qml_syntax::text(source, e.span()).to_owned()),
-        QmlBindingValue::Statement(s) => Some(qml_syntax::text(source, s.span()).to_owned()),
-        QmlBindingValue::Object(o) => Some(qml_syntax::text(source, o.span).to_owned()),
-        QmlBindingValue::Objects(list) => {
-            array_span(source, list).map(|span| qml_syntax::text(source, span).to_owned())
+    let value_text = |value: &LjosBindingValue<'_>| match value {
+        LjosBindingValue::Expression(e) => Some(ljos_syntax::text(source, e.span()).to_owned()),
+        LjosBindingValue::Statement(s) => Some(ljos_syntax::text(source, s.span()).to_owned()),
+        LjosBindingValue::Object(o) => Some(ljos_syntax::text(source, o.span).to_owned()),
+        LjosBindingValue::Objects(list) => {
+            array_span(source, list).map(|span| ljos_syntax::text(source, span).to_owned())
         }
     };
     let blank = |kind, name: String, start: u32, end: u32| Member {
@@ -499,11 +502,11 @@ pub fn members(source: &str, start: usize) -> Vec<Member> {
         .members
         .iter()
         .filter_map(|member| match member {
-            QmlMember::Property(p) => Some(Member {
+            LjosMember::Property(p) => Some(Member {
                 ty: p
                     .type_name
                     .as_ref()
-                    .map(|t| qml_syntax::text(source, t.span).to_owned()),
+                    .map(|t| ljos_syntax::text(source, t.span).to_owned()),
                 value: p.value.as_ref().and_then(value_text),
                 readonly: p.is_readonly,
                 required: p.is_required,
@@ -515,8 +518,8 @@ pub fn members(source: &str, start: usize) -> Vec<Member> {
                     p.span.end,
                 )
             }),
-            QmlMember::Signal(s) => {
-                let text = qml_syntax::text(source, s.span);
+            LjosMember::Signal(s) => {
+                let text = ljos_syntax::text(source, s.span);
                 let params = text
                     .find('(')
                     .zip(text.rfind(')'))
@@ -532,9 +535,9 @@ pub fn members(source: &str, start: usize) -> Vec<Member> {
                     )
                 })
             }
-            QmlMember::Function(f) => {
+            LjosMember::Function(f) => {
                 let name = f.name()?.to_string();
-                let params = qml_syntax::text(source, f.params.span);
+                let params = ljos_syntax::text(source, f.params.span);
                 let params = params
                     .strip_prefix('(')
                     .and_then(|p| p.strip_suffix(')'))
@@ -546,11 +549,11 @@ pub fn members(source: &str, start: usize) -> Vec<Member> {
                     value: f
                         .body
                         .as_ref()
-                        .map(|b| qml_syntax::text(source, b.span).to_owned()),
+                        .map(|b| ljos_syntax::text(source, b.span).to_owned()),
                     ..blank(MemberKind::Function, name, f.span.start, f.span.end)
                 })
             }
-            QmlMember::Binding(b) if is_handler(&b.name.to_string()) => Some(Member {
+            LjosMember::Binding(b) if is_handler(&b.name.to_string()) => Some(Member {
                 value: value_text(&b.value),
                 ..blank(
                     MemberKind::Handler,
@@ -567,71 +570,71 @@ pub fn members(source: &str, start: usize) -> Vec<Member> {
 /// Where the id of the object starting at `start` is written.
 pub fn id_member(source: &str, start: usize) -> Option<std::ops::Range<usize>> {
     let allocator = Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse(&allocator, source);
     object_at(&parsed.document.root, start)?
         .members
         .iter()
         .find_map(|member| match member {
-            QmlMember::Binding(b) if b.name.to_string() == "id" => {
+            LjosMember::Binding(b) if b.name.to_string() == "id" => {
                 Some(b.span.start as usize..b.span.end as usize)
             }
             _ => None,
         })
 }
 
-fn object_at<'o, 'a>(object: &'o QmlObject<'a>, start: usize) -> Option<&'o QmlObject<'a>> {
+fn object_at<'o, 'a>(object: &'o LjosObject<'a>, start: usize) -> Option<&'o LjosObject<'a>> {
     if object.span.start as usize == start {
         return Some(object);
     }
-    let in_value = |value: &'o QmlBindingValue<'a>| match value {
-        QmlBindingValue::Object(inner) => object_at(inner, start),
-        QmlBindingValue::Objects(list) => list.iter().find_map(|o| object_at(o, start)),
+    let in_value = |value: &'o LjosBindingValue<'a>| match value {
+        LjosBindingValue::Object(inner) => object_at(inner, start),
+        LjosBindingValue::Objects(list) => list.iter().find_map(|o| object_at(o, start)),
         _ => None,
     };
     object.members.iter().find_map(|member| match member {
-        QmlMember::Object(inner) => object_at(inner, start),
-        QmlMember::Binding(b) => in_value(&b.value),
-        QmlMember::Property(p) => p.value.as_ref().and_then(in_value),
-        QmlMember::InlineComponent(c) => object_at(&c.object, start),
+        LjosMember::Object(inner) => object_at(inner, start),
+        LjosMember::Binding(b) => in_value(&b.value),
+        LjosMember::Property(p) => p.value.as_ref().and_then(in_value),
+        LjosMember::InlineComponent(c) => object_at(&c.object, start),
         _ => None,
     })
 }
 
 pub(crate) fn collect_bindings(
     source: &str,
-    object: &QmlObject<'_>,
+    object: &LjosObject<'_>,
     prefix: &str,
     out: &mut Vec<Binding>,
 ) {
     for member in &object.members {
         match member {
-            QmlMember::Binding(b) => {
+            LjosMember::Binding(b) => {
                 let name = format!("{prefix}{}", b.name);
                 match &b.value {
-                    QmlBindingValue::Expression(e) => {
+                    LjosBindingValue::Expression(e) => {
                         let mut written = binding(source, name, e.span(), false);
                         written.literal = is_literal(e);
                         out.push(written);
                     }
-                    QmlBindingValue::Statement(s) => {
+                    LjosBindingValue::Statement(s) => {
                         out.push(binding(source, name, s.span(), false))
                     }
-                    QmlBindingValue::Object(inner) if is_group(inner) => {
+                    LjosBindingValue::Object(inner) if is_group(inner) => {
                         collect_bindings(source, inner, &format!("{name}."), out);
                     }
-                    QmlBindingValue::Object(_) | QmlBindingValue::Objects(_) => {}
+                    LjosBindingValue::Object(_) | LjosBindingValue::Objects(_) => {}
                 }
             }
-            QmlMember::Object(inner) if is_group(inner) => {
+            LjosMember::Object(inner) if is_group(inner) => {
                 collect_bindings(source, inner, &format!("{prefix}{}.", inner.type_name), out);
             }
-            QmlMember::Property(p) => {
+            LjosMember::Property(p) => {
                 let written = match &p.value {
                     None => None,
-                    Some(QmlBindingValue::Expression(e)) => Some((e.span(), false)),
-                    Some(QmlBindingValue::Statement(s)) => Some((s.span(), false)),
-                    Some(QmlBindingValue::Object(o)) => Some((o.span, true)),
-                    Some(QmlBindingValue::Objects(list)) => {
+                    Some(LjosBindingValue::Expression(e)) => Some((e.span(), false)),
+                    Some(LjosBindingValue::Statement(s)) => Some((s.span(), false)),
+                    Some(LjosBindingValue::Object(o)) => Some((o.span, true)),
+                    Some(LjosBindingValue::Objects(list)) => {
                         array_span(source, list).map(|span| (span, true))
                     }
                 };
@@ -648,7 +651,7 @@ pub(crate) fn collect_bindings(
                     declared.colour = of_type("color");
                     declared.literal = matches!(
                         &p.value,
-                        Some(QmlBindingValue::Expression(e)) if is_literal(e)
+                        Some(LjosBindingValue::Expression(e)) if is_literal(e)
                     );
                     out.push(declared);
                 }
@@ -658,10 +661,10 @@ pub(crate) fn collect_bindings(
     }
 }
 
-fn binding(source: &str, name: String, span: qml_syntax::Span, declared: bool) -> Binding {
+fn binding(source: &str, name: String, span: ljos_syntax::Span, declared: bool) -> Binding {
     Binding {
         name,
-        value: qml_syntax::text(source, span).to_owned(),
+        value: ljos_syntax::text(source, span).to_owned(),
         start: span.start as usize,
         end: span.end as usize,
         declared,
@@ -677,15 +680,15 @@ fn binding(source: &str, name: String, span: qml_syntax::Span, declared: bool) -
 pub fn is_literal_text(text: &str) -> bool {
     const BEFORE: &str = "Item { a: ";
     let source = format!("{BEFORE}{text}\n}}");
-    let allocator = qml_syntax::Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, &source);
+    let allocator = ljos_syntax::Allocator::default();
+    let parsed = ljos_syntax::parse(&allocator, &source);
     if !parsed.is_ok() {
         return false;
     }
-    let [QmlMember::Binding(binding)] = parsed.document.root.members.as_slice() else {
+    let [LjosMember::Binding(binding)] = parsed.document.root.members.as_slice() else {
         return false;
     };
-    let QmlBindingValue::Expression(e) = &binding.value else {
+    let LjosBindingValue::Expression(e) = &binding.value else {
         return false;
     };
     // `1\n b: 2` and `1 // why` parse too: the value has to be all there is.
@@ -695,8 +698,8 @@ pub fn is_literal_text(text: &str) -> bool {
         && span.end as usize == BEFORE.len() + text.len()
 }
 
-fn is_literal(e: &qml_syntax::js::Expression<'_>) -> bool {
-    use qml_syntax::js;
+fn is_literal(e: &ljos_syntax::js::Expression<'_>) -> bool {
+    use ljos_syntax::js;
     match e {
         js::Expression::BooleanLiteral(_)
         | js::Expression::NullLiteral(_)
@@ -714,12 +717,12 @@ fn is_literal(e: &qml_syntax::js::Expression<'_>) -> bool {
 }
 
 /// `[ ... ]` around a list of objects, whose own span ends at its objects.
-fn array_span(source: &str, list: &[QmlObject<'_>]) -> Option<qml_syntax::Span> {
+fn array_span(source: &str, list: &[LjosObject<'_>]) -> Option<ljos_syntax::Span> {
     let first = list.first()?.span.start;
     let last = list.last()?.span.end;
     let open = source[..first as usize].rfind('[')? as u32;
     let close = last + source[last as usize..].find(']')? as u32 + 1;
-    Some(qml_syntax::Span::new(open, close))
+    Some(ljos_syntax::Span::new(open, close))
 }
 
 pub(crate) fn literal_string(value: &str) -> Option<String> {

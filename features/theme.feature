@@ -60,7 +60,7 @@ Feature: Tokens are read and set in the project's theme file
         """json
         {"doc": "app/Main.qml", "token": "Colors"}
         """
-      Then the answer's "/tokens" has 28 entries
+      Then the answer's "/tokens" has 29 entries
       And the answer's "/tokens/0/token" is "Colors.seedHue"
       And the answer's "/tokens/1/token" is "Colors.canvas"
 

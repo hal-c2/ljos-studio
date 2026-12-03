@@ -124,8 +124,8 @@ struct Context {
 
 /// The session a shell binds: its state as plain JS values, and one
 /// action.
-#[derive(QmlObject)]
-#[qml(
+#[derive(LjosObject)]
+#[ljos(
     module = "Studio",
     name = "Workspace",
     block,
@@ -134,123 +134,123 @@ struct Context {
 )]
 pub struct Workspace {
     /// The project's documents, as paths from its root.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub documents: Json,
     /// The pictures in the project's `assets/`, for the Insert tab.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub assets: Json,
     /// Every file of the project, documents too: `path`, and whether it is
     /// `open` in an editor, `dirty` with edits not saved, changed on disk
     /// under them (`outside`), and its `stamp`, one more each time it took
     /// the disk's text.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub files: Json,
     /// Where the project is, as a person reads it.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub folder: String,
     /// The folders opened last, newest first.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub recent: Json,
     /// The preview's picture may be out of date after a click: the shell
     /// calls `lookAgain` every so often until this is false.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub settling: bool,
     /// A click on the canvas is a click on the running app. The shell sets it.
-    #[qml(notify)]
+    #[ljos(notify)]
     pub playing: bool,
     /// How many pictures of the preview have been asked for.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub looks: i32,
     /// The project's directory has nothing in it yet.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub blank: bool,
     /// The document the window shows. The shell sets it; the rest of the
     /// state follows.
-    #[qml(notify, change = Self::doc_changed)]
+    #[ljos(notify, change = Self::doc_changed)]
     pub doc: String,
     /// `doc`'s generation, which an edit of its text is based on.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub generation: f64,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub text: String,
     /// One row per object, in order: `node`, `type`, `id`, `depth`,
     /// `label`, `parent` and `index`, its place as `node_move` counts,
     /// `comments`, how many open review comments are on it, and `held`,
     /// who else holds it (empty when nobody does).
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub layers: Json,
     /// The handle of the selected object of `doc`; empty when none is.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub selected: String,
     /// The handles of every selected object of `doc`; `selected` is the first.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub chosen: Json,
     /// The selected object's place in `text` (`start`, `end`, in the
     /// characters a script counts).
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub selection: Json,
     /// The selected object's bindings as written: `name`, `value`.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub inspector: Json,
     /// The selected object's states: `name`, `when`?, and `changes`, each
     /// `target`, `name`, `value` as written.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub states: Json,
     /// The roles of the data the selected object sees, which a delegate's
     /// bindings read as `model.<role>`.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub roles: Json,
     /// The selected object's signals, which a flow may handle: `name`,
     /// `arguments` (each `name`, `type`) and `change` for a property's
     /// change signal.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub signals: Json,
     /// What the selected object can be given: `name`, `type` and, for an
     /// enum, `values` as a file writes them.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub offers: Json,
     /// The open document's flow: `states`, the root's, the base state
     /// (`""`) first, and `edges`, each `kind` (`transition` or
     /// `interaction`), `from` (`*` for any), `to`, `label`, and an
     /// interaction's `trigger` and `signal` (empty for a `TapHandler`'s).
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub flow: Json,
     /// The project's blocks: `module`, `name`, `summary`, `category`,
     /// `slots`, `doc`, the document it is written in.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub palette: Json,
     /// The toolkit types the document can place, by module.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub toolkit: Json,
     /// The root's states, which stay editable while another object is selected.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub root_states: Json,
     /// What other writers hold (`node_select` with `hold`): `doc`, `node`,
     /// `holder`, `ends_in_ms`. A layer another holds, or that is in one,
     /// names the holder in `held`; the window's edit of it is refused.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub leases: Json,
     /// What is wrong in the running preview now: `severity` (`warning` or
     /// `error`), `message`, `file`, `line` (0 when not known) and `node`,
     /// the handle of the object written on that line (empty when not
     /// known). It empties as the problems are fixed.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub problems: Json,
     /// `problems` is full and the preview had more.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub problems_dropped: bool,
     /// What the person's undo and redo would take back and do again,
     /// latest last; an agent's edits are its own to undo.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub done: Json,
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub undone: Json,
     /// The project's review comments: `id`, `doc`, `node` (empty once
     /// orphaned, or while its document was not read), `text`, `replies`,
     /// the latest `reply` and its `replier`, `resolved`, `orphaned` and
     /// `label`, its object as the layers panel names it. Each layer counts
     /// its open ones in `comments`.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub comments: Json,
     /// The preview of `doc`, or `null`: `target`, `width`, `height`,
     /// `state`, `variant` (the root's state its breakpoint turns on, or
@@ -258,34 +258,34 @@ pub struct Workspace {
     /// out), `generation` (what it shows: 1, and one more each reload
     /// it applied) and `picture` (the generation of the picture drawn; 0
     /// for none yet).
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub preview: Json,
     /// Why the last gesture was refused; empty after one that was answered.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub error: String,
     /// Why `doc`'s objects are not listed: its text does not parse.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub problem: String,
     /// Whether the session can run previews.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub previews: bool,
     /// The theme file `Ljos.Design` reads for `doc`, from the project's
     /// root.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub theme: String,
     /// Every role of `Ljos.Design`: `token`, `kind`, `set` (the theme
     /// file sets it), a colour's `light` and `dark`, any other role's
     /// `value` as JSON writes it. Read again after every write, so a
     /// `theme_set` shows at once.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub tokens: Json,
     /// The tools a person's gestures may call, so a shell can offer every
     /// one by name (the command palette): `name`, `description`, `writes`
     /// (it may change the project), `args` (its arguments' names) and
     /// `needs` (those it cannot go without).
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub tools: Json,
-    #[qml(skip)]
+    #[ljos(skip)]
     queue: Rc<RefCell<Queue>>,
 }
 
@@ -339,23 +339,23 @@ impl Default for Workspace {
     }
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl Workspace {
     /// A gesture's tool call was answered: the tool's name, its answer, and
     /// what it was asked, for a panel that must know the answer is to its call.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn answered(tool: String, answer: Json, asked: Json);
 
     /// A gesture's tool call was refused: the tool's name and the error
     /// (`code`, `message`, `details`) an agent would be given, and what it was
     /// asked.
-    #[qml(signal)]
+    #[ljos(signal)]
     fn refused(tool: String, error: Json, asked: Json);
 
     /// Calls the Studio tool `tool` with `args`. Calls run in the order
     /// they were made, one at a time, off the UI thread; `answered` or
     /// `refused` tells how each went.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn dispatch(cx: &Cx, tool: String, args: Json) -> Result<(), EngineError> {
         enqueue(
             cx.engine,
@@ -371,7 +371,7 @@ impl Workspace {
 
     /// Whether `text` is a literal as QML reads one. The inspector asks before
     /// it writes, and a call could only answer after.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn literal(_cx: &Cx, text: String) -> Result<bool, EngineError> {
         Ok(studio_core::is_literal_text(&text))
     }
@@ -379,7 +379,7 @@ impl Workspace {
     /// `dispatch` for a call that follows from what the person just did and
     /// is no gesture of its own: it leaves the refusal on the window's line,
     /// and says its own refusal only when that line is empty.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn follow(cx: &Cx, tool: String, args: Json) -> Result<(), EngineError> {
         enqueue(
             cx.engine,
@@ -397,7 +397,7 @@ impl Workspace {
     /// site's build): run aside from the queue, so the person's gestures
     /// are not held behind it. `answered` or `refused` tells how it went;
     /// what it wrote reaches the panels as any write does.
-    #[qml(invokable)]
+    #[ljos(invokable)]
     fn aside(cx: &Cx, tool: String, args: Json) -> Result<(), EngineError> {
         aside(cx.engine, cx.this, tool, args);
         Ok(())
@@ -405,7 +405,7 @@ impl Workspace {
 
     /// The person chose `folder` in the window's folder dialog, so a call
     /// may open it: no tool call can say so itself.
-    #[qml(invokable, name = "chooseFolder")]
+    #[ljos(invokable, name = "chooseFolder")]
     fn choose_folder(cx: &Cx, folder: String) -> Result<(), EngineError> {
         if let Some(server) = cx.engine.extension::<Context>().server.borrow().as_ref() {
             server.choose_folder(&folder);
@@ -414,7 +414,7 @@ impl Workspace {
     }
 
     /// Fetches the preview's picture again while `settling`.
-    #[qml(invokable, name = "lookAgain")]
+    #[ljos(invokable, name = "lookAgain")]
     fn look_again(cx: &Cx) -> Result<(), EngineError> {
         let Some(queue) = queue_of(cx.engine, cx.this) else {
             return Ok(());
@@ -439,7 +439,7 @@ impl Workspace {
 
     /// While on, the picture follows what the preview draws: an app that
     /// animates for ever stays current, and one at rest is asked nothing.
-    #[qml(invokable, name = "followPicture")]
+    #[ljos(invokable, name = "followPicture")]
     fn follow_picture(cx: &Cx, on: bool) -> Result<(), EngineError> {
         let Some(queue) = queue_of(cx.engine, cx.this) else {
             return Ok(());
@@ -456,7 +456,7 @@ impl Workspace {
         Ok(())
     }
 
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let context = cx.engine.extension::<Context>();
         context.workspaces.borrow_mut().push(cx.this);
@@ -1787,17 +1787,17 @@ fn to_json(v: &impl serde::Serialize) -> Json {
 ///
 /// A reload that does not compile leaves the running shell as it was, so
 /// only the host that watches the files knows: it calls [`reloaded`].
-#[derive(Default, QmlObject)]
-#[qml(module = "Studio", name = "ShellStatus")]
+#[derive(Default, LjosObject)]
+#[ljos(module = "Studio", name = "ShellStatus")]
 pub struct ShellStatus {
     /// `file:line:column: message`, as Ljós reports it.
-    #[qml(readonly, notify)]
+    #[ljos(readonly, notify)]
     pub reload_error: String,
 }
 
-#[qml_impl]
+#[ljos_impl]
 impl ShellStatus {
-    #[qml(on_complete)]
+    #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let context = cx.engine.extension::<Context>();
         context.statuses.borrow_mut().push(cx.this);
@@ -1836,17 +1836,17 @@ pub fn reload_settled(engine: &Engine) {
 
 /// The latest picture of the preview a workspace shows, scaled to the
 /// item.
-#[derive(Default, QmlObject)]
-#[qml(module = "Studio", name = "PreviewPicture", extends = Item)]
+#[derive(Default, LjosObject)]
+#[ljos(module = "Studio", name = "PreviewPicture", extends = Item)]
 pub struct PreviewPicture {
-    #[qml(base)]
+    #[ljos(base)]
     pub item: Item,
     /// The `Workspace` whose preview it draws.
-    #[qml(notify, object = "Workspace")]
+    #[ljos(notify, object = "Workspace")]
     pub workspace: Option<ObjectId>,
     /// Empty for the preview as it runs; a target's name for the last
     /// picture drawn on that target (`preview.kept`).
-    #[qml(notify)]
+    #[ljos(notify)]
     pub target: String,
 }
 

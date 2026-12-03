@@ -1,6 +1,6 @@
 //! Undo and redo as changed ranges and their inverses.
 
-use qml_edit::Change;
+use ljos_edit::Change;
 use serde::Serialize;
 
 use crate::address::{PathChange, Tracked};
