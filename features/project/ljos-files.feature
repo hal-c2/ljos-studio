@@ -381,13 +381,14 @@ Feature: A project's `.ljos` files are documents beside its `.qml` files
 
   @disk
   Scenario: A web export holds every `.ljos` file, and is refused one the web has no face for
-    A site holds all of a project's code, a file no document uses as well,
-    so each file's modules must be on the web; the ljos-web Studio is
-    checked against has no `Ljos.Ui` yet.
+    A site holds all of a project's code, a file no document uses as well
+    (`Main.qml` here uses no `Badge`), so each file's modules must be on the
+    web, whether or not the site is built; the ljos-web Studio is checked
+    against has no `Ljos.Ui` yet.
     Given the studio tools are connected with the capabilities "inspect, mutate, fs"
     When the agent calls the tool "export" with:
       """json
-      {"entry": "Main.qml", "target": "web", "dry_run": true}
+      {"entry": "Main.qml", "target": "web", "dry_run": true, "build": false}
       """
     Then the agent is refused with "unsupported"
     And the refusal's "/details/kind" is "no_web_face"

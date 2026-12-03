@@ -1401,6 +1401,28 @@ fn a_script_place_drops_its_column() {
     assert_eq!(place, Some(("Main.qml".to_owned(), None, "TypeError: y")));
 }
 
+// A `.ljos` document's program is `Main.ljos.js`, placed as `Main.qml.js` is:
+// at the document, with no line of it. Beside a `Main.qml`, the `.ljos` one
+// is still the one it names.
+#[test]
+fn a_ljos_script_is_placed_at_its_document() {
+    let is_file = |file: &str| file == "Main.ljos" || file == "Main.qml";
+    let place = crate::preview::place_among("Main.ljos.js:21:7: TypeError: x", &is_file);
+    assert_eq!(place, Some(("Main.ljos".to_owned(), None, "TypeError: x")));
+    let place =
+        crate::preview::place_among("Main.ljos.js?generation=2:4: ReferenceError: y", &is_file);
+    assert_eq!(
+        place,
+        Some(("Main.ljos".to_owned(), None, "ReferenceError: y"))
+    );
+    // A document's own place keeps its line, as a `.qml` one's does.
+    let place = crate::preview::place_among("Main.ljos:12:3: Cannot assign", &is_file);
+    assert_eq!(
+        place,
+        Some(("Main.ljos".to_owned(), Some(12), "Cannot assign"))
+    );
+}
+
 #[test]
 fn a_ljos_file_is_refused_the_qt_module_ljos_takes_the_place_of() {
     const BADGE: &str = "import Ljos.Ui\n\nRectangle {\n    id: root\n}\n";
