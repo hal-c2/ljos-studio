@@ -1414,6 +1414,15 @@ fn palette_says(w: &mut UiWorld, text: String) -> StepResult {
     w.window()?.node("Palette", None, &text).map(|_| ())
 }
 
+#[then(regex = r#"^the palette does not say "(.*)"$"#)]
+fn palette_does_not_say(w: &mut UiWorld, text: String) -> StepResult {
+    let text = text.replace("\\\"", "\"");
+    match w.window()?.node("Palette", None, &text) {
+        Ok(_) => Err(format!("the palette says {text:?}")),
+        Err(_) => Ok(()),
+    }
+}
+
 #[given(regex = r#"^the person has clicked the button "([^"]+)"$"#)]
 #[when(regex = r#"^the person clicks the button "([^"]+)"$"#)]
 fn clicks_button(w: &mut UiWorld, name: String) -> StepResult {
