@@ -3898,7 +3898,9 @@ fn layer_selected(w: &mut UiWorld, label: String) -> StepResult {
         })
         .map(|n| n.name.clone())
         .collect();
-    (highlighted == [label.clone()])
+    // Several are named with commas, in the panel's order.
+    let want: Vec<&str> = label.split(", ").collect();
+    (highlighted == want)
         .then_some(())
         .ok_or_else(|| format!("the layers panel has {highlighted:?} selected"))
 }

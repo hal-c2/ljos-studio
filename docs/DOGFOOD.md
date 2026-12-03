@@ -57,7 +57,7 @@ view itself loses work.
   section 6 of DESIGN.md says. Owner: Studio, `studio_blocks` canvas
   (`Canvas.qml`) over the existing `node_with`/selection seam; the drop
   becomes a `binding_set` on `x`/`y`/`width`/`height` or an anchor margin.
-- **Fixed** (bf87faa, a561a39): One tool, `node_arrange`, places, aligns and copies; the window draws an outline, eight handles, a ghost and guides, and drops one edit. In a Layout a move reorders and a resize writes `Layout.preferred*`; an `anchors.fill` object says it cannot move. Remains: canvas edits while recording a state write base values (D7), no rubber-band select, no group resize, no geometry on the web host.
+- **Fixed** (bf87faa, a561a39): One tool, `node_arrange`, places, aligns and copies; the window draws an outline, eight handles, a ghost and guides, and drops one edit. In a Layout a move reorders and a resize writes `Layout.preferred*`; an `anchors.fill` object says it cannot move. A drag on the background bands what it touches, and a selection of free objects resizes as one. Remains: canvas edits while recording a state write base values (D7), no geometry on the web host.
 
 #### D2. Typing in the code view replaces the whole selected node
 
@@ -354,7 +354,7 @@ whether the feature exists.
 |---|---|---|
 | Resize handles | yes | D1 fixed |
 | Snapping and guides | yes; Ctrl turns snapping off | D1 fixed |
-| Multi-select | yes: shift-click; no rubber-band, no group resize | D1 fixed |
+| Multi-select | yes: shift-click, a band dragged on the background, and a group resize of free objects | D1 fixed |
 | Align and distribute | yes | D1 fixed |
 | Nudge with arrow keys | yes, once the canvas has focus; one undo step a press | D1 fixed |
 | Copy, paste, duplicate | yes, with Studio's own clipboard, not the system's | D1 fixed |

@@ -8,6 +8,12 @@
 // a drag follows the pointer without asking the running app. The drop writes
 // one axis through the same tool.
 //
+// A drag that starts on the document's background draws a band instead: on
+// release, what the band touches among the root's children is selected. A
+// selection of several free objects has its own eight handles, around all of
+// them; a drag on one scales each member's place and size, and the drop is
+// one `place`, one undo step.
+//
 // Everything here is in the document's logical pixels times `zoom`.
 import QtQuick
 import QtQuick.Controls
@@ -34,7 +40,8 @@ MouseArea {
     property var siblings: []
 
     // "": at rest. "selecting": pressed, the selection under the pointer is
-    // on its way. "pressed": could still be a click. "moving", "resizing",
+    // on its way. "pressed": could still be a click. "banding": pressed on
+    // the background, a band once the hand moves. "moving", "resizing",
     // "drawing".
     property string mode: ""
     property int handle: -1
@@ -75,7 +82,15 @@ MouseArea {
     // Lining up needs a box: an object of a 3D scene is seen and has none.
     readonly property bool hasBoxes: nodes.length === 0 || nodes.some(n => n.window !== undefined)
     readonly property var selectedOne: nodes.length === 1 && nodes[0].window !== undefined ? nodes[0] : null
-    readonly property bool resizable: selectedOne !== null && selectedOne.drag.resize !== "none"
+    // Several objects scale together only when each is placed by its own x
+    // and y and sized by width and height: a layout's member or a filling one
+    // would take a part of the scale and leave the rest.
+    readonly property bool groupResizable: nodes.length > 1 && nodes.every(n => n.window !== undefined
+        && n.local !== undefined && n.drag.resize === "size"
+        && (n.drag.move === "position" || n.drag.move === "margins"))
+    readonly property bool resizable: (selectedOne !== null && selectedOne.drag.resize !== "none") || groupResizable
+    // The box the handles stand on: the one object's, or the group's.
+    readonly property var handleBox: selectedOne !== null ? selectedOne.window : (groupResizable ? around() : null)
     readonly property int handlesShown: resizable && !playing && ghost === null && drawing === "" && editing === null ? 8 : 0
     onRecordingChanged: told = ""
 
@@ -87,6 +102,8 @@ MouseArea {
             return told
         if (nodes.length > 0 && nodes.every(n => n.window === undefined))
             return "This object has no box on the canvas"
+        if (nodes.length > 1 && hasBoxes && !groupResizable)
+            return "Resized one at a time: a layout or anchors place some of these"
         return nodes.length === 1 ? nodes[0].drag.says : ""
     }
 
@@ -276,7 +293,7 @@ MouseArea {
     function handleAt(x, y) {
         if (!resizable)
             return -1
-        const box = selectedOne.window
+        const box = handleBox
         const reach = handleSize / 2 + 1
         for (let i = 0; i < 8; ++i) {
             const at = handlePoint(box, i, zoom)
@@ -300,6 +317,104 @@ MouseArea {
         if (add)
             args.add = true
         workspace.dispatch("node_select", args)
+    }
+
+    // The band being dragged, in the document's pixels; null until the hand
+    // has moved past `dragStart`.
+    property var band: null
+    // What the band can take, with their boxes: null until the read answers.
+    property var bandBoxes: null
+    // The read of them, by what it asked, so a late answer of a band let go
+    // of is told from the next one's.
+    property string bandAsked: ""
+    // The hand let go before the read answered: the selection is made when
+    // it does.
+    property bool bandWaits: false
+    property var bandAt: null
+    readonly property var bandTouched: band === null || bandBoxes === null ? []
+        : bandBoxes.filter(n => n.window !== undefined && touches(n.window, band))
+
+    function touches(a, b) {
+        return a.x <= b.x + b.width && b.x <= a.x + a.width
+            && a.y <= b.y + b.height && b.y <= a.y + a.height
+    }
+
+    // A press selected the root, or nothing: the press is on the background.
+    function isBackground(answer) {
+        const picked = answer.selection !== undefined ? answer.selection : []
+        const layers = workspace.layers
+        return picked.length === 0
+            || (picked.length === 1 && layers.length > 0 && picked[0].node === layers[0].node)
+    }
+
+    // The root's children, each a read of the running app, are asked for once
+    // the hand moves: a click on the background costs nothing more than before.
+    // The read is told apart from the selection's by `within` with no
+    // siblings, which no read of the selection asks.
+    function askBand() {
+        const layers = workspace.layers
+        const root = layers.length > 0 ? layers[0].node : ""
+        const takes = root === "" ? [] : layers.filter(l => l.parent === root && l.index !== null && !l.hidden && !l.locked)
+        if (takes.length === 0) {
+            bandAsked = ""
+            bandBoxes = []
+            return
+        }
+        const asked = takes.map(l => ({node: l.node}))
+        bandAsked = JSON.stringify(asked)
+        bandBoxes = null
+        workspace.dispatch("node_arrange", {
+            action: "geometry",
+            doc: workspace.doc,
+            nodes: asked,
+            without_siblings: true,
+            within: true
+        })
+    }
+
+    function dragBand(x, y) {
+        const fromX = pressedAt.x / zoom
+        const fromY = pressedAt.y / zoom
+        const toX = x / zoom
+        const toY = y / zoom
+        band = {
+            x: Math.min(fromX, toX),
+            y: Math.min(fromY, toY),
+            width: Math.abs(toX - fromX),
+            height: Math.abs(toY - fromY)
+        }
+    }
+
+    // A band that touches nothing selects nothing, as a click on the
+    // background of most editors does.
+    function finishBand() {
+        const at = bandAt
+        const boxes = bandBoxes !== null ? bandBoxes : []
+        dropBand()
+        if (at === null)
+            return
+        const taken = boxes.filter(n => n.window !== undefined && touches(n.window, at))
+        workspace.dispatch("node_select", {doc: workspace.doc, nodes: taken.map(n => ({node: n.node}))})
+    }
+
+    function dropBand() {
+        band = null
+        bandAt = null
+        bandBoxes = null
+        bandAsked = ""
+        bandWaits = false
+    }
+
+    // A band read answered or refused; false when `asked` was not one.
+    function bandRead(asked, boxes) {
+        if (asked === undefined || asked.action !== "geometry" || asked.within !== true || asked.without_siblings !== true)
+            return false
+        if (bandAsked !== "" && JSON.stringify(asked.nodes) === bandAsked) {
+            bandBoxes = boxes
+            if (bandWaits)
+                finishBand()
+        }
+        return true
     }
 
     function startSnaps() {
@@ -500,7 +615,42 @@ MouseArea {
         return true
     }
 
+    // Each member keeps where it is in the group, as a share of the group's
+    // size, and is scaled by as much as the group was.
+    function dropGroupResize() {
+        const from = startBox
+        if (from === null || from.width <= 0 || from.height <= 0)
+            return false
+        const sx = ghost.width / from.width
+        const sy = ghost.height / from.height
+        const places = []
+        for (const n of nodes) {
+            const w = n.window
+            const x = Math.round(n.local.x + ghost.x + (w.x - from.x) * sx - w.x)
+            const y = Math.round(n.local.y + ghost.y + (w.y - from.y) * sy - w.y)
+            const width = Math.max(1, Math.round(n.local.width * sx))
+            const height = Math.max(1, Math.round(n.local.height * sy))
+            const place = {node: {node: n.node}}
+            if (x !== Math.round(n.local.x))
+                place.x = x
+            if (y !== Math.round(n.local.y))
+                place.y = y
+            if (width !== Math.round(n.local.width))
+                place.width = width
+            if (height !== Math.round(n.local.height))
+                place.height = height
+            if (Object.keys(place).length > 1)
+                places.push(place)
+        }
+        if (places.length === 0)
+            return false
+        overlay.place(places)
+        return true
+    }
+
     function dropResize() {
+        if (selectedOne === null)
+            return groupResizable && dropGroupResize()
         const n = selectedOne
         const dx = Math.round(ghost.x - startBox.x)
         const dy = Math.round(ghost.y - startBox.y)
@@ -550,6 +700,7 @@ MouseArea {
     // What was held was for an object no longer selected: letting go must
     // not write it to whatever is selected now.
     function letGo() {
+        dropBand()
         mode = ""
         guideX = -1
         guideY = -1
@@ -726,6 +877,8 @@ MouseArea {
         }
         finishEditing(true)
         told = ""
+        // A new gesture: a band still waiting on its read is let go of.
+        dropBand()
         pressedAt = Qt.point(mouse.x, mouse.y)
         if (drawing !== "") {
             ghost = null
@@ -749,7 +902,7 @@ MouseArea {
             axisFrom = axisAt(arrow, mouse.x, mouse.y)
             mode = "pressed3"
         } else if (handle >= 0) {
-            startBox = selectedOne.window
+            startBox = handleBox
             mode = "pressed"
             refetch()
         } else if (!shift && inside(mouse.x, mouse.y)) {
@@ -782,6 +935,14 @@ MouseArea {
         }
         if (mode === "selecting")
             return
+        if (mode === "banding") {
+            if (band === null && Math.hypot(mouse.x - pressedAt.x, mouse.y - pressedAt.y) < dragStart)
+                return
+            if (band === null)
+                askBand()
+            dragBand(mouse.x, mouse.y)
+            return
+        }
         const free = (mouse.modifiers & Qt.ControlModifier) !== 0
         if (mode === "drawing") {
             if (ghost !== null || Math.hypot(mouse.x - pressedAt.x, mouse.y - pressedAt.y) >= dragStart)
@@ -833,6 +994,20 @@ MouseArea {
             endDrag(false)
             return
         }
+        if (mode === "banding") {
+            // No band is a click on the background, which has selected the
+            // root already.
+            if (band !== null) {
+                bandAt = band
+                band = null
+                if (bandBoxes === null)
+                    bandWaits = true
+                else
+                    finishBand()
+            }
+            endDrag(false)
+            return
+        }
         if (mode === "moving3")
             wrote = dropArrow()
         else if (mode === "moving")
@@ -847,7 +1022,10 @@ MouseArea {
         endDrag(wrote)
     }
 
-    onCanceled: endDrag(false)
+    onCanceled: {
+        dropBand()
+        endDrag(false)
+    }
 
     // Text is written on the object it belongs to, as a person expects of text.
     onDoubleClicked: if (!playing && drawing === "") editSelected()
@@ -986,7 +1164,10 @@ MouseArea {
                 overlay.writing = false
                 // Choosing is how a press on another object starts its drag,
                 // and a drawing chooses the container it starts in.
-                if (overlay.mode !== "selecting" && overlay.mode !== "drawing")
+                // A press on the background that has not yet moved waits for
+                // the hand as a press on an object does.
+                if (overlay.mode !== "selecting" && overlay.mode !== "drawing"
+                        && !(overlay.mode === "banding" && overlay.band === null))
                     overlay.letGo()
                 overlay.refetch()
             }
@@ -1006,14 +1187,19 @@ MouseArea {
                     overlay.refetch()
             }
         }
-        function onAnswered(tool, answer) {
+        function onAnswered(tool, answer, asked) {
             if (tool === "node_select" && (overlay.mode === "selecting" || overlay.mode === "drawing")) {
+                // Shift gathers by click; a band replaces the selection.
+                if (overlay.mode === "selecting" && !overlay.gathering && overlay.isBackground(answer))
+                    overlay.mode = "banding"
                 overlay.refetch()
             } else if (tool === "node_insert" && overlay.pendingDrawing(answer)) {
                 return
             } else if (tool === "node_move") {
                 overlay.endDrop(true)
                 overlay.refetch()
+            } else if (tool === "node_arrange" && overlay.bandRead(asked, answer.boxes !== undefined ? answer.boxes : [])) {
+                return
             } else if (tool === "node_arrange") {
                 overlay.reread = false
                 if (answer.edit === undefined && answer.generation === undefined) {
@@ -1059,8 +1245,10 @@ MouseArea {
         function onDocChanged() {
             overlay.finishEditing(true)
         }
-        function onRefused(tool, error) {
-            if (tool === "node_insert") {
+        function onRefused(tool, error, asked) {
+            if (tool === "node_arrange" && overlay.bandRead(asked, [])) {
+                return
+            } else if (tool === "node_insert") {
                 overlay.writing_ = null
             } else if (tool === "node_move") {
                 overlay.endDrop(false)
@@ -1166,7 +1354,7 @@ MouseArea {
         delegate: Rectangle {
             required property int index
             objectName: "resizeHandle"
-            readonly property var box: overlay.selectedOne !== null ? overlay.selectedOne.window : {x: 0, y: 0, width: 0, height: 0}
+            readonly property var box: overlay.handleBox !== null ? overlay.handleBox : {x: 0, y: 0, width: 0, height: 0}
             width: overlay.handleSize
             height: overlay.handleSize
             readonly property point at: overlay.handlePoint(box, index, overlay.zoom)
@@ -1252,6 +1440,38 @@ MouseArea {
             text: overlay.ghost !== null ? Math.round(overlay.ghost.width) + " × " + Math.round(overlay.ghost.height) : ""
             color: Colors.accent
             font.pixelSize: Typography.captionSize
+        }
+    }
+
+    // The band, and what it would take were the hand let go now.
+    Rectangle {
+        objectName: "selectionBand"
+        visible: overlay.band !== null
+        x: visible ? overlay.band.x * overlay.zoom : 0
+        y: visible ? overlay.band.y * overlay.zoom : 0
+        width: visible ? overlay.band.width * overlay.zoom : 0
+        height: visible ? overlay.band.height * overlay.zoom : 0
+        color: "transparent"
+        border.color: Colors.accent
+        border.width: 1
+        Rectangle {
+            anchors.fill: parent
+            color: Colors.accent
+            opacity: 0.12
+        }
+    }
+    Repeater {
+        model: overlay.bandTouched
+        delegate: Rectangle {
+            required property var modelData
+            objectName: "bandTouched"
+            x: modelData.window.x * overlay.zoom
+            y: modelData.window.y * overlay.zoom
+            width: modelData.window.width * overlay.zoom
+            height: modelData.window.height * overlay.zoom
+            color: "transparent"
+            border.color: Colors.accent
+            border.width: 1
         }
     }
 

@@ -5,9 +5,11 @@
 
 @ui @preview
 Feature: Objects are moved and resized on the canvas
-  A selected object has an outline and eight handles. A drag moves a ghost
-  Studio draws, snapping to its siblings and parent; nothing is written until
-  the drop, which is one edit and one undo step.
+  A selected object has an outline and eight handles, and so has a selection
+  of several free objects, around all of them. A drag moves a ghost Studio
+  draws, snapping to its siblings and parent; nothing is written until the
+  drop, which is one edit and one undo step. A drag on the background draws a
+  band that selects what it touches.
 
   Background:
     Given the file "Main.qml":
@@ -63,6 +65,65 @@ Feature: Objects are moved and resized on the canvas
     Given the person has clicked the frame "Desktop" at 40, 40
     When the person drags in the frame "Desktop" from 70, 70 to 110, 90
     Then the file "Main.qml" says "id: a; x: 20; y: 20; width: 90; height: 70;"
+
+  # The band starts on the background, which a press there selects: the root.
+  Scenario: Dragging on empty canvas selects what the rectangle touches
+    When the person drags in the frame "Desktop" from 300, 10 to 10, 120
+    Then the layers panel has "Rectangle a, Rectangle b" selected
+    And the window says "2 selected. This edits the first."
+
+  Scenario: A band let go before the canvas knows where things are still selects
+    Given the preview takes 500 ms to say where its objects are
+    When the person drags in the frame "Desktop" from 300, 10 to 10, 120
+    Then the layers panel has "Rectangle a, Rectangle b" selected
+
+  Scenario: A band that touches nothing selects nothing
+    Given the person has clicked the frame "Desktop" at 40, 40
+    When the person drags in the frame "Desktop" from 300, 10 to 380, 60
+    Then the inspector asks for something to be selected
+
+  Scenario: A click on the empty canvas still selects the root
+    When the person clicks the frame "Desktop" at 300, 10
+    Then the layers panel has "Rectangle root" selected
+
+  Scenario: A multiple selection of free objects has eight handles around all of it
+    Given an agent has called the tool "node_select" with:
+      """json
+      {"doc": "Main.qml", "nodes": [{"id": "a"}, {"id": "b"}]}
+      """
+    Then the canvas shows 8 resize handles
+
+  # The group is 230 by 130 from 20, 20; its corner is dragged to make it
+  # 345 by 260, half as wide again and twice as tall.
+  Scenario: Resizing a multi-selection scales the members' geometry
+    Given an agent has called the tool "node_select" with:
+      """json
+      {"doc": "Main.qml", "nodes": [{"id": "a"}, {"id": "b"}]}
+      """
+    When the person drags in the frame "Desktop" from 250, 150 to 365, 280
+    Then the file "Main.qml" says "id: a; x: 20; y: 20; width: 75; height: 100;"
+    And the file "Main.qml" says "id: b; x: 290; y: 180; width: 75; height: 100;"
+
+  Scenario: A group resize is one undo step
+    Given an agent has called the tool "node_select" with:
+      """json
+      {"doc": "Main.qml", "nodes": [{"id": "a"}, {"id": "b"}]}
+      """
+    When the person drags in the frame "Desktop" from 250, 150 to 365, 280
+    Then the history lists "place"
+    When the person presses "Ctrl+Z"
+    Then the file "Main.qml" says "id: a; x: 20; y: 20; width: 50; height: 50;"
+    And the file "Main.qml" says "id: b; x: 200; y: 100; width: 50; height: 50;"
+
+  # A layout sizes its members by their preferred size, which a scale of the
+  # group's box does not say: the group is not offered what it cannot do.
+  Scenario: A selection that a layout places in part has no group handles
+    Given an agent has called the tool "node_select" with:
+      """json
+      {"doc": "Main.qml", "nodes": [{"id": "a"}, {"id": "one"}]}
+      """
+    Then the canvas shows 0 resize handles
+    And the canvas says "Resized one at a time: a layout or anchors place some of these"
 
   Scenario: A drag snaps to a sibling's edge and shows the guide
     Given the person has clicked the frame "Desktop" at 40, 40
