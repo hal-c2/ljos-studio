@@ -913,7 +913,7 @@ impl Window {
         let overlay = ljos_drive::find_below(engine, self.root, "overlay")
             .ok_or(anyhow!("the canvas has no overlay"))?;
         let zoom = engine.read_by_name(overlay, "zoom").to_number();
-        let preview = <serde_json::Value as QmlValue>::from_value(
+        let preview = <serde_json::Value as LjosValue>::from_value(
             &engine.read_by_name(self.workspace, "preview"),
         )
         .unwrap_or_default();
@@ -1080,7 +1080,7 @@ impl Window {
         ljos_drive::find(&self.stage.engine, &[self.root], "frame Desktop")
             .map_err(|_| anyhow!("the canvas has no Desktop frame"))?;
         let preview = self.stage.engine.read_by_name(self.workspace, "preview");
-        let preview = <serde_json::Value as QmlValue>::from_value(&preview).unwrap_or_default();
+        let preview = <serde_json::Value as LjosValue>::from_value(&preview).unwrap_or_default();
         Ok(preview["picture"].as_u64().unwrap_or(0))
     }
 

@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{Address, Error, Node, Session, flows::beside, outline::literal_string};
-use qml_edit::Step;
+use ljos_edit::Step;
 
 const LIST_MODEL: &str = "ListModel";
 const JSON_LIST_MODEL: &str = "JsonListModel";

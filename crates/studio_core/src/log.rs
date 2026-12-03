@@ -8,7 +8,7 @@
 
 use std::collections::VecDeque;
 
-use qml_edit::Change;
+use ljos_edit::Change;
 
 /// How many entries a document keeps. A base older than the oldest is
 /// refused as stale: the writer reads again. A writer that read, thought

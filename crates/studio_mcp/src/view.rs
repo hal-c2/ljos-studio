@@ -6,7 +6,7 @@
 //! is no second way into the session; it saves a window from asking five
 //! tools, and holding the lock five times, for one picture of it.
 
-use qml_edit::Step;
+use ljos_edit::Step;
 use serde::Serialize;
 use serde_json::Value as Json;
 use studio_core::{

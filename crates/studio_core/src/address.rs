@@ -16,8 +16,8 @@
 //! A handle whose object is gone says so rather than quietly naming a
 //! neighbour.
 
+use ljos_edit::{NodePath, Step};
 use ljos_ir::KeySeg;
-use qml_edit::{NodePath, Step};
 use serde::{Deserialize, Serialize};
 
 use crate::outline::Node;
@@ -92,7 +92,7 @@ pub(crate) struct Tracked {
 
 impl Tracked {
     /// Moves [`span`](Self::span) over a change of the text.
-    pub fn shift(&mut self, change: &qml_edit::Change) {
+    pub fn shift(&mut self, change: &ljos_edit::Change) {
         let delta = change.replacement.len() as isize - change.range.len() as isize;
         let moved = |at: usize| at.saturating_add_signed(delta);
         // An object's head holds while changes land after it.

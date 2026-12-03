@@ -412,10 +412,10 @@ fn an_added_line_is_read_as_a_whole_line() {
     let d = diff(before, after);
     assert_eq!(d[0].range, 2..2);
     assert_eq!(d[0].replacement, "    Text {}\n");
-    assert_eq!(qml_edit::splice(before, &d), after);
+    assert_eq!(ljos_edit::splice(before, &d), after);
     let back = diff(after, before);
     assert_eq!(back[0].range, 2..14);
-    assert_eq!(qml_edit::splice(after, &back), before);
+    assert_eq!(ljos_edit::splice(after, &back), before);
 }
 
 #[test]
@@ -427,7 +427,7 @@ fn an_edit_at_both_ends_is_told_as_two_changes() {
     assert_eq!(s.len(), 2, "{s:?}");
     assert_eq!(s[0].replacement, "import QtQuick.Layouts\n");
     assert_eq!(s[1].replacement, "    RowLayout {}\n");
-    assert_eq!(qml_edit::splice(before, &s), after);
+    assert_eq!(ljos_edit::splice(before, &s), after);
     // Too little kept between is one change.
     assert_eq!(spans("a\nb\nc\n", "x\nb\ny\n").len(), 1);
     assert_eq!(spans("same", "same"), vec![]);
@@ -847,7 +847,7 @@ fn a_state_in_a_list_is_edited_inside_its_own_text() {
     assert_eq!(v.states[1].when.as_deref(), Some("root.width < 600"));
     assert!(matches!(
         s.edit("Main.qml", None, &when("root.width <"), false),
-        Err(Error::Edit(qml_edit::Error::WouldBreak(_)))
+        Err(Error::Edit(ljos_edit::Error::WouldBreak(_)))
     ));
 }
 
@@ -1381,7 +1381,7 @@ fn statements_one_after_another_are_a_handlers_block() {
         handler_body("    a = `x`\n    b()"),
         "{\n    a = `x`\n    b()\n}"
     );
-    // Only what is written here: qml_edit reindents it when it sets it.
+    // Only what is written here: ljos_edit reindents it when it sets it.
     assert_eq!(handler_body("a = `x\n  y`; b()"), "{\na = `x\n  y`; b()\n}");
     // One expression that happens to hold a `;` is left as it is.
     assert_eq!(

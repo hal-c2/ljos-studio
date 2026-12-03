@@ -1,18 +1,18 @@
 //! A component's variants: the `State`s an object lists in `states` and the
 //! `Transition`s in `transitions`, read and edited as text.
 //!
-//! `qml_edit` addresses objects by the steps from the root, and a list of
+//! `ljos_edit` addresses objects by the steps from the root, and a list of
 //! objects (`states: [State {}, State {}]`) has no step for its elements. So
 //! the elements are found here, and an edit inside one (a `when`, a
-//! `PropertyChanges`) is `qml_edit` run on that element's text alone, put
+//! `PropertyChanges`) is `ljos_edit` run on that element's text alone, put
 //! back where it was. Adding and removing elements is a splice of the list
-//! done here, with the same promise as `qml_edit`'s: every byte the edit does
+//! done here, with the same promise as `ljos_edit`'s: every byte the edit does
 //! not touch stays, and the answer parses or nothing changes.
 
-use qml_edit::{Edit, NodePath};
-use qml_syntax::{
+use ljos_edit::{Edit, NodePath};
+use ljos_syntax::{
     Allocator, GetSpan,
-    ast::{QmlBindingValue, QmlMember, QmlObject},
+    ast::{LjosBindingValue, LjosMember, LjosObject},
     js,
 };
 use serde::Serialize;
@@ -289,7 +289,7 @@ pub(crate) fn apply(
             }
             text.push_str("\n}");
             if outline::outline(&text).is_none() {
-                return Err(Error::Edit(qml_edit::Error::WouldBreak(format!(
+                return Err(Error::Edit(ljos_edit::Error::WouldBreak(format!(
                     "the animations `{animations}` do not parse"
                 ))));
             }
@@ -317,7 +317,7 @@ pub(crate) fn apply(
         }
     };
     if outline::outline(&out).is_none() {
-        return Err(Error::Edit(qml_edit::Error::WouldBreak(
+        return Err(Error::Edit(ljos_edit::Error::WouldBreak(
             "the states would not parse".to_owned(),
         )));
     }
@@ -427,7 +427,7 @@ fn no_change(state: &Element, target: &str, property: &str) -> Error {
     }
 }
 
-/// `edit` made by `qml_edit` to the object written at `start..end` of
+/// `edit` made by `ljos_edit` to the object written at `start..end` of
 /// `source`, as if that object were a file of its own; the path of the
 /// object is the root. Its line's indentation goes in front of it so that
 /// what is put in is indented as the lines around it.
@@ -438,7 +438,7 @@ fn within(source: &str, start: usize, end: usize, edit: &Edit) -> Result<String,
         .take_while(|c| *c == ' ' || *c == '\t')
         .collect();
     let piece = format!("{indent}{}", &source[start..end]);
-    let applied = qml_edit::apply(&piece, edit)?;
+    let applied = ljos_edit::apply(&piece, edit)?;
     let inner = applied
         .text
         .strip_prefix(indent.as_str())
@@ -460,7 +460,7 @@ fn add(
     let nl = newline(source);
     let Some(list) = list else {
         let value = format!("[\n{unit}{}\n]", text.replace('\n', &format!("\n{unit}")));
-        return Ok(qml_edit::apply(
+        return Ok(ljos_edit::apply(
             source,
             &Edit::SetBinding {
                 object: path.clone(),
@@ -533,7 +533,7 @@ fn remove(
     index: usize,
 ) -> Result<String, Error> {
     if list.elements.len() == 1 {
-        return Ok(qml_edit::apply(
+        return Ok(ljos_edit::apply(
             source,
             &Edit::RemoveBinding {
                 object: path.clone(),
@@ -702,7 +702,7 @@ impl Element {
 impl Read {
     fn of(source: &str, owner: usize) -> Option<Read> {
         let allocator = Allocator::default();
-        let parsed = qml_syntax::parse(&allocator, source);
+        let parsed = ljos_syntax::parse(&allocator, source);
         if !parsed.is_ok() {
             return None;
         }
@@ -712,7 +712,7 @@ impl Read {
             transitions: None,
         };
         for member in &object.members {
-            let QmlMember::Binding(b) = member else {
+            let LjosMember::Binding(b) = member else {
                 continue;
             };
             let name = b.name.to_string();
@@ -723,12 +723,12 @@ impl Read {
             };
             let start = b.span.start as usize;
             let list = match &b.value {
-                QmlBindingValue::Object(o) => List {
+                LjosBindingValue::Object(o) => List {
                     binding_start: start,
                     form: Form::Single,
                     elements: vec![element(source, o)],
                 },
-                QmlBindingValue::Objects(objects) => {
+                LjosBindingValue::Objects(objects) => {
                     let first = objects.first()?.span.start as usize;
                     let last = objects.last()?.span.end as usize;
                     let open = start + source[start..first].rfind('[')?;
@@ -739,7 +739,7 @@ impl Read {
                         elements: objects.iter().map(|o| element(source, o)).collect(),
                     }
                 }
-                QmlBindingValue::Expression(e) => {
+                LjosBindingValue::Expression(e) => {
                     let span = e.span();
                     let form = match e {
                         // Comments and all: an array of nothing is a list.
@@ -757,7 +757,7 @@ impl Read {
                         elements: Vec::new(),
                     }
                 }
-                QmlBindingValue::Statement(_) => List {
+                LjosBindingValue::Statement(_) => List {
                     binding_start: start,
                     form: Form::Expression,
                     elements: Vec::new(),
@@ -787,14 +787,14 @@ impl Read {
     }
 }
 
-fn element(source: &str, object: &QmlObject<'_>) -> Element {
+fn element(source: &str, object: &LjosObject<'_>) -> Element {
     let mut bindings = Vec::new();
     outline::collect_bindings(source, object, "", &mut bindings);
     let mut changes = Vec::new();
     let mut children = 0;
     let (mut first, mut last) = (None, None);
     for member in &object.members {
-        let QmlMember::Object(inner) = member else {
+        let LjosMember::Object(inner) = member else {
             continue;
         };
         if is_group(inner) {
@@ -837,29 +837,29 @@ fn element(source: &str, object: &QmlObject<'_>) -> Element {
 }
 
 /// The object that starts at `at`, anywhere under `object`.
-fn find<'b, 'a>(object: &'b QmlObject<'a>, at: usize) -> Option<&'b QmlObject<'a>> {
+fn find<'b, 'a>(object: &'b LjosObject<'a>, at: usize) -> Option<&'b LjosObject<'a>> {
     if object.span.start as usize == at {
         return Some(object);
     }
-    let inside = |o: &QmlObject<'_>| (o.span.start as usize) <= at && at < o.span.end as usize;
+    let inside = |o: &LjosObject<'_>| (o.span.start as usize) <= at && at < o.span.end as usize;
     for member in &object.members {
         let found = match member {
-            QmlMember::Object(o) if inside(o) => find(o, at),
-            QmlMember::Binding(b) => match &b.value {
-                QmlBindingValue::Object(o) if inside(o) => find(o, at),
-                QmlBindingValue::Objects(list) => {
+            LjosMember::Object(o) if inside(o) => find(o, at),
+            LjosMember::Binding(b) => match &b.value {
+                LjosBindingValue::Object(o) if inside(o) => find(o, at),
+                LjosBindingValue::Objects(list) => {
                     list.iter().find(|o| inside(o)).and_then(|o| find(o, at))
                 }
                 _ => None,
             },
-            QmlMember::Property(p) => match &p.value {
-                Some(QmlBindingValue::Object(o)) if inside(o) => find(o, at),
-                Some(QmlBindingValue::Objects(list)) => {
+            LjosMember::Property(p) => match &p.value {
+                Some(LjosBindingValue::Object(o)) if inside(o) => find(o, at),
+                Some(LjosBindingValue::Objects(list)) => {
                     list.iter().find(|o| inside(o)).and_then(|o| find(o, at))
                 }
                 _ => None,
             },
-            QmlMember::InlineComponent(c) if inside(&c.object) => find(&c.object, at),
+            LjosMember::InlineComponent(c) if inside(&c.object) => find(&c.object, at),
             _ => None,
         };
         if found.is_some() {

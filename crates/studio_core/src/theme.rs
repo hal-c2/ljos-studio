@@ -144,7 +144,15 @@ fn module_values() -> &'static HashMap<String, Json> {
             };
             for binding in nodes.iter().take(1).flat_map(|n| &n.bindings) {
                 // A literal reads as JSON; anything else is kept as written.
-                let value = serde_json::from_str(&binding.value)
+                // A role that gives way to reduced motion
+                // (`reduced ? 1 : 0.97`) is set by a theme as its value
+                // with motion, the branch after the colon.
+                let text = binding
+                    .value
+                    .strip_prefix("reduced ?")
+                    .and_then(|rest| rest.split_once(':'))
+                    .map_or(binding.value.as_str(), |(_, moving)| moving.trim());
+                let value = serde_json::from_str(text)
                     .unwrap_or_else(|_| Json::String(binding.value.clone()));
                 out.insert(format!("{singleton}.{}", binding.name), value);
             }
@@ -636,6 +644,13 @@ mod tests {
             let error = set(text, "Colors.accent", None, Some(&json!("#fff"))).unwrap_err();
             assert!(error.to_string().contains("does not end"), "{error}");
         }
+    }
+
+    #[test]
+    fn a_role_that_gives_way_to_reduced_motion_is_its_value_with_motion() {
+        let press = tokens(None, Some("Motion.pressScale"));
+        assert_eq!(press.len(), 1);
+        assert_eq!(press[0].module, json!(0.97));
     }
 
     #[test]

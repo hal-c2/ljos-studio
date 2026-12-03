@@ -17,7 +17,7 @@ Panel {
     required property Workspace workspace
     title: "Layers"
 
-    readonly property var layer: {
+    readonly property var selectedLayer: {
         const layers = workspace.layers
         for (let i = 0; i < layers.length; ++i) {
             if (layers[i].node === workspace.selected)
@@ -27,12 +27,12 @@ Panel {
     }
     // How many objects are written in the selected one's parent.
     readonly property int siblings: {
-        if (layer === null || layer.index === null)
+        if (selectedLayer === null || selectedLayer.index === null)
             return 0
         let n = 0
         const layers = workspace.layers
         for (let i = 0; i < layers.length; ++i) {
-            if (layers[i].parent === layer.parent && layers[i].index !== null)
+            if (layers[i].parent === selectedLayer.parent && layers[i].index !== null)
                 ++n
         }
         return n
@@ -41,9 +41,9 @@ Panel {
     function move(by) {
         workspace.dispatch("node_move", {
             doc: workspace.doc,
-            node: {node: layer.node},
-            parent: {node: layer.parent},
-            index: layer.index + by
+            node: {node: selectedLayer.node},
+            parent: {node: selectedLayer.parent},
+            index: selectedLayer.index + by
         })
     }
 
@@ -315,14 +315,14 @@ Panel {
             IconButton {
                 icon_: "up"
                 text: "Move up"
-                enabled: panel.layer !== null && panel.layer.index !== null && panel.layer.index > 0
+                enabled: panel.selectedLayer !== null && panel.selectedLayer.index !== null && panel.selectedLayer.index > 0
                 onClicked: panel.move(-1)
             }
             IconButton {
                 icon_: "down"
                 text: "Move down"
-                enabled: panel.layer !== null && panel.layer.index !== null
-                         && panel.layer.index < panel.siblings - 1
+                enabled: panel.selectedLayer !== null && panel.selectedLayer.index !== null
+                         && panel.selectedLayer.index < panel.siblings - 1
                 onClicked: panel.move(1)
             }
             Item {
@@ -331,10 +331,10 @@ Panel {
             IconButton {
                 icon_: "trash"
                 text: "Remove"
-                enabled: panel.layer !== null && panel.layer.parent !== ""
+                enabled: panel.selectedLayer !== null && panel.selectedLayer.parent !== ""
                 onClicked: panel.workspace.dispatch("node_remove", {
                     doc: panel.workspace.doc,
-                    node: {node: panel.layer.node}
+                    node: {node: panel.selectedLayer.node}
                 })
             }
         }

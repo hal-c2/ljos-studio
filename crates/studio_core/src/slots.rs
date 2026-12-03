@@ -4,7 +4,7 @@
 //! shell names it and carries what it shows as a `Component`, so the block
 //! decides when, and how often, to make it.
 
-use qml_syntax::Allocator;
+use ljos_syntax::Allocator;
 use serde::Deserialize;
 
 use crate::Error;
@@ -69,7 +69,7 @@ fn written(
 ) -> Result<String, Error> {
     let delegate = delegate.trim();
     let allocator = Allocator::default();
-    let parsed = qml_syntax::parse(&allocator, delegate);
+    let parsed = ljos_syntax::parse(&allocator, delegate);
     if !parsed.is_ok() {
         let problem = parsed
             .diagnostics
