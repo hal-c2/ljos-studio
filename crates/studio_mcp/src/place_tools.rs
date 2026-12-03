@@ -336,17 +336,38 @@ pub(crate) fn at_path(tree: &[(String, Node)], path: &NodePath) -> Option<(Strin
     tree.iter().find(|(_, n)| n.path == *path).cloned()
 }
 
-/// The types of what places `node`: the file's, and the preview's too when it
-/// is known, since a component of the project can be a layout underneath.
-pub(crate) fn parent_types<'a>(
-    parent: Option<&'a Node>,
-    placed: Option<&'a Placed>,
-) -> Vec<&'a str> {
-    let mut types: Vec<&str> = parent.iter().map(|p| p.ty.as_str()).collect();
+/// The types of what places `node`: the file's, read through its imports so
+/// that Ljós's `Row` is not taken for Qt's, and the preview's too when it is
+/// known, since a component of the project can be a layout underneath.
+pub(crate) fn parent_types(
+    parent: Option<&Node>,
+    placed: Option<&Placed>,
+    imports: &[Import],
+) -> Vec<String> {
+    let mut types: Vec<String> = parent
+        .iter()
+        .map(|p| place::qualified(&p.ty, imports))
+        .collect();
     if let Some(placed) = placed {
-        types.extend(placed.types.iter().map(String::as_str));
+        types.extend(placed.types.iter().cloned());
     }
     types
+}
+
+/// [`parent_types`] as the placing functions take them.
+pub(crate) fn as_strs(types: &[String]) -> Vec<&str> {
+    types.iter().map(String::as_str).collect()
+}
+
+/// What `doc` imports, which says which module a type's name is from; none
+/// when it does not parse, so a name is read as written.
+pub(crate) fn doc_imports(studio: &mut Studio, doc: &str) -> Vec<Import> {
+    studio
+        .session
+        .text(doc)
+        .ok()
+        .and_then(|(text, _)| studio_core::outline::imports(text))
+        .unwrap_or_default()
 }
 
 /// A freely placed object's numbers as the file has them: a preview that has
@@ -421,14 +442,13 @@ fn geometry(studio: &mut Studio, a: &GeometryArgs) -> Result<GeometryOut, Surfac
             ),
         ));
     };
+    let imports = doc_imports(studio, &a.doc);
     let mut nodes = Vec::new();
     for (handle, node) in &asked {
         let parent = parent_path(&node.path).and_then(|p| at_path(&tree, &p));
         let parent_placed = parent.as_ref().and_then(|(h, _)| placed.get(h));
-        let mut drag = place::drag_of(
-            node,
-            &parent_types(parent.as_ref().map(|(_, n)| n), parent_placed),
-        );
+        let types = parent_types(parent.as_ref().map(|(_, n)| n), parent_placed, &imports);
+        let mut drag = place::drag_of(node, &as_strs(&types));
         let here = placed.get(handle);
         let scene = match here {
             None if place::is_spatial(&node.ty) => spatial(studio, &a.doc, node)?,
@@ -527,12 +547,14 @@ fn place_ops(
         })
         .collect();
     let placed = placed_of(studio, doc, &wanted)?.unwrap_or_default();
+    let imports = doc_imports(studio, doc);
     let mut ops = Vec::new();
     let mut handles = Vec::new();
     for (handle, node, wanted) in targets {
         let parent = parent_path(&node.path).and_then(|p| at_path(&tree, &p));
         let parent_placed = parent.as_ref().and_then(|(h, _)| placed.get(h));
-        let types = parent_types(parent.as_ref().map(|(_, n)| n), parent_placed);
+        let types = parent_types(parent.as_ref().map(|(_, n)| n), parent_placed, &imports);
+        let types = as_strs(&types);
         let now = placed.get(&handle).map(|p| p.local);
         let placing = if place::is_spatial(&node.ty) {
             place::bindings_3d(&node, wanted)
@@ -725,6 +747,7 @@ fn duplicate(studio: &mut Studio, a: &NodesArgs) -> Result<ManyOut, SurfaceError
     // the places of those still to come stay true.
     items.sort_by_key(|(_, node, _)| std::cmp::Reverse(node.start));
     let (tree, _) = studio.session.tree(&a.doc).map_err(error)?;
+    let imports = doc_imports(studio, &a.doc);
     let mut ops = Vec::new();
     for (_, node, copy) in &items {
         let Some(parent) = parent_path(&node.path).and_then(|p| at_path(&tree, &p)) else {
@@ -739,7 +762,7 @@ fn duplicate(studio: &mut Studio, a: &NodesArgs) -> Result<ManyOut, SurfaceError
                 ),
             ));
         };
-        let drag = place::drag_of(node, &[parent.1.ty.as_str()]);
+        let drag = place::drag_of(node, &[place::qualified(&parent.1.ty, &imports).as_str()]);
         let text = if drag.moving == Moving::Position {
             shifted(node, &copy.text)
         } else {

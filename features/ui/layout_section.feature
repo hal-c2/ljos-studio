@@ -119,6 +119,17 @@ Feature: A person pins an object from the inspector's Layout section
     When the person clicks the button "Bottom of the row"
     Then the file "Main.qml" does not say "Layout.alignment"
 
+  # Ljós's Row (ljos-ui docs/DIALECT.md §4.6) reads `Layout.*` as a row
+  # layout does, and a file of Ljós's API writes its flags as `Align.*`.
+  Scenario: What a Ljós Row places is told where it sits, in Ljós's flags
+    When the person replaces "import QtQuick.Layouts" with "import Ljos.Layout" in the code view
+    And the person replaces "RowLayout {" with "Row {" in the code view
+    And the person selects "Rectangle chip" in the layers panel
+    Then the inspector has no button "Pin left"
+    When the person clicks the button "Bottom of the row"
+    Then the file "Main.qml" says "Layout.alignment: Align.Bottom"
+    And the file "Main.qml" does not say "Qt.Align"
+
   # A grid's cell has both axes: a flag of one is changed with the other's
   # kept, and a flag that is not one of the buttons' is read for its axis.
   Scenario: A cell's flag on one axis is changed and the other's is kept

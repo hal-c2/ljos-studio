@@ -9,7 +9,7 @@ use studio_core::preview::Placed;
 use studio_core::{Address, Node, Op, Step};
 
 use crate::place_tools::{
-    ManyOut, parent_path, parent_types, placed_of, refused, short, taken_ids,
+    ManyOut, as_strs, doc_imports, parent_path, parent_types, placed_of, refused, short, taken_ids,
 };
 use crate::{Studio, error};
 
@@ -176,8 +176,9 @@ pub(crate) fn wrap(studio: &mut Studio, a: &WrapArgs) -> Result<ManyOut, Surface
         .map(|(handle, node)| known(node, placed.get(handle)))
         .collect();
     let plan = place::wrap_plan(&boxes, a.how, a.spacing, a.columns);
-    let types = parent_types(Some(&parent.1), placed.get(&parent.0));
-    let placed_by_parent = place::placer(&types).is_some();
+    let imports = doc_imports(studio, &a.doc);
+    let types = parent_types(Some(&parent.1), placed.get(&parent.0), &imports);
+    let placed_by_parent = place::placer(&as_strs(&types)).is_some();
 
     let (ty, stem) = match a.how {
         Wrap::Row => ("Row", "row"),
@@ -364,8 +365,9 @@ pub(crate) fn unwrap(
     let mut wanted = children.clone();
     wanted.push(outer.clone());
     let placed = placed_of(studio, doc, &wanted)?.unwrap_or_default();
-    let types = parent_types(Some(&outer.1), placed.get(&outer.0));
-    let free_outside = place::placer(&types).is_none();
+    let imports = doc_imports(studio, doc);
+    let types = parent_types(Some(&outer.1), placed.get(&outer.0), &imports);
+    let free_outside = place::placer(&as_strs(&types)).is_none();
     let free_inside = short(&wrapper.ty) == "Item";
     // Anchors or an expression put the wrapper where only a run knows.
     let anchored = wrapper
@@ -512,11 +514,13 @@ pub(crate) fn anchor(
         wanted.push(parent.clone());
     }
     let placed = placed_of(studio, doc, &wanted)?.unwrap_or_default();
+    let imports = doc_imports(studio, doc);
     let mut ops = Vec::new();
     for (handle, node, parent) in &found {
-        let types = parent_types(Some(&parent.1), placed.get(&parent.0));
+        let types = parent_types(Some(&parent.1), placed.get(&parent.0), &imports);
+        let types = as_strs(&types);
         if let Some(by) = place::placer(&types) {
-            let instead = if by.ends_with("Layout") {
+            let instead = if place::reads_layout(&types) {
                 "use `Layout.alignment` or `Layout.fillWidth`"
             } else {
                 "use `spacing`, or `node_move` it out"
