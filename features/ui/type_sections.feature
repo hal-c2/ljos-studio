@@ -5,6 +5,7 @@
 #   chips)
 #   docs/MCP.md (`binding_set`, node_arrange `relayout`)
 #   features/edit/relayout.feature (an Item turned into a Rectangle by an agent)
+#   ljos-ui docs/DIALECT.md (§4.13 Text's `wrap`, `font.size`)
 
 @ui
 Feature: The inspector shows what a kind of object is about
@@ -170,3 +171,33 @@ Feature: The inspector shows what a kind of object is about
     And the person clicks the button "Give it a fill"
     Then the file "Main.qml" says "color: Colors.canvas"
     And the file "Main.qml" does not say "Design.Colors"
+
+  # Ljós's dialect names a font's size `font.size` and a text's wrapping
+  # `wrap` (ljos-ui docs/DIALECT.md §4.13); a `.qml` file keeps Qt's names.
+  Scenario: A `.ljos` text's size and wrapping are read and written in Ljós's names
+    Given the file "Card.ljos":
+      """qml
+      import Ljos.Ui
+
+      Rectangle {
+          id: root
+          width: 400; height: 300
+          Text { id: label; text: "Hi"; font.size: 18 }
+      }
+      """
+    And the documents panel lists "Card.ljos" within 5 seconds
+    And the person has opened "Card.ljos" in the documents list
+    When the person selects "Text label" in the layers panel
+    Then the inspector's "font.size" holds "18"
+    And the inspector offers the field "wrap"
+    And the inspector does not offer the field "font.pixelSize"
+    When the person sets "font.size" to "20" in the inspector
+    Then the file "Card.ljos" says "font.size: 20"
+    And the file "Card.ljos" does not say "pixelSize"
+
+  Scenario: A `.qml` text keeps Qt's names for its size
+    When the person selects "Text title" in the layers panel
+    Then the inspector offers the field "font.pixelSize"
+    And the inspector does not offer the field "font.size"
+    When the person sets "font.pixelSize" to "20" in the inspector
+    Then the file "Main.qml" says "font.pixelSize: 20"

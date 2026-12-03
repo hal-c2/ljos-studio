@@ -222,6 +222,14 @@ Panel {
         const m = /^\s*import\s+Ljos\.Design\b(?:\s+[\d.]+)?(?:\s+as\s+([A-Za-z_]\w*))?/m.exec(importsText)
         return m !== null && m[1] !== undefined ? m[1] + "." : ""
     }
+    // Ljós's names for a text's size and wrapping are `font.size` and
+    // `wrap`; a Qt file's are `font.pixelSize` and `wrapMode`. A `.ljos`
+    // file is not yet held to Ljós's names, so one that writes Qt's keeps
+    // being shown and written in them.
+    readonly property bool ljosDoc: workspace.doc.endsWith(".ljos")
+    readonly property string fontSizeName: ljosDoc && written("font.pixelSize") === ""
+        ? "font.size" : "font.pixelSize"
+    readonly property string wrapName: ljosDoc && written("wrapMode") === "" ? "wrap" : "wrapMode"
     // What the selected object's kind is about, in a section of its own:
     // its rows whether the file writes them yet or not, so nobody has to
     // know their names to find them.
@@ -229,14 +237,14 @@ Panel {
         if (workspace.selected === "")
             return null
         const rows = list => list.filter(r => has(r.name))
-        if (has("font.pixelSize")) {
+        if (has("font.pixelSize") || has("font.size")) {
+            // The offers come from the type's own names, which a `.ljos`
+            // file's second names are not among: those rows are given.
             return {
                 title: "Text",
-                rows: rows([
-                    {name: "font.pixelSize", lead: "Size"},
-                    {name: "font.weight", lead: "Weight"},
-                    {name: "wrapMode", lead: "Wrap"}
-                ]),
+                rows: [{name: fontSizeName, lead: "Size"}].concat(rows([
+                    {name: "font.weight", lead: "Weight"}
+                ])).concat(ljosDoc || has(wrapName) ? [{name: wrapName, lead: "Wrap"}] : []),
                 styles: themed,
                 aligns: has("horizontalAlignment")
             }
@@ -278,12 +286,12 @@ Panel {
         {key: "display", label: "Display"}
     ]
     function textStyle() {
-        const size = inState("font.pixelSize", written("font.pixelSize")).trim()
+        const size = inState(fontSizeName, written(fontSizeName)).trim()
         return textStyles.findIndex(t => size === theme + "Typography." + t.key + "Size")
     }
     function giveStyle(key) {
         refusal.at = "kind"
-        set("font.pixelSize", theme + "Typography." + key + "Size")
+        set(fontSizeName, theme + "Typography." + key + "Size")
         set("font.weight", theme + "Typography." + key + "Weight", undefined, true)
     }
     // Writes what a row of the kind's section says, as a row of the list does.
@@ -894,7 +902,7 @@ Panel {
         return /^-?\d+(\.\d+)?$/.test(String(text).trim())
     }
     function unitOf(name, text) {
-        return isNumber(text) && /^(x|y|z|width|height|radius|spacing|padding|font\.pixelSize|.*Padding|.*[mM]argin|.*[mM]argins|.*Width|.*Height|.*Spacing)$/.test(name)
+        return isNumber(text) && /^(x|y|z|width|height|radius|spacing|padding|font\.pixelSize|font\.size|.*Padding|.*[mM]argin|.*[mM]argins|.*Width|.*Height|.*Spacing)$/.test(name)
             ? "px" : ""
     }
     // A colour role's paint as the document's theme has it, in the look shown.
