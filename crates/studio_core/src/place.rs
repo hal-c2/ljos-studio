@@ -81,25 +81,110 @@ pub fn placer<'a>(types: &[&'a str]) -> Option<&'a str> {
     arranger(types).map(|(_, name)| name)
 }
 
-/// How the parent's type places its children, by the short name of any of
-/// its types.
+/// Whether what places a child among `types` reads `Layout.*` from it:
+/// Qt's layouts and Ljós's arrangement do, Qt's positioners do not.
+pub fn reads_layout(types: &[&str]) -> bool {
+    matches!(
+        arranger(types),
+        Some((Arranger::Layout | Arranger::Arrangement | Arranger::Pages, _))
+    )
+}
+
+/// The module `Ljos.Layout`, whose `Row`, `Column`, `Box` and `Grid` are one
+/// arrangement with one size rule (ljos-ui docs/DIALECT.md §4.6).
+pub const LJOS_LAYOUT: &str = "Ljos.Layout";
+
+/// The names a module gives a type that places children, so that a name a
+/// file writes is read as the one its imports mean.
+const PLACERS: [(&str, &[&str]); 3] = [
+    (LJOS_LAYOUT, &["Row", "Column", "Box", "Grid", "Flow", "Pages"]),
+    ("QtQuick", &["Row", "Column", "Grid", "Flow"]),
+    (
+        "QtQuick.Layouts",
+        &["RowLayout", "ColumnLayout", "GridLayout", "StackLayout"],
+    ),
+];
+
+/// `ty` as a file writes it, with the module its imports take it from in
+/// front when it is one that places children: `Row` in a file importing
+/// `Ljos.Layout` is `Ljos.Layout.Row`, and `L.Row` under `import Ljos.Layout
+/// as L` is too. Anything else comes back as written.
+///
+/// Of two modules that give the name, the one imported later is read, as a
+/// later import's names are found first in QML.
+pub fn qualified(ty: &str, imports: &[crate::outline::Import]) -> String {
+    use crate::outline::Import;
+    let gives = |uri: &str, name: &str| {
+        PLACERS
+            .iter()
+            .any(|(module, names)| *module == uri && names.contains(&name))
+    };
+    if let Some((alias, name)) = ty.rsplit_once('.') {
+        return imports
+            .iter()
+            .find_map(|i| match i {
+                Import::Module {
+                    uri,
+                    alias: Some(a),
+                } if a == alias && gives(uri, name) => Some(format!("{uri}.{name}")),
+                _ => None,
+            })
+            .unwrap_or_else(|| ty.to_owned());
+    }
+    imports
+        .iter()
+        .rev()
+        .find_map(|i| match i {
+            Import::Module { uri, alias: None } if gives(uri, ty) => Some(format!("{uri}.{ty}")),
+            _ => None,
+        })
+        .unwrap_or_else(|| ty.to_owned())
+}
+
+/// How the parent's type places its children, by the first of its types
+/// that says. A type qualified by `Ljos.Layout` ([`qualified`]) is Ljós's;
+/// a bare `Row` is Qt's positioner, as a file importing only `QtQuick`
+/// means it. A running preview names a Ljós arrangement by its base,
+/// `Arrangement`, and `Pages` by its own name.
 fn arranger<'a>(parent_types: &[&'a str]) -> Option<(Arranger, &'a str)> {
     parent_types.iter().find_map(|ty| {
         let short = ty.rsplit(['.', '/']).next().unwrap_or(ty);
+        let module = ty
+            .strip_suffix(short)
+            .map(|m| m.trim_end_matches('.'))
+            .unwrap_or("");
+        if module == LJOS_LAYOUT {
+            return match short {
+                "Row" | "Column" | "Box" | "Grid" => Some((Arranger::Arrangement, short)),
+                "Pages" => Some((Arranger::Pages, short)),
+                // Qt's Flow, taken whole: it sizes no child.
+                "Flow" => Some((Arranger::Positioner, short)),
+                _ => None,
+            };
+        }
         match short {
             "RowLayout" | "ColumnLayout" | "GridLayout" | "StackLayout" => {
                 Some((Arranger::Layout, short))
             }
             "Row" | "Column" | "Grid" | "Flow" => Some((Arranger::Positioner, short)),
+            "Arrangement" => Some((Arranger::Arrangement, short)),
+            "Pages" => Some((Arranger::Pages, short)),
             _ => None,
         }
     })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Arranger {
+    /// Qt's layouts: the size is `Layout.preferred*`.
     Layout,
+    /// Qt's positioners: a child keeps the size it sets.
     Positioner,
+    /// Ljós's one arrangement: `Layout.preferred*` if the child sets it,
+    /// else the size it sets, else its own; a fill takes what is left.
+    Arrangement,
+    /// `Pages`: one child at a time, at the pages' own size.
+    Pages,
 }
 
 fn binding<'n>(node: &'n Node, name: &str) -> Option<&'n str> {
@@ -134,6 +219,26 @@ pub fn drag_of(node: &Node, parent_types: &[&str]) -> Drag {
                 moving: Moving::Reorder,
                 resize: Resizing::Size,
                 says: format!("The {name} places it: a drag changes its order"),
+            },
+            // The rule reads a preferred size before the one the file sets,
+            // so that is what a resize changes where there is one.
+            Arranger::Arrangement => Drag {
+                moving: Moving::Reorder,
+                resize: if binding(node, "Layout.preferredWidth").is_some()
+                    || binding(node, "Layout.preferredHeight").is_some()
+                {
+                    Resizing::Preferred
+                } else {
+                    Resizing::Size
+                },
+                says: format!("The {name} places and sizes it: a drag changes its order"),
+            },
+            Arranger::Pages => Drag {
+                moving: Moving::None,
+                resize: Resizing::None,
+                says: format!(
+                    "The {name} shows one page at a time at its own size: `currentIndex` says which"
+                ),
             },
         };
     }
@@ -306,16 +411,30 @@ pub fn bindings_for(
     wanted: Wanted,
 ) -> Result<Vec<(String, String)>, Refusal> {
     let drag = drag_of(node, parent_types);
+    let arranged = arranger(parent_types);
     let label = node.id.as_deref().unwrap_or(&node.ty);
     let moves = wanted.x.is_some() || wanted.y.is_some();
     let resizes = wanted.width.is_some() || wanted.height.is_some();
+    if let Some((Arranger::Pages, name)) = arranged
+        && node.depth > 0
+        && (moves || resizes)
+    {
+        return Err(Refusal {
+            kind: "arranged",
+            message: format!(
+                "`{label}` is a page of its {name}, shown one at a time at the {name}'s own \
+                 size: neither its place nor its size is its own"
+            ),
+        });
+    }
     if moves {
         match drag.moving {
             Moving::Reorder => {
+                let by = arranged.map_or("parent", |(_, name)| name);
                 return Err(Refusal {
                     kind: "arranged",
                     message: format!(
-                        "`{label}` is placed by its parent: x and y would be overridden; \
+                        "`{label}` is placed by its {by}: x and y would be overridden; \
                          `node_move` changes its order"
                     ),
                 });
@@ -344,9 +463,11 @@ pub fn bindings_for(
     let mut out = Vec::new();
     let horizontal = now.map(|r| (r.x, r.width));
     let vertical = now.map(|r| (r.y, r.height));
+    let arrangement = matches!(arranged, Some((Arranger::Arrangement, _)));
     axis(
         node,
         &drag,
+        arrangement,
         &HORIZONTAL,
         horizontal,
         wanted.x,
@@ -356,6 +477,7 @@ pub fn bindings_for(
     axis(
         node,
         &drag,
+        arrangement,
         &VERTICAL,
         vertical,
         wanted.y,
@@ -365,9 +487,11 @@ pub fn bindings_for(
     Ok(out)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn axis(
     node: &Node,
     drag: &Drag,
+    arrangement: bool,
     names: &Axis,
     now: Option<(f64, f64)>,
     place: Option<f64>,
@@ -379,6 +503,28 @@ fn axis(
     }
     let label = node.id.as_deref().unwrap_or(&node.ty);
     let mut set = |name: &str, value: String| out.push((name.to_owned(), value));
+    if arrangement {
+        // Ljós's size rule, per axis: the preferred size if the file sets
+        // one, else the size it sets, which the arrangement honours.
+        if let Some(size) = size {
+            if binding(node, names.fill) == Some("true") {
+                return Err(Refusal {
+                    kind: "arranged",
+                    message: format!(
+                        "its arrangement fills `{label}`'s {} (`{}`): a size would be overridden",
+                        names.size, names.fill
+                    ),
+                });
+            }
+            let name = if binding(node, names.preferred).is_some() {
+                names.preferred
+            } else {
+                names.size
+            };
+            set(name, number(size));
+        }
+        return Ok(());
+    }
     if drag.resize == Resizing::Preferred {
         if let Some(size) = size {
             if binding(node, names.fill) == Some("true") {
@@ -1181,6 +1327,46 @@ mod tests {
             "`card ${card1.x} ${`é ${card1.y}` + \"card\" + {a: card1}.a}`"
         );
         assert_eq!(renamed("`${card", &renames), "`${card1");
+    }
+
+    fn imports(source: &str) -> Vec<crate::outline::Import> {
+        crate::outline::imports(source).expect("the imports parse")
+    }
+
+    #[test]
+    fn a_name_is_read_as_the_module_its_imports_give_it() {
+        let ljos = imports("import Ljos.Ui\nimport Ljos.Layout\nItem {}\n");
+        assert_eq!(qualified("Row", &ljos), "Ljos.Layout.Row");
+        assert_eq!(qualified("Pages", &ljos), "Ljos.Layout.Pages");
+        assert_eq!(qualified("Rectangle", &ljos), "Rectangle");
+        let qt = imports("import QtQuick\nItem {}\n");
+        assert_eq!(qualified("Row", &qt), "QtQuick.Row");
+        let named = imports("import Ljos.Layout as L\nItem {}\n");
+        assert_eq!(qualified("L.Box", &named), "Ljos.Layout.Box");
+        assert_eq!(qualified("Row", &named), "Row");
+        // The later import is read first.
+        let both = imports("import QtQuick\nimport Ljos.Layout\nItem {}\n");
+        assert_eq!(qualified("Row", &both), "Ljos.Layout.Row");
+    }
+
+    #[test]
+    fn ljos_row_and_qt_row_are_told_apart() {
+        assert_eq!(
+            arranger(&["Ljos.Layout.Row"]).map(|(a, _)| a),
+            Some(Arranger::Arrangement)
+        );
+        assert_eq!(
+            arranger(&["QtQuick.Row"]).map(|(a, _)| a),
+            Some(Arranger::Positioner)
+        );
+        assert_eq!(arranger(&["Row"]).map(|(a, _)| a), Some(Arranger::Positioner));
+        assert_eq!(
+            arranger(&["Ljos.Layout.Flow"]).map(|(a, _)| a),
+            Some(Arranger::Positioner)
+        );
+        assert_eq!(arranger(&["Box"]), None);
+        assert!(reads_layout(&["Ljos.Layout.Box"]));
+        assert!(!reads_layout(&["QtQuick.Column"]));
     }
 
     fn r(x: f64, y: f64, width: f64, height: f64) -> Rect {

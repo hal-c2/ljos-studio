@@ -163,8 +163,8 @@ Panel {
     }
     readonly property string selectedType: selectedLayer !== null ? selectedLayer.layer.type : ""
     readonly property bool isRoot: selectedLayer !== null && selectedLayer.at === 0
-    readonly property bool isLayout: ["Row", "Column", "Grid", "Flow", "RowLayout", "ColumnLayout", "GridLayout"]
-        .indexOf(selectedType) >= 0
+    readonly property bool isLayout: ["Row", "Column", "Grid", "Flow", "RowLayout", "ColumnLayout", "GridLayout",
+        "Box"].indexOf(selectedType.replace(/^.*\./, "")) >= 0
     // The nearest layer above in the list, one less deep, is its parent.
     readonly property string placedBy: {
         if (selectedLayer === null)
@@ -172,9 +172,11 @@ Panel {
         const all = workspace.layers
         for (let i = selectedLayer.at - 1; i >= 0; i--) {
             if (all[i].depth < selectedLayer.layer.depth) {
-                const type = all[i].type
-                return ["Row", "Column", "Grid", "Flow", "RowLayout", "ColumnLayout", "GridLayout", "StackLayout"]
-                    .indexOf(type) >= 0 ? type : ""
+                // A module's name in front (`L.Row`) says nothing the
+                // imports do not: `ljosLayout` says whose Row it is.
+                const type = all[i].type.replace(/^.*\./, "")
+                return ["Row", "Column", "Grid", "Flow", "RowLayout", "ColumnLayout", "GridLayout", "StackLayout",
+                    "Box", "Pages"].indexOf(type) >= 0 ? type : ""
             }
         }
         return ""
@@ -198,6 +200,19 @@ Panel {
     readonly property string importsText: workspace.text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "")
     // The document reads the theme, so a value may name one of its roles.
     readonly property bool themed: /^\s*import\s+Ljos\.Design\b/m.test(importsText)
+    // The document arranges with Ljós's layouts (ljos-ui docs/DIALECT.md
+    // §4.6): its Row, Column, Box and Grid read `Layout.*` as Qt's layouts
+    // do, and its flags are `Align.*`, since a file of Ljós's API has no `Qt`.
+    readonly property bool ljosLayout: /^\s*import\s+Ljos\.Layout\b/m.test(importsText)
+    readonly property string flagPrefix: ljosLayout ? "Align." : "Qt.Align"
+    // What places the selected object, by the rules it places by: Ljós's Row
+    // is read as a row layout, not as Qt's positioner.
+    readonly property string arrangedBy: {
+        if (!ljosLayout)
+            return placedBy
+        const asLayout = {Row: "RowLayout", Column: "ColumnLayout", Grid: "GridLayout", Box: "Box"}
+        return asLayout[placedBy] !== undefined ? asLayout[placedBy] : placedBy
+    }
     // What the theme's names are written after: `Design.` for an import
     // `as Design`, nothing for a plain one.
     readonly property string theme: {
@@ -752,24 +767,26 @@ Panel {
     // place there, on the axes that layout leaves room on.
     readonly property var alignments: {
         const across = [
-            {flag: "Qt.AlignLeft", word: "Left", icon: "alignLeft"},
-            {flag: "Qt.AlignHCenter", word: "Centre", icon: "alignHCenter"},
-            {flag: "Qt.AlignRight", word: "Right", icon: "alignRight"}
+            {flag: flagPrefix + "Left", word: "Left", icon: "alignLeft"},
+            {flag: flagPrefix + "HCenter", word: "Centre", icon: "alignHCenter"},
+            {flag: flagPrefix + "Right", word: "Right", icon: "alignRight"}
         ]
         const down = [
-            {flag: "Qt.AlignTop", word: "Top", icon: "alignTop"},
-            {flag: "Qt.AlignVCenter", word: "Middle", icon: "alignVCenter"},
-            {flag: "Qt.AlignBottom", word: "Bottom", icon: "alignBottom"}
+            {flag: flagPrefix + "Top", word: "Top", icon: "alignTop"},
+            {flag: flagPrefix + "VCenter", word: "Middle", icon: "alignVCenter"},
+            {flag: flagPrefix + "Bottom", word: "Bottom", icon: "alignBottom"}
         ]
         const tell = (list, axis, where) => list.map(a => ({
             flag: a.flag, icon: a.icon, axis: axis, label: a.word + " of " + where
         }))
-        if (placedBy === "RowLayout")
+        if (arrangedBy === "RowLayout")
             return tell(down, "down", "the row")
-        if (placedBy === "ColumnLayout")
+        if (arrangedBy === "ColumnLayout")
             return tell(across, "across", "the column")
-        if (placedBy === "GridLayout")
-            return tell(across, "across", "its cell").concat(tell(down, "down", "its cell"))
+        // A Box turns with its `direction`, so both axes are offered.
+        if (arrangedBy === "GridLayout" || arrangedBy === "Box")
+            return tell(across, "across", arrangedBy === "Box" ? "the box" : "its cell")
+                .concat(tell(down, "down", arrangedBy === "Box" ? "the box" : "its cell"))
         return []
     }
     // The flags `Layout.alignment` is written with, or null for an expression
@@ -778,17 +795,18 @@ Panel {
         const text = inState("Layout.alignment", written("Layout.alignment")).trim()
         if (text === "")
             return []
-        if (!/^Qt\.Align[A-Za-z]+(\s*\|\s*Qt\.Align[A-Za-z]+)*$/.test(text))
+        const flag = flagPrefix.replace(".", "\\.") + "[A-Za-z]+"
+        if (!new RegExp("^" + flag + "(\\s*\\|\\s*" + flag + ")*$").test(text))
             return null
         // `AlignCenter` is both centres, each on its own axis.
         return [].concat(...text.split("|").map(f => f.trim())
-            .map(f => f === "Qt.AlignCenter" ? ["Qt.AlignHCenter", "Qt.AlignVCenter"] : [f]))
+            .map(f => f === flagPrefix + "Center" ? [flagPrefix + "HCenter", flagPrefix + "VCenter"] : [f]))
     }
     // Each axis's flags, as Qt reads them, not only those the buttons offer:
     // a flag of the other axis is never replaced by one of this one.
     readonly property var alignAxes: ({
-        across: ["Qt.AlignLeft", "Qt.AlignHCenter", "Qt.AlignRight", "Qt.AlignJustify"],
-        down: ["Qt.AlignTop", "Qt.AlignVCenter", "Qt.AlignBottom", "Qt.AlignBaseline"]
+        across: ["Left", "HCenter", "Right", "Justify"].map(f => flagPrefix + f),
+        down: ["Top", "VCenter", "Bottom", "Baseline"].map(f => flagPrefix + f)
     })
     // One axis's flag in place of whatever that axis had, or none when it was
     // the one written; the other axis keeps its own.
