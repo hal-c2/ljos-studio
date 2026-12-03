@@ -92,6 +92,247 @@ impl Target {
     }
 }
 
+/// Where a project keeps its own targets, relative to the project. Without
+/// the file a project has [`Target::ALL`] at their bounds, so a project
+/// made before targets could be changed reads as it did.
+pub const BREAKPOINTS_FILE: &str = ".studio/breakpoints.json";
+
+/// One of a project's targets: a frame on the canvas and a breakpoint.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Breakpoint {
+    /// Lowercase: what `preview_open` and `state_edit` name it by.
+    pub name: String,
+    /// The width this target's layouts start at; the narrowest target has
+    /// none, and each one ends where the next starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<u32>,
+    /// The size its preview and its frame on the canvas are laid out at.
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Breakpoint {
+    pub fn size(&self) -> Size {
+        Size {
+            width: self.width,
+            height: self.height,
+        }
+    }
+}
+
+/// A project's targets, narrowest first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Breakpoints(Vec<Breakpoint>);
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BreakpointsOnDisk {
+    targets: Vec<Breakpoint>,
+}
+
+impl Default for Breakpoints {
+    fn default() -> Self {
+        Self(
+            Target::ALL
+                .into_iter()
+                .map(|t| {
+                    let size = t.size();
+                    Breakpoint {
+                        name: format!("{t:?}").to_lowercase(),
+                        from: t.widths().0,
+                        width: size.width,
+                        height: size.height,
+                    }
+                })
+                .collect(),
+        )
+    }
+}
+
+impl Breakpoints {
+    /// The targets `text` (the sidecar's) names, or the built-in ones for
+    /// no file.
+    ///
+    /// # Errors
+    /// Why the file does not read as targets a width picks one of.
+    pub fn read(text: Option<&str>) -> Result<Self, String> {
+        let Some(text) = text else {
+            return Ok(Self::default());
+        };
+        let disk: BreakpointsOnDisk = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        Self::new(disk.targets)
+    }
+
+    /// # Errors
+    /// Why `targets` are not targets a width picks exactly one of.
+    pub fn new(targets: Vec<Breakpoint>) -> Result<Self, String> {
+        let Some(first) = targets.first() else {
+            return Err("there must be at least one target".to_owned());
+        };
+        if let Some(from) = first.from {
+            return Err(format!(
+                "the narrowest target `{}` starts at {from}: it must start at no width, so \
+                 every width has a target",
+                first.name
+            ));
+        }
+        for (i, t) in targets.iter().enumerate() {
+            let named = !t.name.is_empty()
+                && t.name.starts_with(|c: char| c.is_ascii_lowercase())
+                && t.name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
+            if !named {
+                return Err(format!(
+                    "`{}` is not a target name: lowercase letters, digits, `-` and `_`, \
+                     starting with a letter",
+                    t.name
+                ));
+            }
+            if targets[..i].iter().any(|o| o.name == t.name) {
+                return Err(format!("two targets are named `{}`", t.name));
+            }
+            if !t.size().fits() {
+                return Err(format!(
+                    "`{}` is {}×{}: each side must be 1 to {}",
+                    t.name,
+                    t.width,
+                    t.height,
+                    Size::MAX_SIDE
+                ));
+            }
+            if i > 0 {
+                let before = &targets[i - 1];
+                match (before.from, t.from) {
+                    (_, None) => {
+                        return Err(format!(
+                            "`{}` has no `from`: only the narrowest target starts at no width",
+                            t.name
+                        ));
+                    }
+                    (Some(b), Some(f)) if f <= b => {
+                        return Err(format!(
+                            "`{}` starts at {f}, not past `{}` at {b}: targets go narrowest first",
+                            t.name, before.name
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let held = Self(targets);
+        // A frame that showed another target's layout would say the
+        // design is checked where it is not.
+        for t in &held.0 {
+            let at = held.of_width(t.width);
+            if at.name != t.name {
+                return Err(format!(
+                    "`{}` is {} wide, which is `{}`'s widths: its frame would show another \
+                     target's layout",
+                    t.name, t.width, at.name
+                ));
+            }
+        }
+        Ok(held)
+    }
+
+    /// As the sidecar keeps them.
+    pub fn to_text(&self) -> String {
+        let disk = BreakpointsOnDisk {
+            targets: self.0.clone(),
+        };
+        let mut text = serde_json::to_string_pretty(&disk).expect("plain data serializes");
+        text.push('\n');
+        text
+    }
+
+    /// Narrowest first.
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Breakpoint> {
+        self.0.iter()
+    }
+
+    /// Their names, narrowest first, as a refusal lists them.
+    pub fn names(&self) -> Vec<String> {
+        self.0.iter().map(|t| t.name.clone()).collect()
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Breakpoint> {
+        self.0.iter().find(|t| t.name == name)
+    }
+
+    /// The widths `name`'s layouts are for: from the first (inclusive) up
+    /// to the second.
+    pub fn widths(&self, name: &str) -> Option<(Option<u32>, Option<u32>)> {
+        let i = self.0.iter().position(|t| t.name == name)?;
+        Some((self.0[i].from, self.0.get(i + 1).and_then(|n| n.from)))
+    }
+
+    /// The target whose widths hold `width`.
+    pub fn of_width(&self, width: u32) -> &Breakpoint {
+        self.0
+            .iter()
+            .rev()
+            .find(|t| t.from.is_none_or(|f| width >= f))
+            .expect("the narrowest target starts at no width")
+    }
+
+    /// The `when` of a state for `name`: `root`'s width within
+    /// [`widths`](Self::widths), where `root` is the root object's `id`.
+    pub fn condition(&self, name: &str, root: &str) -> Option<String> {
+        Some(match self.widths(name)? {
+            (None, Some(to)) => format!("{root}.width < {to}"),
+            (Some(from), Some(to)) => format!("{root}.width >= {from} && {root}.width < {to}"),
+            (Some(from), None) => format!("{root}.width >= {from}"),
+            (None, None) => "true".to_owned(),
+        })
+    }
+
+    /// The target whose [`condition`](Self::condition) `when` is, as
+    /// Studio writes it.
+    pub fn of_condition(&self, when: &str, root: &str) -> Option<&Breakpoint> {
+        self.0
+            .iter()
+            .find(|t| self.condition(&t.name, root).as_deref() == Some(when.trim()))
+    }
+
+    /// These targets with `name` starting at `from`: moved there when the
+    /// project has it, else added there. A target added is as wide as it
+    /// starts and as tall as the one it splits, so its frame shows its own
+    /// layout at the narrowest width it is for.
+    ///
+    /// # Errors
+    /// Why the targets would not read: `from` past or before a neighbour,
+    /// or a target's own width no longer inside its widths.
+    pub fn with_bound(&self, name: &str, from: u32) -> Result<Self, String> {
+        let mut targets = self.0.clone();
+        match targets.iter().position(|t| t.name == name) {
+            Some(0) => {
+                return Err(format!(
+                    "`{name}` is the narrowest target: it starts at no width, so every width \
+                     has a target"
+                ));
+            }
+            Some(i) => targets[i].from = Some(from),
+            None => {
+                let split = self.of_width(from);
+                let at = targets
+                    .iter()
+                    .position(|t| t.from.is_some_and(|f| f > from))
+                    .unwrap_or(targets.len());
+                let added = Breakpoint {
+                    name: name.to_owned(),
+                    from: Some(from),
+                    width: from,
+                    height: split.height,
+                };
+                targets.insert(at, added);
+            }
+        }
+        Self::new(targets)
+    }
+}
+
 /// Logical pixels, 1 to 8192 on each side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Size {

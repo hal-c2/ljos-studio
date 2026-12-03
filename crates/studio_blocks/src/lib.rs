@@ -97,17 +97,12 @@ fn tool_rows(server: &StudioServer) -> Json {
         .collect()
 }
 
-/// The targets a preview opens on, widest first: the order their frames
-/// sit side by side.
-fn target_rows() -> Json {
-    studio_core::preview::Target::ALL
-        .into_iter()
-        .rev()
-        .map(|t| {
-            let size = t.size();
-            let name = format!("{t:?}");
-            json!({"name": name, "width": size.width, "height": size.height})
-        })
+/// The project's targets a preview opens on, widest first: the order
+/// their frames sit side by side.
+fn target_rows(view: &View) -> Json {
+    view.targets
+        .iter()
+        .map(|t| json!({"name": t.name, "width": t.width, "height": t.height}))
         .collect()
 }
 
@@ -1464,7 +1459,7 @@ fn publish(engine: &Engine, ws: ObjectId, view: View, seen: u64) {
             "fit": p.fit,
             "picture": picture,
             "shots": shots,
-            "targets": target_rows(),
+            "targets": target_rows(&view),
         }),
         _ => Json::Null,
     };

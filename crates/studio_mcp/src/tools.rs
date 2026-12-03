@@ -13,7 +13,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use studio_core::{
     Address, Goal, Interaction, Literal, Mode, Model, Node, Op, Outcome, StateEdit, StateInfo,
-    TransitionInfo, preview::Target,
+    TransitionInfo,
 };
 
 use crate::{Studio, blocks, error, lock, store_error};
@@ -82,6 +82,20 @@ struct ProjectInfo {
     /// The url `remove` took out.
     #[serde(skip_serializing_if = "Option::is_none")]
     removed: Option<String>,
+    /// The targets a preview opens on and a breakpoint names, narrowest
+    /// first; empty while `.studio/breakpoints.json` does not read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    targets: Vec<TargetInfo>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct TargetInfo {
+    name: String,
+    /// The width its layouts start at; none for the narrowest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from: Option<u32>,
+    width: u32,
+    height: u32,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -558,6 +572,7 @@ enum StateAction {
     /// A flow on `trigger`: to `state` or, by `navigator`, to `open`.
     Interaction,
     RemoveInteraction,
+    Bound,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -574,8 +589,10 @@ struct StateEditArgs {
     new_name: Option<String>,
     /// `add`, `when`: the condition, QML after `when:`; left out of `when`, removes it.
     when: Option<String>,
-    /// `add`, `when`: a preview target whose width bound is the `when`.
-    breakpoint: Option<Target>,
+    /// `add`, `when`: one of the project's targets (`project_open`), whose width bound is the `when`. `bound`: the target.
+    breakpoint: Option<String>,
+    /// `bound`: the width `breakpoint` starts at, a new name adding a target there. Each document's breakpoint `when`s follow.
+    bound: Option<u32>,
     /// `change`: the object, which must have an id.
     target: Option<Address>,
     /// `change`: its property (`text`, `anchors.left`).
@@ -1196,6 +1213,20 @@ fn info(studio: &Studio) -> ProjectInfo {
         assets: None,
         asset: None,
         removed: None,
+        targets: studio
+            .session
+            .breakpoints()
+            .map(|t| {
+                t.iter()
+                    .map(|t| TargetInfo {
+                        name: t.name.clone(),
+                        from: t.from,
+                        width: t.width,
+                        height: t.height,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }
 
@@ -1600,6 +1631,45 @@ fn has_signal(
     })))
 }
 
+/// Moves or adds the project target `breakpoint` to start at `bound`. The
+/// answer is the call's document's edit; any other document whose
+/// breakpoint states followed has its own history entry.
+fn bound(studio: &Mutex<Studio>, a: StateEditArgs) -> Result<EditOut, SurfaceError> {
+    let name = a.breakpoint.ok_or_else(|| needs("breakpoint", "bound"))?;
+    let from = a.bound.ok_or_else(|| needs("bound", "bound"))?;
+    if a.when.is_some() || a.state.is_some() {
+        return Err(SurfaceError::invalid_argument(
+            "`bound` moves a target for every state written for it: give `breakpoint` and `bound` only",
+        ));
+    }
+    let mut studio = lock(studio);
+    let doc = studio.session.canonical(&a.doc).map_err(error)?;
+    let generation = studio.session.generation(&doc).map_err(error)?;
+    let (_, outcomes) = studio
+        .session
+        .set_bound(&name, from, a.dry_run)
+        .map_err(error)?;
+    // The canvas's frames are the targets: a bound that changed no document
+    // writes only the sidecar, which no document's write tells of.
+    if !a.dry_run {
+        studio.watchers.tell();
+    }
+    Ok(outcomes
+        .into_iter()
+        .find(|o| o.doc == doc)
+        .unwrap_or(Outcome {
+            doc,
+            generation,
+            changes: Vec::new(),
+            history: None,
+            node: None,
+            text: None,
+            unchanged: true,
+            rebased: None,
+        })
+        .into())
+}
+
 fn needs(field: &str, action: &str) -> SurfaceError {
     SurfaceError::invalid_argument(format!("`{action}` needs `{field}`"))
 }
@@ -1660,10 +1730,14 @@ fn state_op(studio: &Mutex<Studio>, a: StateEditArgs) -> Result<Op, SurfaceError
         }
         (when, None) => when,
         (None, Some(target)) => {
+            // Named first: an unknown target is refused with the project's
+            // listed, whatever the root is.
+            let targets = lock(studio).session.breakpoints().map_err(error)?;
+            lock(studio).session.target(&target).map_err(error)?;
             // The bound compares the root's width: the window a breakpoint
             // is about, not the object the state belongs to.
             let root = id_of(studio, &a.doc, &Address::Path("root".to_owned()))?;
-            Some(target.condition(&root))
+            targets.condition(&target, &root)
         }
     };
     let edit = match a.action {
@@ -1717,7 +1791,7 @@ fn state_op(studio: &Mutex<Studio>, a: StateEditArgs) -> Result<Op, SurfaceError
             from: a.from.unwrap_or_else(|| "*".to_owned()),
             to: a.to.unwrap_or_else(|| "*".to_owned()),
         },
-        StateAction::Interaction | StateAction::RemoveInteraction => {
+        StateAction::Interaction | StateAction::RemoveInteraction | StateAction::Bound => {
             unreachable!("handled above")
         }
     };
@@ -2863,7 +2937,7 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
         .with(
             ToolDef::new::<StateEditArgs>(
                 "state_edit",
-                "States: add, rename, remove; change a value or `when`; add or remove a Transition; write or remove a flow (a tap on `trigger` goes to `state` or opens a document). `would_break` if it would not parse.",
+                "States: add, rename, remove; change a value or `when`; add or remove a Transition; write or remove a flow (a tap on `trigger` goes to `state` or opens a document); move or add a target's `bound`. `would_break` if it would not parse.",
             )
             .answers::<EditOut>()
             .requires(Cap::Mutate)
@@ -2871,6 +2945,9 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
             typed({
                 let studio = s();
                 move |_, a: StateEditArgs| {
+                    if matches!(a.action, StateAction::Bound) {
+                        return bound(&studio, a);
+                    }
                     let (doc, generation, dry_run) = (a.doc.clone(), a.generation, a.dry_run);
                     let op = state_op(&studio, a)?;
                     edit(&studio, &doc, generation, &op, dry_run)

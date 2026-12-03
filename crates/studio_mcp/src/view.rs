@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::Value as Json;
 use studio_core::{
     Address, StateInfo,
-    preview::{Alias, LogLine, PreviewEvent, Target, place_among},
+    preview::{Alias, LogLine, PreviewEvent, place_among},
 };
 use studio_core::{Interaction, flows::handler_name};
 
@@ -141,7 +141,8 @@ pub struct PictureOf {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Previewed {
     pub doc: String,
-    /// `Desktop`, `Tablet`, `Phone`, or empty for a size of its own.
+    /// The project target's name as its frame is labelled (`Desktop`,
+    /// `Wide`), or empty for a size of its own.
     pub target: String,
     pub width: u32,
     pub height: u32,
@@ -264,6 +265,24 @@ pub struct FileRow {
     pub stamp: u64,
 }
 
+/// One of the project's targets as the canvas frames it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Frame {
+    /// As [`Previewed::target`] names it.
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// A target's name as its frame is labelled: `wide` is `Wide`.
+pub fn frame_label(name: &str) -> String {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct View {
     pub documents: Vec<String>,
@@ -310,6 +329,9 @@ pub struct View {
     /// The project's review comments, in the order they were made.
     pub comments: Vec<Commented>,
     pub preview: Option<Previewed>,
+    /// The project's targets, widest first: the frames the canvas sets
+    /// side by side.
+    pub targets: Vec<Frame>,
     /// The server can start previews.
     pub previews: bool,
     /// The theme file Ljós reads for `doc` (`tools::theme_file`).
@@ -452,6 +474,20 @@ impl Studio {
             })
             .collect();
         view.preview = preview_of(&preview::lock(&self.previews));
+        // A sidecar that does not read leaves the built-in frames: the
+        // tools that need it refuse, saying how to mend it.
+        view.targets = self
+            .session
+            .breakpoints()
+            .unwrap_or_default()
+            .iter()
+            .rev()
+            .map(|t| Frame {
+                name: frame_label(&t.name),
+                width: t.width,
+                height: t.height,
+            })
+            .collect();
         let (lines, dropped) = {
             let previews = preview::lock(&self.previews);
             (previews.problems.clone(), previews.dropped)
@@ -873,7 +909,8 @@ impl Studio {
     pub(crate) fn variant(&mut self, doc: &str, width: u32) -> Option<String> {
         let root = Address::Path("root".to_owned());
         let (_, node) = self.session.resolve(doc, &root).ok()?;
-        let condition = Target::of_width(width).condition(&node.id?);
+        let targets = self.session.breakpoints().ok()?;
+        let condition = targets.condition(&targets.of_width(width).name, &node.id?)?;
         let variants = self.session.variants(doc, &root).ok()?;
         variants
             .states
@@ -959,13 +996,7 @@ pub(crate) fn preview_of(previews: &preview::Previews) -> Option<Previewed> {
     }
     Some(Previewed {
         doc: open.doc.clone(),
-        target: match open.target {
-            Some(Target::Desktop) => "Desktop",
-            Some(Target::Tablet) => "Tablet",
-            Some(Target::Phone) => "Phone",
-            None => "",
-        }
-        .to_owned(),
+        target: open.target.as_deref().map(frame_label).unwrap_or_default(),
         width: open.size.width,
         height: open.size.height,
         generation,

@@ -318,7 +318,10 @@ and the self-reskin are the other half.
 - **A breakpoint is a state's `when`.** `breakpoint: "phone"` writes
   `root.width < 600`; tablets are 600 up to 1024, desktops from 1024, so
   each preview target turns on its own state. A person sees the condition
-  in the code view and may change it.
+  in the code view and may change it. A project may keep targets of its
+  own in `.studio/breakpoints.json` (a `wide` from 1440, a tablet from
+  700); each is a frame on the canvas, and moving a bound rewrites the
+  `when`s Studio wrote for it.
 - **A slot contribution is a `Contribution` in the shell.** It names its
   slot, joins the slot by `mode` and `order`, and holds its delegate in a
   `Component`; the block is not changed (ADR 0003, section 4). Slots are

@@ -58,12 +58,7 @@ expression: value
         "type": "string"
       },
       "target": {
-        "description": "Default: the open preview's, else `desktop`.",
-        "enum": [
-          "desktop",
-          "tablet",
-          "phone"
-        ],
+        "description": "One of the project's targets (`project_open` lists them; `desktop`, `tablet`, `phone` unless it says otherwise). Default: the open preview's, else `desktop`.",
         "type": "string"
       }
     },

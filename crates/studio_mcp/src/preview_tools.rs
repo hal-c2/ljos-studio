@@ -18,8 +18,7 @@ use serde_json::{Map, Value, json};
 use studio_core::{
     Address,
     preview::{
-        Alias, Click, Input, LogLine, PreviewError, PreviewEvent, Reload, RestWatch, Size, Target,
-        ms,
+        Alias, Click, Input, LogLine, PreviewError, PreviewEvent, Reload, RestWatch, Size, ms,
     },
 };
 
@@ -47,8 +46,8 @@ const EVENTS_SPARE: usize = 256;
 struct OpenArgs {
     /// The document, usually `Shell.qml`.
     doc: String,
-    /// Default: the open preview's, else `desktop`.
-    target: Option<Target>,
+    /// One of the project's targets (`project_open` lists them; `desktop`, `tablet`, `phone` unless it says otherwise). Default: the open preview's, else `desktop`.
+    target: Option<String>,
     /// Logical pixels, instead of a target's.
     size: Option<Size>,
     /// `live` runs the app's blocks; `mocked` the mock modules (`mocks/`) in their place. Default: the open preview's, else `live`.
@@ -69,7 +68,7 @@ enum Appearance {
 struct OpenOut {
     doc: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    target: Option<Target>,
+    target: Option<String>,
     size: Size,
     state: State,
     fit: Fit,
@@ -272,7 +271,7 @@ fn no_appearance() -> SurfaceError {
 fn change(
     open: &mut Open,
     size: Size,
-    target: Option<Target>,
+    target: Option<String>,
     state: State,
     aliases: &[Alias],
     reloads: &mut Vec<Reload>,
@@ -330,27 +329,43 @@ fn open(studio: &Mutex<Studio>, a: OpenArgs) -> Result<OpenOut, SurfaceError> {
             "this server has no preview host",
         ));
     };
+    // Read before the previews' lock: a name the project lacks is refused
+    // with its targets listed, before anything starts or resizes.
+    let targets = studio.session.breakpoints().map_err(error)?;
+    let asked = match &a.target {
+        Some(name) => Some(studio.session.target(name).map_err(error)?),
+        None => None,
+    };
+    // A project that has no `desktop` starts on its widest.
+    let first = targets
+        .get("desktop")
+        .or_else(|| targets.iter().next_back())
+        .cloned()
+        .expect("a project has at least one target");
     let mocks = preview::mocks(studio.session.store());
     let mut previews = preview::lock(&studio.previews);
     let previous = previews.open.as_ref();
-    let target = a.target.or_else(|| {
+    let target = a.target.clone().or_else(|| {
         if a.size.is_some() {
             None
         } else {
-            previous.and_then(|o| o.target)
+            // A target the project no longer has is a size of its own now.
+            previous
+                .and_then(|o| o.target.clone())
+                .filter(|t| targets.get(t).is_some())
         }
     });
     let size = a
         .size
-        .or_else(|| a.target.map(Target::size))
+        .or_else(|| asked.as_ref().map(|t| t.size()))
         .or_else(|| previous.map(|o| o.screen))
-        .unwrap_or_else(|| Target::Desktop.size());
+        .unwrap_or_else(|| first.size());
     let fit = a
         .fit
         .or_else(|| previous.map(|o| o.fit))
         .unwrap_or_default();
     let target = if a.size.is_none() && target.is_none() && previous.is_none() {
-        Some(Target::Desktop)
+        Some(first.name.clone())
     } else {
         target
     };
@@ -419,7 +434,7 @@ fn open(studio: &Mutex<Studio>, a: OpenArgs) -> Result<OpenOut, SurfaceError> {
         let same = open.screen == size && open.fit == fit;
         let was = open.fit;
         let before = open.size;
-        let changed = change(open, size, target, state, &aliases, &mut reloads);
+        let changed = change(open, size, target.clone(), state, &aliases, &mut reloads);
         // A new screen, fit or alias is laid out from the screen again; the
         // same ones keep the height fitted, not shrunk and grown back.
         let changed = changed.and_then(|()| {
@@ -501,7 +516,7 @@ fn open(studio: &Mutex<Studio>, a: OpenArgs) -> Result<OpenOut, SurfaceError> {
             started: previews.starts,
             host,
             doc: a.doc.clone(),
-            target,
+            target: target.clone(),
             size,
             screen: size,
             fit,
