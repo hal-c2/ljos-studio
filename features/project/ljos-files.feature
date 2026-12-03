@@ -1,0 +1,227 @@
+# Sources:
+#   ljos-ui docs/DIALECT.md §4.23 (Files: `.ljos` and `.qml`)
+#   ljos-web site-ljos/features/ljos-files.feature (the same files on the web)
+#   docs/MCP.md (project_open, document_new, node_arrange, state_edit, export)
+
+Feature: A project's `.ljos` files are documents beside its `.qml` files
+  A file of Ljós's API ends in `.ljos` (ljos-ui's docs/DIALECT.md §4.23),
+  and a project moves to it a file at a time. So Studio finds a `.ljos`
+  file everywhere it finds a `.qml` one: in the documents a project lists,
+  as a type beside a document or in a module's `qmldir`, as the document a
+  flow opens and an export starts at, and in what a new document, a block
+  or an extracted component is written as. A file's type is its name
+  without the extension. Of two files of one name in one directory the
+  `.ljos` one is read, as `ljos run` reads them, and `project_open` says
+  the `.qml` one is left out and why.
+
+  Background:
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+
+      Item {
+          id: root
+      }
+      """
+    And the file "Badge.ljos":
+      """qml
+      import Ljos.Ui
+
+      Rectangle {
+          id: badge
+          property string label: "New"
+          signal chosen(int index)
+      }
+      """
+    And the studio tools are connected
+
+  Scenario: The project's documents are its `.qml` and its `.ljos` files
+    When the agent calls the tool "project_open"
+    Then the answer's "/documents" lists "Badge.ljos, Main.qml"
+    And the answer's "/left_out" is absent
+
+  Scenario: A `.ljos` document is read and edited as it is written
+    When the agent calls the tool "document_tree" with:
+      """json
+      {"doc": "Badge.ljos"}
+      """
+    Then the answer's "/nodes/0/type" is "Rectangle"
+    When the agent calls the tool "binding_set" with:
+      """json
+      {"doc": "Badge.ljos", "node": {"id": "badge"}, "name": "width", "value": "40"}
+      """
+    Then the file "Badge.ljos" is:
+      """qml
+      import Ljos.Ui
+
+      Rectangle {
+          id: badge
+          property string label: "New"
+          width: 40
+          signal chosen(int index)
+      }
+      """
+
+  Scenario: A `.qml` file uses a `.ljos` file beside it by name
+    Given the agent has called the tool "node_insert" with:
+      """json
+      {"doc": "Main.qml", "parent": {"id": "root"}, "text": "Badge { id: picked }", "id": false}
+      """
+    When the agent calls the tool "node_inspect" with:
+      """json
+      {"doc": "Main.qml", "node": {"id": "picked"}}
+      """
+    Then the answer's "/signals/0" is {"name": "chosen", "arguments": [{"name": "index", "type": "int"}], "change": false}
+
+  Scenario: A qmldir entry names a `.ljos` file
+    Given the file "Parts/qmldir":
+      """text
+      module Parts
+      Tool 1.0 Tool.ljos
+      """
+    And the file "Parts/Tool.ljos":
+      """qml
+      import Ljos.Ui
+
+      Item {
+          signal used(string how)
+      }
+      """
+    And the file "Main.qml":
+      """qml
+      import QtQuick
+      import Parts
+
+      Item {
+          id: root
+          Tool { id: tool }
+      }
+      """
+    When the agent calls the tool "node_inspect" with:
+      """json
+      {"doc": "Main.qml", "node": {"id": "tool"}}
+      """
+    Then the answer's "/signals/0" is {"name": "used", "arguments": [{"name": "how", "type": "string"}], "change": false}
+
+  Scenario: The `.ljos` file of a name is read in place of the `.qml` one
+    Given the file "Badge.qml":
+      """qml
+      import QtQuick
+
+      Rectangle {
+          signal dropped()
+      }
+      """
+    And the agent has called the tool "node_insert" with:
+      """json
+      {"doc": "Main.qml", "parent": {"id": "root"}, "text": "Badge { id: picked }", "id": false}
+      """
+    When the agent calls the tool "node_inspect" with:
+      """json
+      {"doc": "Main.qml", "node": {"id": "picked"}}
+      """
+    Then the answer's "/signals/0/name" is "chosen"
+    When the agent calls the tool "project_open"
+    Then the answer's "/documents" lists "Badge.ljos, Badge.qml, Main.qml"
+    And the answer's "/left_out" is ["Badge.qml is left out: `Badge.ljos` is read in its place"]
+
+  Scenario: A new `.ljos` document is written in Ljós's API
+    When the agent calls the tool "document_new" with:
+      """json
+      {"doc": "pages/Page.ljos"}
+      """
+    Then the file "pages/Page.ljos" is:
+      """qml
+      import Ljos.Ui
+
+      Item {
+      }
+      """
+    When the agent calls the tool "project_open"
+    Then the answer's "/documents" lists "Badge.ljos, Main.qml, pages/Page.ljos"
+
+  Scenario: A new block in a `.ljos` file is declared by its file
+    When the agent calls the tool "document_new" with:
+      """json
+      {"doc": "App/Timer/Countdown.ljos", "block": true, "text": "import Ljos.Ui\nItem {\n    property int seconds: 300\n}\n"}
+      """
+    Then the file "App/Timer/qmldir" is:
+      """text
+      module App.Timer
+      # block Countdown 1.0 Countdown.ljos
+      """
+
+  Scenario: A component taken out of a `.ljos` document is a `.ljos` file
+    Given the file "Panel.ljos":
+      """qml
+      import Ljos.Ui
+
+      Item {
+          id: root
+
+          Rectangle {
+              id: card
+              width: 100
+          }
+      }
+      """
+    When the agent calls the tool "node_arrange" with:
+      """json
+      {"action": "component_extract", "doc": "Panel.ljos", "nodes": [{"id": "card"}], "name": "Card"}
+      """
+    Then the answer's "/component" is "Card.ljos"
+    And the file "Card.ljos" is:
+      """qml
+      import Ljos.Ui
+
+      Rectangle {
+          id: card
+          width: 100
+      }
+      """
+    And the file "Card.qml" does not exist
+
+  Scenario: A tap opens a `.ljos` document
+    Given the agent has called the tool "node_insert" with:
+      """json
+      {"doc": "Main.qml", "parent": {"id": "root"}, "text": "Loader { id: page }", "id": false}
+      """
+    When the agent calls the tool "state_edit" with:
+      """json
+      {"doc": "Main.qml", "action": "interaction", "trigger": {"id": "root"}, "open": "Badge.ljos", "navigator": {"id": "page"}}
+      """
+    Then the file "Main.qml" contains "onTapped: page.source = \"Badge.ljos\""
+
+  @disk
+  Scenario: An export starts at a `.ljos` document
+    Given the file "App.ljos":
+      """qml
+      import Ljos.Ui
+
+      Item {
+          Badge {}
+      }
+      """
+    And the studio tools are connected with the capabilities "inspect, mutate, fs"
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "App.ljos", "dry_run": true}
+      """
+    Then the answer's "/manifest/entry" is "App.ljos"
+    And the answer's "/manifest/run" is ["ljos", "run", "App.ljos", "--project", "."]
+
+  @disk
+  Scenario: An export refuses a `.ljos` file that does not parse
+    Given the file "Broken.ljos":
+      """qml
+      import Ljos.Ui
+
+      Item {
+      """
+    And the studio tools are connected with the capabilities "inspect, mutate, fs"
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "dry_run": true}
+      """
+    Then the agent is refused with "syntax"
+    And the refusal's message matches "`Broken.ljos` does not parse"

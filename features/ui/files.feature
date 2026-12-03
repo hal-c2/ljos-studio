@@ -58,6 +58,17 @@ Feature: A person edits the project's files in Studio's window
     Then the window shows the document "Main.qml"
     And the file editor shows no file
 
+  Scenario: A `.ljos` document opens in the designer too
+    Given the file "Badge.ljos":
+      """qml
+      import Ljos.Ui
+      Item {}
+      """
+    And Studio's window shows the project
+    When the person opens "Badge.ljos" in the files panel
+    Then the window shows the document "Badge.ljos"
+    And the file editor shows no file
+
   Scenario: A file with no edits held follows another program's save
     Given Studio's window shows the project
     And the person has opened "README.md" in the files panel

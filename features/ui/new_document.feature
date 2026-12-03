@@ -24,6 +24,19 @@ Feature: A person starts a document in Studio's window
     And the history lists "create"
     And the window shows the document "Page.qml"
 
+  Scenario: A name that says `.ljos` makes a document in Ljós's API
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      Item {}
+      """
+    And Studio's window shows the project
+    When the person enters "Page.ljos" as the new document's name
+    And the person clicks the button "New document"
+    Then the file "Page.ljos" says "import Ljos.Ui"
+    And the file "Page.ljos.qml" does not exist
+    And the window shows the document "Page.ljos"
+
   Scenario: The panel makes a functional block and opens it
     Given the file "Main.qml":
       """qml
@@ -98,6 +111,22 @@ Feature: A person starts a document in Studio's window
       """
     And Studio's window shows the project
     Then the window shows the document "Main.qml"
+
+  Scenario: A project whose entry is a `.ljos` file opens on it
+    Given the file "Main.ljos":
+      """qml
+      import Ljos.Ui
+
+      Item {}
+      """
+    And the file "Other.qml":
+      """qml
+      import QtQuick
+
+      Item {}
+      """
+    And Studio's window shows the project
+    Then the window shows the document "Main.ljos"
 
   Scenario: A project of several documents and no entry waits to be told which
     Given the file "Second.qml":
