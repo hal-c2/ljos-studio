@@ -197,6 +197,13 @@ Feature: A person edits variants and slots in Studio's window
   Scenario: The palette lists a block's slots
     Then the palette lists the slots "controls" of "Player"
 
+  Scenario: A search that finds only a project block does not say it found nothing
+    When the person searches the palette for "Player"
+    Then the palette offers "Player"
+    And the palette does not say "Nothing called \"Player\""
+    When the person searches the palette for "zzz"
+    Then the palette says "Nothing called \"zzz\""
+
   Scenario: A contribution to the selected block's slot
     Given an agent has called the tool "node_insert" with:
       """json

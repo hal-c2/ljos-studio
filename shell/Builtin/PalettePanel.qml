@@ -51,6 +51,10 @@ Panel {
     // shows its first few and the search reaches the rest.
     readonly property var assetsFound: workspace.assets.filter(a => a.name.toLowerCase().includes(needle))
     readonly property int assetsAtOnce: 24
+    // Whether the search finds anything at all: the project's blocks above
+    // the types and its pictures below them count as much as a type does.
+    readonly property bool found: groups.length > 0 || assetsFound.length > 0
+        || (workspace.palette || []).some(b => b.name.toLowerCase().includes(needle))
     // A string, which changes only when the list does: `toolkit` is a new
     // value at each publish, and rebuilding the buttons would drop a press.
     readonly property string toolkit: JSON.stringify(workspace.toolkit)
@@ -302,7 +306,7 @@ Panel {
             spacing: Spacing.xs
 
             Label {
-                visible: panel.groups.length === 0 && panel.needle !== ""
+                visible: !panel.found && panel.needle !== ""
                 width: parent.width
                 topPadding: Spacing.sm
                 horizontalAlignment: Text.AlignHCenter
