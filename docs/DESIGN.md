@@ -1023,7 +1023,7 @@ at d28e9440 it fails to resolve `ljos-web/theme` from its stage.
 | Field | Promise |
 |---|---|
 | `format`, `version`, `target` | `"ljos-site"`, `1`, `"web"`; a builder refuses anything else |
-| `entry` | the document the site mounts, a listed `.qml` |
+| `entry` | the document the site mounts, a listed `.ljos` or `.qml` |
 | `theme` | the `theme.json` Ljós reads for the entry, the nearest from its directory up to the project's, when there is one (carried, not yet applied) |
 | `files` | every file of the bundle with its size, and nothing else is in it; plain paths below the bundle, never `mocks/`, `.studio/` or `ljostypes.json`; no links, so a directory the project links to is listed again under the link's name |
 | `modules` | each of the project's modules (`module`) and its `qmldir`, both listed, each module once, and every listed qmldir that declares a module among them; every component a qmldir names is listed |

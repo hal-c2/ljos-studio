@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { compiledFirst, entryForQmlc, forQmlc, saidOf } from "./serve.mjs";
-import { entriesOf, firstEntry } from "./serve/entries.js";
+import { entriesOf, firstEntry, keptEntry } from "./serve/entries.js";
 
 test("with no alias, qmlc is shown the project as it is", () => {
   const files = { "App/Media/qmldir": "module App.Media\n", "mocks/App/Media/qmldir": "module App.Media\n", "Parts/qmldir": "module Parts\n# block Card 1.0 Card.qml\n" };
@@ -92,4 +92,14 @@ test("the preview starts at Main, in Ljós's API when it is written in it", () =
   assert.equal(firstEntry(["Card.ljos", "Main.qml"]), "Main.qml");
   assert.equal(firstEntry(["Card.ljos", "Other.qml"]), "Card.ljos");
   assert.equal(firstEntry([]), undefined);
+});
+
+test("the chosen entry stays chosen while the project still has it", () => {
+  assert.equal(keptEntry(["Card.qml", "Main.qml"], "Card.qml"), "Card.qml");
+  assert.equal(keptEntry(["Card.qml", "Main.qml"], ""), "Main.qml");
+});
+
+test("an entry a `.ljos` namesake replaced gives way to Main, not to the list's first", () => {
+  assert.equal(keptEntry(entriesOf(["Card.qml", "Main.qml", "Main.ljos"]), "Main.qml"), "Main.ljos");
+  assert.equal(keptEntry(entriesOf(["Card.qml"]), "Gone.qml"), "Card.qml");
 });
