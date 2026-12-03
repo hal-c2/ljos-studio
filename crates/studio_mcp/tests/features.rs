@@ -1147,6 +1147,41 @@ fn answer_has_entry(w: &mut StudioWorld, pointer: String, step: &Step) -> StepRe
         .ok_or_else(|| format!("`{pointer}` has no entry {want}: {got}"))
 }
 
+/// One entry of a list holds the docstring's fields with those values,
+/// whatever else it holds: a finding of Ljós's audit names its rule and its
+/// place, and says more in words that are Ljós's to choose.
+#[then(regex = r#"^the answer's "(/[^"]*)" has an entry with:$"#)]
+fn answer_has_entry_with(w: &mut StudioWorld, pointer: String, step: &Step) -> StepResult {
+    let mut want: Value = serde_json::from_str(&file_text(step)?)
+        .map_err(|e| format!("the docstring is no JSON: {e}"))?;
+    w.substitute(&mut want)?;
+    let got = at(w.answer()?, &pointer)?.clone();
+    entry_with(&got, &pointer, &want)
+}
+
+#[then(regex = r#"^the refusal's "(/[^"]*)" has an entry with:$"#)]
+fn refusal_has_entry_with(w: &mut StudioWorld, pointer: String, step: &Step) -> StepResult {
+    let mut want: Value = serde_json::from_str(&file_text(step)?)
+        .map_err(|e| format!("the docstring is no JSON: {e}"))?;
+    w.substitute(&mut want)?;
+    let error = w.refusal()?;
+    let got = at(&error, &pointer)?.clone();
+    entry_with(&got, &pointer, &want)
+}
+
+fn entry_with(got: &Value, pointer: &str, want: &Value) -> StepResult {
+    let fields = want
+        .as_object()
+        .ok_or_else(|| format!("the docstring is no object: {want}"))?;
+    let list = got
+        .as_array()
+        .ok_or_else(|| format!("`{pointer}` is not a list: {got}"))?;
+    list.iter()
+        .any(|entry| fields.iter().all(|(key, value)| entry.get(key) == Some(value)))
+        .then_some(())
+        .ok_or_else(|| format!("`{pointer}` has no entry with {want}: {got}"))
+}
+
 #[then(regex = r#"^the answer's "(/[^"]*)" is absent$"#)]
 fn answer_absent(w: &mut StudioWorld, pointer: String) -> StepResult {
     match w.answer()?.pointer(&pointer) {

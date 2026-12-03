@@ -24,6 +24,7 @@ pub mod modules;
 pub mod outline;
 pub mod place;
 pub mod preview;
+pub mod quality;
 pub mod review;
 pub mod scene3d;
 pub mod slots;

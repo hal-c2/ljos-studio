@@ -51,7 +51,7 @@ documents: export), `run` (start previews). They are granted at launch with
 | 19 | `preview_open` | Start a preview of a shell on a target (desktop, tablet, phone) or size with live or mocked state, its height the screen's or its content's (`fit`); on the open one, change size, fit or state in place | run |
 | 20 | `preview_state` | Read an object's state and a block's published state in the preview; set it when the block is mocked; hold an object in a state of its own (`show`); click, scroll, swipe, press keys or type first | run |
 | 21 | `preview_screenshot` | A PNG of the preview (≤ 1280 px), or its outline as text | inspect |
-| 22 | `preview_events` | Since a cursor: opened, reloaded (with ms), reload failed, logs, ended; or wait until its app rests saying something new (`wait_ms`, past `rests`), answering when it wakes next (`wake_in_ms`) and asking the app nothing meanwhile | inspect |
+| 22 | `preview_events` | Since a cursor: opened, reloaded (with ms), reload failed, logs, ended; or wait until its app rests saying something new (`wait_ms`, past `rests`), answering when it wakes next (`wake_in_ms`) and asking the app nothing meanwhile; `audit` runs Ljós's design audit first | inspect |
 | 23 | `export` | Write a bundle (`native` / `web`) or a deterministic screen-and-state deck (`pdf` / `pptx`) with a manifest, never mocks or `.studio/`; `build` makes the site with ljos-web | fs (`build` or writing `pdf`/`pptx`: run) |
 | 24 | `review` | Add, reply to, resolve, reopen, delete or list design review comments pinned on objects, kept in `.studio/` | inspect (writing: mutate) |
 | 25 | `node_arrange` | What a canvas gesture does: `geometry` (boxes, what a drag does, siblings), `place` (`record` writes into a state), `align`, `copy`, `paste`, `duplicate`, `remove`, `component_extract` (below), `wrap`, `unwrap`, `relayout`, `anchor`; each edit is one undo step, all or none | inspect; mutate to edit |
@@ -730,6 +730,36 @@ files: one that is not a file of the site is refused (`invalid_argument`,
 `build_target`). `open`, `ljos_web` and `qmlc` are a build's: without
 `build: true` they are refused (`needs_build`, `details.argument`) before
 anything is written, never ignored; `"open": false` too.
+
+### The design audit
+
+Ljós checks a running app against the rules its design docs give
+(`ljos_design::RULES`: target sizes, text contrast, names of controls…)
+with the app's own `app_audit`. Studio never runs it by itself, so an idle
+Studio does no work:
+
+- `preview_events` with `audit` (`current`: the app as it shows; `full`:
+  light and dark at both contrasts, larger text and a small window) runs
+  it on the open preview first. Its findings join `problems`, each with
+  `code` (the rule), `fix` (what to write instead) and, under `full`,
+  `points` (the looks it shows in), placed on the file, line and object
+  written there; `audit` counts them (`errors`, `warnings`, `hints`,
+  `more` it found than it listed, `not_checked` rules). The next reload
+  forgets them, as what was edited may have mended them. The window's
+  "Check design" does the same with `full`.
+- A web export runs it with `full` on the open preview of its `entry`,
+  dry runs too, before anything is written, and answers `design`. An
+  error stops it (`not_actionable`, `design_errors`, `details.design`);
+  warnings and hints never do. A project that ships anyway says
+  `"audit": "warn"` in its `ljos-page.json`, which only Studio reads: it
+  is never in the manifest's `page`, and a `page` an export writes keeps
+  it. With no preview of `entry` open the export goes on and says
+  `"checked": false` with `why`: starting an app is `preview_open`'s.
+
+DECISION: the static lints (`qml_lint`'s `i18n-*`, `decl-*`, colour
+literals) are not run here yet. They live in the authoring server's
+analysis, which Studio does not link; the runtime audit covers the rules
+that need the app running, which a lint of the text cannot.
 
 `build: true` (needs `run`) builds the site from the bundle it just wrote
 into `<out>-site` (`build/web-site`) and serves it on this machine over

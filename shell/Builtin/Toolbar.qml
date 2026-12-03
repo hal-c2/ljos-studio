@@ -167,6 +167,19 @@ ToolBar {
                     checked = Qt.binding(() => mocked)
                 }
             }
+            // Ljós's design audit of what the canvas runs, in every look it
+            // has: its findings join the problems until the next edit, so
+            // the left panels open on them.
+            TextButton {
+                text: "Check design"
+                Accessible.name: text
+                Accessible.description: "Check contrast, target sizes and names in light and dark"
+                enabled: bar.preview !== null
+                onClicked: {
+                    bar.workspace.dispatch("preview_events", {audit: "full"})
+                    bar.leftOpen = true
+                }
+            }
             // Studio's own look: the canvas shows the app as the app has it.
             IconButton {
                 icon_: Colors.dark ? "sun" : "moon"

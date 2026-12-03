@@ -33,6 +33,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::{Studio, assets, blocks, lock, preview};
+use studio_core::quality::{self, Gate};
 
 /// The manifest's name, at the bundle's root.
 pub const MANIFEST: &str = "ljos-bundle.json";
@@ -232,6 +233,10 @@ pub struct Page {
     // The picture a shared link shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    // `warn`: the design audit's errors do not stop a web export (default
+    // `block`). Studio's, never the manifest's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit: Option<Gate>,
 }
 
 impl Page {
@@ -358,6 +363,10 @@ struct ExportOut {
     /// What `build` found, or built and where it is served.
     #[serde(skip_serializing_if = "Option::is_none")]
     build: Option<BuildOut>,
+    /// For the web: what the design audit found, which stops an export at
+    /// an error unless `ljos-page.json` says `"audit": "warn"`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    design: Option<DesignOut>,
 }
 
 #[derive(Serialize, JsonSchema, Default)]
@@ -750,7 +759,12 @@ fn plan(
         let page = match page {
             Some(page) => Some(page.clone()),
             None => site_page(root, &files)?,
-        };
+        }
+        // How Studio exports it is no part of what the site shows.
+        .map(|page| Page {
+            audit: None,
+            ..page
+        });
         let (files, left_out) = reached(root, files, left_out, theme.as_deref(), page.as_ref())?;
         (files, left_out, page)
     } else {
@@ -1954,7 +1968,37 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
             }
         }
     }
-    let mut manifest = plan(&root, &studio, &a.entry, a.target, a.page.as_ref())?;
+    // A page given keeps the gate the project's file set, unless it sets
+    // its own: writing a title must not turn the check back on.
+    let saved_gate = web.then(|| saved_gate(&root)).flatten();
+    let page = a.page.clone().map(|page| Page {
+        audit: page.audit.or(saved_gate),
+        ..page
+    });
+    let gate = page
+        .as_ref()
+        .and_then(|p| p.audit)
+        .or(saved_gate)
+        .unwrap_or_default();
+    // Checked before anything is written, a dry run too: it says what the
+    // export would refuse.
+    let design = web.then(|| design_check(&studio, &a.entry, gate));
+    if let Some(design) = &design
+        && design.blocks()
+    {
+        let errors = design.errors;
+        return Err(SurfaceError::new(
+            ErrorCode::NotActionable,
+            format!(
+                "the design audit found {errors} error{} in `{}`: mend {}, or set `\"audit\": \"warn\"` in `{SITE_PAGE}` to export anyway",
+                if errors == 1 { "" } else { "s" },
+                a.entry,
+                if errors == 1 { "it" } else { "them" },
+            ),
+        )
+        .with_details(json!({ "kind": "design_errors", "design": design })));
+    }
+    let mut manifest = plan(&root, &studio, &a.entry, a.target, page.as_ref())?;
     let out = out_dir(&root, a.out.as_deref(), a.target)?;
     let path = root.join(&out);
     let replaces = holds_bundle(&path);
@@ -2006,7 +2050,7 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
         // Saved once the bundle is, so an export whose bundle is not written
         // leaves the project's page as it was. A build that fails after
         // leaves it saved, as it leaves the bundle that holds it written.
-        if let Some(page) = &a.page {
+        if let Some(page) = &page {
             let mut text = serde_json::to_string_pretty(page).expect("a page is JSON");
             text.push('\n');
             let saved = studio
@@ -2028,6 +2072,7 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
                     replaces,
                     ms: studio_core::preview::ms(studio.timer.now().saturating_sub(started)),
                     build: None,
+                    design: design.clone(),
                 };
                 return Err(with_export(e, &export));
             }
@@ -2078,6 +2123,7 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
                     replaces,
                     ms,
                     build: None,
+                    design: design.clone(),
                 };
                 let mut e = with_export(e, &export);
                 // Only the build failed: the export, and the page with it,
@@ -2114,7 +2160,109 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
         replaces,
         ms,
         build,
+        design,
     })
+}
+
+/// The gate `ljos-page.json` sets, read on its own: a page that does not
+/// parse is refused where the export reads it whole.
+fn saved_gate(root: &Path) -> Option<Gate> {
+    let text = fs::read_to_string(root.join(SITE_PAGE)).ok()?;
+    let page: serde_json::Value = serde_json::from_str(&text).ok()?;
+    serde_json::from_value(page.get("audit")?.clone()).ok()
+}
+
+/// Ljós's design audit of `entry` as a web export sees it: in light and
+/// dark, at both contrasts, with larger text and in a small window. It runs
+/// on the preview that shows `entry`; with none open the export goes on and
+/// says it was not checked, as starting an app is `preview_open`'s to do.
+fn design_check(studio: &Studio, entry: &str, gate: Gate) -> DesignOut {
+    let entry = studio
+        .session
+        .store()
+        .resolved(entry)
+        .unwrap_or_else(|_| entry.to_owned());
+    let mut previews = preview::caught_up(&studio.previews);
+    let shows = previews.open.as_ref().is_some_and(|open| open.doc == entry);
+    if !shows {
+        return DesignOut::unchecked(
+            gate,
+            format!("no preview of `{entry}` is open: open one to check its design before it ships"),
+        );
+    }
+    match previews.audit(quality::FULL) {
+        Ok(audit) => DesignOut::of(audit, gate),
+        Err(e) => DesignOut::unchecked(gate, e.to_string()),
+    }
+}
+
+/// What the design audit found in a web export's entry.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+pub struct DesignOut {
+    /// False when no audit ran: `why` says what is missing.
+    pub checked: bool,
+    /// `block`: errors stop the export; `warn`, from `ljos-page.json`:
+    /// they are only listed.
+    pub gate: Gate,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matrix: Option<String>,
+    pub errors: usize,
+    pub warnings: usize,
+    pub hints: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    pub findings: Vec<quality::Finding>,
+    /// How many more it found than it listed.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[schemars(default)]
+    pub more: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    pub not_checked: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+impl DesignOut {
+    fn of(audit: &quality::Audit, gate: Gate) -> Self {
+        Self {
+            checked: true,
+            gate,
+            matrix: Some(audit.matrix.clone()),
+            errors: audit.count("error"),
+            warnings: audit.count("warning"),
+            hints: audit.count("hint"),
+            findings: audit.findings.clone(),
+            more: audit.left_out,
+            not_checked: audit.not_checked.clone(),
+            why: None,
+        }
+    }
+
+    fn unchecked(gate: Gate, why: String) -> Self {
+        Self {
+            checked: false,
+            gate,
+            matrix: None,
+            errors: 0,
+            warnings: 0,
+            hints: 0,
+            findings: Vec::new(),
+            more: 0,
+            not_checked: Vec::new(),
+            why: Some(why),
+        }
+    }
+
+    /// Whether it stops the export. An unlisted error (`more`) is counted
+    /// in none of these, so a gate that sees no error listed lets it go.
+    fn blocks(&self) -> bool {
+        self.gate == Gate::Block && self.errors > 0
+    }
 }
 
 fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, SurfaceError> {
@@ -2212,6 +2360,7 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
             replaces,
             ms,
             build: None,
+            design: None,
         });
     }
 
@@ -2283,6 +2432,7 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
             replaces,
             ms,
             build: None,
+            design: None,
         })
     }
 }

@@ -187,8 +187,13 @@ pub(crate) struct Previews {
     pub dropped: bool,
     /// One dropped was placed, so an applied reload can't say it is gone.
     dropped_placed: bool,
-    /// Counts changes to `problems` and `dropped`.
+    /// Counts changes to `problems`, `dropped` and `design`.
     pub problems_seq: u64,
+    /// What Ljós's design audit last found in the open preview, when it
+    /// was asked since the last reload: a reload can change any of it, and
+    /// nothing audits again by itself (an idle Studio does no work), so a
+    /// reload forgets it and the panel offers the check again.
+    pub design: Option<studio_core::quality::Audit>,
     /// Counts the previews that ended, for a call to see that it ended one.
     pub ends: u64,
     /// Each of `problems` with the text of its line when it was told, or
@@ -415,6 +420,7 @@ impl Previews {
             dropped: false,
             dropped_placed: false,
             problems_seq: 0,
+            design: None,
             ends: 0,
             held: Vec::new(),
             root: None,
@@ -610,6 +616,7 @@ impl Previews {
     /// that, as the last good text runs on, with only its own failure for
     /// why the new text does not show.
     fn start_problems(&mut self, failed: Option<LogLine>, lines: &[LogLine]) {
+        self.forget_design();
         // As the held ones below: what had no text to change goes.
         if failed.is_none() && !self.dropped_placed {
             self.forget_dropped();
@@ -796,6 +803,26 @@ impl Previews {
         }
     }
 
+    /// Runs Ljós's design audit on the open preview under `matrix` and
+    /// keeps what it found among the problems until the next reload.
+    pub fn audit(&mut self, matrix: &str) -> Result<&studio_core::quality::Audit, PreviewError> {
+        let open = self.open.as_mut().ok_or(PreviewError::NotOpen)?;
+        let answer = match open.host.audit(matrix) {
+            Ok(answer) => answer,
+            Err(e @ (PreviewError::Ended(_) | PreviewError::NotOpen)) => return Err(self.failed(e)),
+            Err(e) => return Err(e),
+        };
+        let audit = studio_core::quality::Audit::read(matrix, &answer, self.root.as_deref());
+        self.problems_seq += 1;
+        Ok(self.design.insert(audit))
+    }
+
+    fn forget_design(&mut self) {
+        if self.design.take().is_some() {
+            self.problems_seq += 1;
+        }
+    }
+
     /// Ends the preview, however it came to: no preview runs, so nothing is
     /// wrong in one. The preview that was open is the caller's to close.
     pub fn end(&mut self) -> Option<Open> {
@@ -807,6 +834,7 @@ impl Previews {
             self.problems.clear();
             self.problems_seq += 1;
         }
+        self.forget_design();
         let open = self.open.take();
         self.ends += u64::from(open.is_some());
         open

@@ -599,6 +599,18 @@ pub trait PreviewHost: Send {
         })
     }
 
+    /// Ljós's design audit of what the preview shows, under `matrix`
+    /// (`quality::CURRENT`, `quality::FULL` or points), as `app_audit`
+    /// answers it: the app puts each setting in and back between frames,
+    /// so it shows as it did. A host whose runtime has no audit refuses.
+    fn audit(&mut self, matrix: &str) -> Result<serde_json::Value, PreviewError> {
+        let _ = matrix;
+        Err(PreviewError::Refused {
+            code: "unsupported".to_owned(),
+            message: "this preview has no design audit".to_owned(),
+        })
+    }
+
     /// Whether `appearance` can switch it: asked before a preview ends for
     /// another, so one the next cannot show ends nothing.
     fn switches_appearance(&self) -> bool {

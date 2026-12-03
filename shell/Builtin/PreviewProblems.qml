@@ -1,6 +1,7 @@
 // What is wrong in the running preview: a count, and on a click the warnings
-// and errors its last reload (or the app since) logged, each on the object
-// written on its line. Choosing one shows and previews its document and
+// and errors its last reload (or the app since) logged, and what a design
+// check found (each with its rule's `code`), each on the object written on
+// its line. Choosing one shows and previews its document and
 // selects that object, the `node_select` an agent makes. The list is the workspace's
 // `problems`, kept by Studio: it empties as each problem is fixed, so the
 // panel keeps only whether the person opened it. It comes and goes as they
@@ -37,6 +38,12 @@ Pane {
         if (p.file === undefined || p.file === "")
             return ""
         return p.line > 0 ? p.file + ":" + p.line : p.file
+    }
+
+    // What a row is read as: a design finding says its rule.
+    function said(p) {
+        const code = p.code ?? ""
+        return p.severity + (code === "" ? "" : " (" + code + ")") + ": " + p.message
     }
 
     function go(p) {
@@ -136,7 +143,7 @@ Pane {
                 rightPadding: Spacing.sm
                 enabled: (modelData.node ?? "") !== "" || (modelData.file ?? "") !== ""
                 onClicked: panel.go(modelData)
-                Accessible.name: modelData.severity + ": " + modelData.message + (panel.where(modelData) === "" ? "" : ", " + panel.where(modelData))
+                Accessible.name: panel.said(modelData) + (panel.where(modelData) === "" ? "" : ", " + panel.where(modelData))
                 // Where a click goes, as the person knows it: the node's id is
                 // Studio's own.
                 ToolTip.visible: hovered && panel.where(modelData) !== ""
@@ -151,7 +158,8 @@ Pane {
                         implicitWidth: Spacing.xs
                         implicitHeight: Spacing.xs
                         radius: width / 2
-                        color: row.modelData.severity === "error" ? Colors.danger : Colors.warning
+                        color: row.modelData.severity === "error" ? Colors.danger
+                            : row.modelData.severity === "hint" ? Colors.textMuted : Colors.warning
                         Layout.alignment: Qt.AlignTop
                         Layout.topMargin: Spacing.xxs * 2
                     }
@@ -165,6 +173,15 @@ Pane {
                             wrapMode: Text.Wrap
                             font.pixelSize: Typography.captionSize
                             color: Colors.text
+                            Layout.fillWidth: true
+                        }
+                        // What the rule says to write instead.
+                        Label {
+                            visible: text !== ""
+                            text: row.modelData.fix ?? ""
+                            wrapMode: Text.Wrap
+                            font.pixelSize: Typography.captionSize
+                            color: Colors.textMuted
                             Layout.fillWidth: true
                         }
                         Label {
