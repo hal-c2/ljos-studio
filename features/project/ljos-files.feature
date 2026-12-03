@@ -189,6 +189,13 @@ Feature: A project's `.ljos` files are documents beside its `.qml` files
       module App.Timer
       # block Countdown 1.0 Countdown.ljos
       """
+    When the agent calls the tool "blocks_list" with:
+      """json
+      {"search": "Countdown"}
+      """
+    Then the answer's "/blocks/0/name" is "Countdown"
+    And the answer's "/blocks/0/module" is "App.Timer"
+    And the answer's "/blocks/0/inputs/0/name" is "seconds"
 
   Scenario: A component taken out of a `.ljos` document is a `.ljos` file
     Given the file "Panel.ljos":
@@ -332,10 +339,12 @@ Feature: A project's `.ljos` files are documents beside its `.qml` files
       """json
       {"doc": "Badge.ljos", "search": "row"}
       """
-    Then the answer's "/types" has 1 entries
+    Then the answer's "/types" has 2 entries
     And the answer's "/types/0/module" is "Ljos.Layout"
     And the answer's "/types/0/imported" is false
     And the answer's "/types/0/types/0" is "Row"
+    And the answer's "/types/1/module" is "Ljos.Controls"
+    And the answer's "/types/1/types/0" is "DayOfWeekRow"
 
   Scenario: Items wrapped in a `.ljos` document are arranged by Ljós's Row
     Given the file "Card.ljos":
@@ -380,17 +389,17 @@ Feature: A project's `.ljos` files are documents beside its `.qml` files
       """
 
   @disk
-  Scenario: A web export holds every `.ljos` file, and is refused one the web has no face for
+  Scenario: A web export holds every `.ljos` file and imports Ljós's modules from ljos-web
     A site holds all of a project's code, a file no document uses as well
     (`Main.qml` here uses no `Badge`), so each file's modules must be on the
-    web, whether or not the site is built; the ljos-web Studio is checked
-    against has no `Ljos.Ui` yet.
+    web, whether or not the site is built; ljos-web has `Ljos.Ui`.
     Given the studio tools are connected with the capabilities "inspect, mutate, fs"
     When the agent calls the tool "export" with:
       """json
       {"entry": "Main.qml", "target": "web", "dry_run": true, "build": false}
       """
-    Then the agent is refused with "unsupported"
-    And the refusal's "/details/kind" is "no_web_face"
-    And the refusal's "/details/modules" is ["Ljos.Ui"]
-    And the refusal's "/details/docs" is ["Badge.ljos"]
+    Then the answer's "/manifest/imports" is ["Ljos.Ui", "QtQuick"]
+    And the answer's "/manifest/files" has the entry:
+      """json
+      {"path": "Badge.ljos", "bytes": 106}
+      """
