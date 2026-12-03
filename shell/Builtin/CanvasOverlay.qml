@@ -14,6 +14,11 @@
 // them; a drag on one scales each member's place and size, and the drop is
 // one `place`, one undo step.
 //
+// Alt held over the canvas measures: from the selection to the sibling under
+// the pointer, or to the edges of what holds it. A drag also snaps to the gap
+// two siblings in line with it already leave, and shows both gaps. Both are
+// drawn from what the pointer last did, so a pointer at rest draws nothing new.
+//
 // Everything here is in the document's logical pixels times `zoom`.
 import QtQuick
 import QtQuick.Controls
@@ -57,6 +62,21 @@ MouseArea {
     property real guideY: -1
     property var snapXs: []
     property var snapYs: []
+    // The gaps a drag snapped to, as lines: [{x, y, width, height, value}],
+    // a line being one pixel wide across or down.
+    property var gapLines: []
+    readonly property string gapsSaid: gapLines.map(l => l.value).join(", ")
+
+    // Alt is held over the canvas at rest: the distances from the selection
+    // to what is under `measuredAt` are drawn.
+    property bool measuring: false
+    property point measuredAt: Qt.point(-1, -1)
+    // Where the pointer last rested, so Alt pressed with a still pointer
+    // measures from there.
+    property point hoverAt: Qt.point(-1, -1)
+    readonly property var measures: measuring && mode === "" && !playing && ghost === null
+        ? distancesOf(nodes, measuredAt, siblings, parentBox) : []
+    readonly property string measured: measures.map(m => m.value).join(", ")
     readonly property bool dragging: mode !== ""
 
     // The one selected object of a 3D scene, with what draws its arrows.
@@ -147,7 +167,8 @@ MouseArea {
             // Only a press can start the drag that snaps to them, and each
             // sibling is a read of the running app: a selection made anywhere
             // but on the canvas does not wait for them.
-            without_siblings: mode === "",
+            // Alt measures to them too.
+            without_siblings: mode === "" && !measuring,
             within: mode === "drawing"
         })
     }
@@ -267,7 +288,11 @@ MouseArea {
     }
 
     function around() {
-        const shown = nodes.filter(n => n.window !== undefined)
+        return boxAround(nodes)
+    }
+
+    function boxAround(list) {
+        const shown = list.filter(n => n.window !== undefined)
         if (shown.length === 0)
             return null
         const left = Math.min(...shown.map(n => n.window.x))
@@ -305,6 +330,80 @@ MouseArea {
                 return i
         }
         return -1
+    }
+
+    function holds(box, at) {
+        return at.x >= box.x && at.x <= box.x + box.width && at.y >= box.y && at.y <= box.y + box.height
+    }
+
+    // A line across from `from` to `to` at `y`, or down at `x`, saying its
+    // length.
+    function across(from, to, y) {
+        return {x: from, y: y, width: to - from, height: 0, value: Math.round(to - from)}
+    }
+
+    function down(from, to, x) {
+        return {x: x, y: from, width: 0, height: to - from, value: Math.round(to - from)}
+    }
+
+    // Where two spans meet, or else the first one's middle: where a line
+    // between two boxes is drawn.
+    function between(a0, a1, b0, b1) {
+        const from = Math.max(a0, b0)
+        const to = Math.min(a1, b1)
+        return from < to ? (from + to) / 2 : (a0 + a1) / 2
+    }
+
+    // The distances from the selection to the sibling under `at`, or to the
+    // inside of what holds it: what a person holding Alt reads off. Each
+    // is a line saying its length, left, right, top and bottom in that order.
+    function distancesOf(list, at, sibs, parent) {
+        const s = boxAround(list)
+        if (s === null)
+            return []
+        let t = null
+        for (const sib of sibs) {
+            // The smallest under the pointer is the one the person sees.
+            if (holds(sib.window, at) && (t === null || sib.window.width * sib.window.height < t.width * t.height))
+                t = sib.window
+        }
+        if (t === null)
+            t = parent
+        if (t === null)
+            return []
+        const sr = s.x + s.width
+        const sb = s.y + s.height
+        const tr = t.x + t.width
+        const tb = t.y + t.height
+        if (t.x <= s.x && t.y <= s.y && tr >= sr && tb >= sb) {
+            const cx = s.x + s.width / 2
+            const cy = s.y + s.height / 2
+            return [across(t.x, s.x, cy), across(sr, tr, cy), down(t.y, s.y, cx), down(sb, tb, cx)]
+        }
+        const out = []
+        const y = between(s.y, sb, t.y, tb)
+        const x = between(s.x, sr, t.x, tr)
+        if (t.x >= sr)
+            out.push(across(sr, t.x, y))
+        else if (s.x >= tr)
+            out.push(across(tr, s.x, y))
+        if (t.y >= sb)
+            out.push(down(sb, t.y, x))
+        else if (s.y >= tb)
+            out.push(down(tb, s.y, x))
+        return out
+    }
+
+    function measure(on) {
+        if (on === measuring)
+            return
+        measuring = on
+        if (on) {
+            measuredAt = hoverAt
+            // A selection's read leaves its siblings out until they are asked.
+            if (siblings.length === 0 && nodes.length > 0)
+                refetch()
+        }
     }
 
     function inside(x, y) {
@@ -458,19 +557,84 @@ MouseArea {
         return best
     }
 
+    // Where `moved` would leave the gap two siblings in line with it leave,
+    // along one axis: between the two at even gaps, or after or before them
+    // at theirs. The nearest within reach, with the pairs of boxes whose
+    // gaps it shows; null is the moved box.
+    function snapGap(moved, horizontal) {
+        const reach = snapReach / zoom
+        const start = b => horizontal ? b.x : b.y
+        const size = b => horizontal ? b.width : b.height
+        const from = horizontal ? moved.y : moved.x
+        const to = from + (horizontal ? moved.height : moved.width)
+        // Only those the moved box is in line with: a gap to one above it is
+        // not one a person sees across.
+        const line = siblings.map(s => s.window).filter(b => {
+            const b0 = horizontal ? b.y : b.x
+            const b1 = b0 + (horizontal ? b.height : b.width)
+            return b0 < to && b1 > from
+        })
+        line.sort((p, q) => start(p) - start(q))
+        const length = size(moved)
+        let best = {by: 0, off: reach + 1, pairs: []}
+        const consider = (at, pairs) => {
+            const off = Math.abs(at - start(moved))
+            if (off <= reach && off < best.off)
+                best = {by: at - start(moved), off: off, pairs: pairs}
+        }
+        for (let i = 0; i + 1 < line.length; ++i) {
+            const a = line[i]
+            const b = line[i + 1]
+            const gap = start(b) - (start(a) + size(a))
+            if (gap < 0)
+                continue
+            if (gap >= length)
+                consider(start(a) + size(a) + (gap - length) / 2, [[a, null], [null, b]])
+            consider(start(b) + size(b) + gap, [[a, b], [b, null]])
+            consider(start(a) - gap - length, [[null, a], [a, b]])
+        }
+        return best
+    }
+
+    // The lines of the gaps `pairs` names, once `moved` is where it snapped.
+    function gapLinesOf(pairs, moved, horizontal) {
+        return pairs.map(([p, q]) => {
+            const a = p === null ? moved : p
+            const b = q === null ? moved : q
+            return horizontal
+                ? across(a.x + a.width, b.x, between(a.y, a.y + a.height, b.y, b.y + b.height))
+                : down(a.y + a.height, b.y, between(a.x, a.x + a.width, b.x, b.x + b.width))
+        })
+    }
+
     function dragMove(dx, dy, free) {
         const box = startBox
         const moved = {x: box.x + dx, y: box.y + dy, width: box.width, height: box.height}
         let sx = {by: 0, at: -1}
         let sy = {by: 0, at: -1}
+        let gx = []
+        let gy = []
         if (!free) {
             sx = snap([moved.x, moved.x + moved.width / 2, moved.x + moved.width], snapXs)
             sy = snap([moved.y, moved.y + moved.height / 2, moved.y + moved.height], snapYs)
+            // An even gap wins over an edge only when it is nearer: both
+            // are within reach, and the nearer is what the hand meant.
+            const ex = snapGap(moved, true)
+            if (ex.pairs.length > 0 && ex.off < (sx.off === undefined ? Infinity : sx.off)) {
+                sx = {by: ex.by, at: -1}
+                gx = ex.pairs
+            }
+            const ey = snapGap(moved, false)
+            if (ey.pairs.length > 0 && ey.off < (sy.off === undefined ? Infinity : sy.off)) {
+                sy = {by: ey.by, at: -1}
+                gy = ey.pairs
+            }
         }
         moved.x += sx.by
         moved.y += sy.by
         guideX = sx.at
         guideY = sy.at
+        gapLines = gapLinesOf(gx, moved, true).concat(gapLinesOf(gy, moved, false))
         ghost = moved
     }
 
@@ -681,6 +845,7 @@ MouseArea {
         mode = ""
         guideX = -1
         guideY = -1
+        gapLines = []
         if (wrote)
             dropping = true
         else
@@ -708,6 +873,7 @@ MouseArea {
         mode = ""
         guideX = -1
         guideY = -1
+        gapLines = []
         endDrop(false)
     }
 
@@ -874,6 +1040,7 @@ MouseArea {
 
     onPressed: (mouse) => {
         forceActiveFocus()
+        measure(false)
         endDrop(true)
         if (playing) {
             pressedAt = Qt.point(mouse.x, mouse.y)
@@ -923,6 +1090,11 @@ MouseArea {
         if (playing)
             return
         if (mode === "") {
+            hoverAt = Qt.point(mouse.x / zoom, mouse.y / zoom)
+            const alt = (mouse.modifiers & Qt.AltModifier) !== 0
+            if (alt)
+                measuredAt = hoverAt
+            measure(alt)
             const at = handleAt(mouse.x, mouse.y)
             hoverCursor = at >= 0 ? cursors[at]
                 : (arrowAt(mouse.x, mouse.y) >= 0 ? Qt.SizeAllCursor
@@ -1030,6 +1202,7 @@ MouseArea {
         dropBand()
         endDrag(false)
     }
+    onExited: measure(false)
 
     // Text is written on the object it belongs to, as a person expects of text.
     onDoubleClicked: if (!playing && drawing === "") editSelected()
@@ -1121,6 +1294,13 @@ MouseArea {
             event.accepted = event.key !== Qt.Key_Escape && playKey(event)
             return
         }
+        // Alt alone measures from where the pointer rests; it is not
+        // taken, so whatever else Alt is for still has it.
+        if (event.key === Qt.Key_Alt) {
+            measure(true)
+            event.accepted = false
+            return
+        }
         if (event.key === Qt.Key_Escape && drawing !== "") {
             drawn()
             event.accepted = true
@@ -1151,6 +1331,12 @@ MouseArea {
             workspace.dispatch("node_arrange", {action: "remove", doc: workspace.doc, nodes: selectedHandles()})
         else
             event.accepted = false
+    }
+
+    Keys.onReleased: (event) => {
+        if (event.key === Qt.Key_Alt)
+            measure(false)
+        event.accepted = false
     }
 
     Connections {
@@ -1494,6 +1680,63 @@ MouseArea {
         width: overlay.width
         height: 1
         color: Colors.danger
+    }
+
+    // The gaps a drag snapped to, each saying its length.
+    Repeater {
+        model: overlay.gapLines
+        delegate: Item {
+            required property var modelData
+            objectName: "gapLine"
+            x: modelData.x * overlay.zoom
+            y: modelData.y * overlay.zoom
+            width: Math.max(1, modelData.width * overlay.zoom)
+            height: Math.max(1, modelData.height * overlay.zoom)
+            Rectangle {
+                anchors.fill: parent
+                color: Colors.danger
+            }
+            Label {
+                x: modelData.height === 0 ? (parent.width - width) / 2 : Spacing.xxs
+                y: modelData.height === 0 ? -height - Spacing.xxs : (parent.height - height) / 2
+                text: modelData.value
+                color: Colors.danger
+                font.pixelSize: Typography.captionSize
+            }
+        }
+    }
+
+    // What Alt measures, each line saying its length.
+    Repeater {
+        model: overlay.measures
+        delegate: Item {
+            required property var modelData
+            objectName: "distance"
+            x: modelData.x * overlay.zoom
+            y: modelData.y * overlay.zoom
+            width: Math.max(1, modelData.width * overlay.zoom)
+            height: Math.max(1, modelData.height * overlay.zoom)
+            Rectangle {
+                anchors.fill: parent
+                color: Colors.danger
+            }
+            Rectangle {
+                id: tag
+                x: modelData.height === 0 ? (parent.width - width) / 2 : Spacing.xxs
+                y: modelData.height === 0 ? Spacing.xxs : (parent.height - height) / 2
+                width: said.implicitWidth + 2 * Spacing.xxs
+                height: said.implicitHeight
+                radius: 2
+                color: Colors.danger
+                Label {
+                    id: said
+                    anchors.centerIn: parent
+                    text: modelData.value
+                    color: Colors.surface
+                    font.pixelSize: Typography.captionSize
+                }
+            }
+        }
     }
 
     TextArea {

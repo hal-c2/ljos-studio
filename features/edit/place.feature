@@ -233,6 +233,66 @@ Feature: Objects are placed by the tools a canvas drag drops through
       """
     Then the file "Three.qml" contains "id: b; x: 50;"
 
+  @preview
+  Scenario: Distributing with a spacing sets each gap and keeps the first
+    Given the file "Three.qml":
+      """qml
+      import QtQuick
+
+      Item {
+          id: root
+          width: 400; height: 300
+          Rectangle { id: a; x: 0; y: 0; width: 10; height: 10 }
+          Rectangle { id: b; x: 20; y: 0; width: 10; height: 10 }
+          Rectangle { id: c; x: 100; y: 0; width: 10; height: 10 }
+      }
+      """
+    And the studio tools are connected with the capabilities "inspect, mutate, run"
+    And the agent has called the tool "preview_open" with:
+      """json
+      {"doc": "Three.qml", "size": {"width": 400, "height": 300}}
+      """
+    When the agent calls the tool "node_arrange" with:
+      """json
+      {"action": "align", "doc": "Three.qml", "nodes": [{"id": "c"}, {"id": "b"}, {"id": "a"}], "align": "distribute_h", "spacing": 15}
+      """
+    Then the file "Three.qml" contains "id: a; x: 0;"
+    And the file "Three.qml" contains "id: b; x: 25;"
+    And the file "Three.qml" contains "id: c; x: 50;"
+    And the history has 1 entry
+
+  @preview
+  Scenario: Two objects distribute when a spacing is given
+    Given the file "Three.qml":
+      """qml
+      import QtQuick
+
+      Item {
+          id: root
+          width: 400; height: 300
+          Rectangle { id: a; x: 0; y: 0; width: 10; height: 10 }
+          Rectangle { id: c; x: 100; y: 0; width: 10; height: 10 }
+      }
+      """
+    And the studio tools are connected with the capabilities "inspect, mutate, run"
+    And the agent has called the tool "preview_open" with:
+      """json
+      {"doc": "Three.qml", "size": {"width": 400, "height": 300}}
+      """
+    When the agent calls the tool "node_arrange" with:
+      """json
+      {"action": "align", "doc": "Three.qml", "nodes": [{"id": "a"}, {"id": "c"}], "align": "distribute_h", "spacing": 8}
+      """
+    Then the file "Three.qml" contains "id: c; x: 18;"
+
+  Scenario: A spacing on a line-up is refused
+    Given the studio tools are connected
+    When the agent calls the tool "node_arrange" with:
+      """json
+      {"action": "align", "doc": "Main.qml", "nodes": [{"id": "a"}, {"id": "b"}], "align": "top", "spacing": 10}
+      """
+    Then the agent is refused with "invalid_argument"
+
   Scenario: Duplicating gives the copy new ids and a place beside the original
     Given the studio tools are connected
     When the agent calls the tool "node_arrange" with:

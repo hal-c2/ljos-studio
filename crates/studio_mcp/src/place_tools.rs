@@ -114,7 +114,7 @@ struct ArrangeArgs {
     /// For `wrap`.
     #[serde(rename = "in")]
     wrap_in: Option<Wrap>,
-    /// For `wrap`.
+    /// For `wrap`; for `align` `distribute_h`/`distribute_v`, the gap to leave: the first stays and the rest follow.
     spacing: Option<f64>,
     /// For `wrap` in a Grid.
     columns: Option<u32>,
@@ -255,6 +255,7 @@ struct AlignArgs {
     doc: String,
     nodes: Vec<Address>,
     align: Align,
+    spacing: Option<f64>,
     generation: Option<u64>,
     record: Option<RecordInto>,
     dry_run: bool,
@@ -627,9 +628,24 @@ fn place_many(
 }
 
 fn align(studio: &mut Studio, a: &AlignArgs) -> Result<ManyOut, SurfaceError> {
-    if a.align.distributes() && a.nodes.len() < 3 {
+    if a.spacing.is_some() && !a.align.distributes() {
         return Err(SurfaceError::invalid_argument(
-            "distributing takes three objects or more: the outer two stay and those between move",
+            "`spacing` is for `distribute_h` and `distribute_v`: lining up leaves no gap to set",
+        ));
+    }
+    if a.spacing.is_some_and(|gap| !gap.is_finite()) {
+        return Err(SurfaceError::invalid_argument("`spacing` is a number of pixels"));
+    }
+    // With a gap given, two are enough: the first stays and the second
+    // follows it. Without one the outer two stay, so a third is needed.
+    if a.align.distributes() && a.spacing.is_none() && a.nodes.len() < 3 {
+        return Err(SurfaceError::invalid_argument(
+            "distributing takes three objects or more: the outer two stay and those between move; with `spacing`, two",
+        ));
+    }
+    if a.align.distributes() && a.nodes.len() < 2 {
+        return Err(SurfaceError::invalid_argument(
+            "distributing takes two objects or more",
         ));
     }
     let found = geometry(
@@ -654,7 +670,10 @@ fn align(studio: &mut Studio, a: &AlignArgs) -> Result<ManyOut, SurfaceError> {
         boxes.push(window);
         locals.push(local);
     }
-    let moves = place::aligned(&boxes, a.align, found.parent);
+    let moves = match a.spacing {
+        Some(gap) => place::spaced(&boxes, a.align == Align::DistributeH, gap),
+        None => place::aligned(&boxes, a.align, found.parent),
+    };
     let places: Vec<(Address, Wanted)> = found
         .nodes
         .iter()
@@ -1005,6 +1024,7 @@ fn arrange(studio: &mut Studio, a: ArrangeArgs) -> Result<ArrangeOut, SurfaceErr
                     doc,
                     nodes,
                     align: how,
+                    spacing: a.spacing,
                     generation,
                     record: a.record,
                     dry_run: a.dry_run,

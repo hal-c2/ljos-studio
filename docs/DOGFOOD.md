@@ -353,9 +353,10 @@ whether the feature exists.
 | Feature | Answer | Items |
 |---|---|---|
 | Resize handles | yes | D1 fixed |
-| Snapping and guides | yes; Ctrl turns snapping off | D1 fixed |
+| Snapping and guides | yes; Ctrl turns snapping off; a drag snaps to the gap two siblings in line leave and shows both gaps | D1 fixed |
+| Distances | Alt held over a sibling or the background measures from the selection | D1 fixed |
 | Multi-select | yes: shift-click, a band dragged on the background, and a group resize of free objects | D1 fixed |
-| Align and distribute | yes | D1 fixed |
+| Align and distribute | yes; `spacing` sets the gap an agent distributes at | D1 fixed |
 | Nudge with arrow keys | yes, once the canvas has focus; one undo step a press | D1 fixed |
 | Copy, paste, duplicate | yes, with Studio's own clipboard, not the system's | D1 fixed |
 | Undo a person trusts | yes: a drop is one step, typing one per word or pause | D10 fixed |
