@@ -2391,6 +2391,36 @@ fn shift_click(window: &mut Window, at: Point) -> StepResult {
     window.rest()
 }
 
+/// The pointer comes to rest over the canvas with no button down, with
+/// `modifiers` held ("" for none).
+fn pointer_over(window: &mut Window, at: Point, modifiers: &str) -> StepResult {
+    let mut driver = window.stage.drive();
+    let t = driver.now();
+    let mut moved = PointerEvent::moved(at.x, at.y, MouseButtons::empty(), t);
+    if !modifiers.is_empty() {
+        moved.modifiers = ljos_drive::parse_modifiers(modifiers)?;
+    }
+    driver.send_pointer(&moved);
+    driver.settle().map_err(drive_error)?;
+    // Measuring may ask for the siblings first.
+    window.rest()
+}
+
+#[given(regex = r#"^the person has held Alt over the frame "([^"]+)" at (\d+), (\d+)$"#)]
+#[when(regex = r#"^the person holds Alt over the frame "([^"]+)" at (\d+), (\d+)$"#)]
+fn alt_over_frame(w: &mut UiWorld, target: String, x: f64, y: f64) -> StepResult {
+    let window = w.window()?;
+    let at = frame_point(window, &target, x, y)?;
+    pointer_over(window, at, "Alt")
+}
+
+#[when(regex = r#"^the person moves the pointer over the frame "([^"]+)" at (\d+), (\d+)$"#)]
+fn pointer_over_frame(w: &mut UiWorld, target: String, x: f64, y: f64) -> StepResult {
+    let window = w.window()?;
+    let at = frame_point(window, &target, x, y)?;
+    pointer_over(window, at, "")
+}
+
 #[when(regex = r#"^the person clicks the frame "([^"]+)" at (\d+), (\d+) holding Shift$"#)]
 fn shift_clicks_frame(w: &mut UiWorld, target: String, x: f64, y: f64) -> StepResult {
     let window = w.window()?;
@@ -3020,6 +3050,49 @@ fn guide_at(w: &mut UiWorld, axis: String, at: f64) -> StepResult {
     (visible && (got - at).abs() < 0.5)
         .then_some(())
         .ok_or_else(|| format!("the guide is at {got}, visible {visible}"))
+}
+
+/// A list the overlay says, read as its lines' numbers.
+fn overlay_says(w: &mut UiWorld, property: &str) -> Result<String, String> {
+    let window = w.window()?;
+    let overlay = overlay_part(window, "overlay")?;
+    Ok(window
+        .engine()
+        .read_by_name(overlay, property)
+        .to_js_string()
+        .to_string())
+}
+
+#[then(regex = r#"^the canvas shows the distances "(.+)"$"#)]
+fn distances_shown(w: &mut UiWorld, want: String) -> StepResult {
+    let got = overlay_says(w, "measured")?;
+    (got == want)
+        .then_some(())
+        .ok_or_else(|| format!("the canvas shows the distances {got:?}"))
+}
+
+#[then("the canvas shows no distances")]
+fn no_distances(w: &mut UiWorld) -> StepResult {
+    let got = overlay_says(w, "measured")?;
+    got.is_empty()
+        .then_some(())
+        .ok_or_else(|| format!("the canvas shows the distances {got:?}"))
+}
+
+#[then(regex = r#"^the canvas shows the gaps "(.+)"$"#)]
+fn gaps_shown(w: &mut UiWorld, want: String) -> StepResult {
+    let got = overlay_says(w, "gapsSaid")?;
+    (got == want)
+        .then_some(())
+        .ok_or_else(|| format!("the canvas shows the gaps {got:?}"))
+}
+
+#[then("the canvas shows no gaps")]
+fn no_gaps(w: &mut UiWorld) -> StepResult {
+    let got = overlay_says(w, "gapsSaid")?;
+    got.is_empty()
+        .then_some(())
+        .ok_or_else(|| format!("the canvas shows the gaps {got:?}"))
 }
 
 #[then(regex = r#"^the canvas says "(.+)"$"#)]

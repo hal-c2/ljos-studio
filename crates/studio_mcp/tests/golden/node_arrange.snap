@@ -180,7 +180,7 @@ expression: value
         "type": "object"
       },
       "spacing": {
-        "description": "For `wrap`.",
+        "description": "For `wrap`; for `align` `distribute_h`/`distribute_v`, the gap to leave: the first stays and the rest follow.",
         "type": "number"
       },
       "target": {

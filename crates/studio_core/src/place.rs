@@ -674,6 +674,35 @@ fn around(boxes: &[Rect]) -> Rect {
     }
 }
 
+/// How far each of `boxes` moves to stand `gap` apart along one axis, in
+/// their order on it: the first stays, and the rest follow it.
+pub fn spaced(boxes: &[Rect], horizontal: bool, gap: f64) -> Vec<(f64, f64)> {
+    let span = |b: &Rect| {
+        if horizontal {
+            (b.x, b.width)
+        } else {
+            (b.y, b.height)
+        }
+    };
+    let mut order: Vec<usize> = (0..boxes.len()).collect();
+    order.sort_by(|&a, &b| span(&boxes[a]).0.total_cmp(&span(&boxes[b]).0));
+    let mut out = vec![(0.0, 0.0); boxes.len()];
+    let Some(&first) = order.first() else {
+        return out;
+    };
+    let mut at = span(&boxes[first]).0;
+    for &i in &order {
+        let (start, length) = span(&boxes[i]);
+        out[i] = if horizontal {
+            (at - start, 0.0)
+        } else {
+            (0.0, at - start)
+        };
+        at += length + gap;
+    }
+    out
+}
+
 fn distributed(boxes: &[Rect], horizontal: bool) -> Vec<(f64, f64)> {
     let span = |b: &Rect| {
         if horizontal {
@@ -1435,6 +1464,25 @@ mod tests {
             aligned(&boxes, Align::DistributeH, None),
             [(0.0, 0.0), (0.0, 0.0), (30.0, 0.0)]
         );
+    }
+
+    #[test]
+    fn spacing_keeps_the_first_and_sets_each_gap_in_any_order() {
+        let boxes = [
+            r(0.0, 0.0, 10.0, 10.0),
+            r(100.0, 0.0, 10.0, 10.0),
+            r(20.0, 0.0, 10.0, 10.0),
+        ];
+        assert_eq!(
+            spaced(&boxes, true, 8.0),
+            [(0.0, 0.0), (-64.0, 0.0), (-2.0, 0.0)]
+        );
+    }
+
+    #[test]
+    fn spacing_down_moves_only_y() {
+        let boxes = [r(5.0, 40.0, 10.0, 20.0), r(9.0, 0.0, 10.0, 10.0)];
+        assert_eq!(spaced(&boxes, false, 4.0), [(0.0, -26.0), (0.0, 0.0)]);
     }
 
     #[test]
