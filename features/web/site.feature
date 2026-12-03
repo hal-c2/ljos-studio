@@ -64,6 +64,23 @@ Feature: A web export becomes a site any static server serves
     When the site is opened from a static server, below a path of its own
     Then the page has a link "Read the docs" to "https://example.com/docs"
 
+  # `ljos-page.json` routes About.qml at `/about`: it is a page of its own,
+  # prerendered there with a head of its own, and a link that names it goes
+  # there. Links name documents, as an app names a page to load.
+  Scenario: Each chosen document is a page of the site at its route
+    Then the site has an "about/index.html"
+    When the site is opened from a static server at "about/"
+    Then the page shows "About this site"
+    And the page's title is "About, from Studio"
+    And the page's description is "A page Studio built"
+    And the page logged no errors
+
+  Scenario: A link to another document goes to its route
+    When the site is opened from a static server, below a path of its own
+    Then the page has a link "About" to "./about/"
+    When the site is opened from a static server at "about/"
+    Then the page has a link "Home" to "../"
+
   # The browser scrolls a document: its wheel, keys, scroll bar and "find"
   # are the reader's own, and a full-page picture is the whole page. The
   # root's Flickable scrolls in a window, where there is no document.

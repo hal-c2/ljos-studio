@@ -745,7 +745,8 @@ which a site builder reads:
 | `modules` | The project's own modules, `module` and `qmldir` |
 | `imports` | The modules the documents import that are not the project's, sorted |
 | `ljos_web` | The ljos-web commit they were checked against |
-| `page` | The page's `title`, `description`, `icon` (the tab's) and `image` (a shared link's), when it has any |
+| `page` | The page's `title`, `description`, `icon` (the tab's) and `image` (a shared link's), when it has any; the site's `url` and its `routes`, when it has them |
+| `routes` | When the page names routes: each page of the site, the entry first at `/`, with its `route`, `entry` (its document), and `title`, `description`, `image` and `canonical`, each its own or else the site's |
 
 It has no `run`. A site holds only what its code reaches and what was
 brought in as an asset: every document, script and `qmldir`, the theme, the
@@ -770,7 +771,25 @@ holds nothing a site is built from. Its `icon` and `image` are paths of the proj
 files: one that is not a file of the site is refused (`invalid_argument`,
 `page_file`, `details.path`), as is a `ljos-page.json` that is not a page
 (`page`) and a `page` or `build` for `native` (`page_target`,
-`build_target`). `open`, `ljos_web` and `qmlc` are a build's: without
+`build_target`).
+
+A site of several pages names them in `page.routes`: each a `document`
+of the project (a `.qml` or `.ljos`) at its `route` (`/about`: `/`, then
+lowercase letters, digits, `-` and `_` between `/`s), with its own
+`title`, `description`, `image` and `canonical` where it says other than
+the site. The entry is the site's `/` and needs no route; a route of its
+own names its head. `page.url` (`https://example.org/media/`) is where the
+site is served: each route's `canonical` is that and the route unless the
+route names its own, and the builder writes `sitemap.xml` and a
+`robots.txt` that points at it. Refused (`invalid_argument`) before
+anything is written: a route that is not one, an entry anywhere but `/`, a
+routed document without a route (`route`); a route or document named
+twice, or a route at the entry's `/` (`route_taken`); a document that is
+not one of the project's (`route_document`); a `url` or `canonical` that
+is not an `http(s)` address (`page_url`). A link names a page by its
+document (`href: "About.qml"`), and the site's link goes to its route.
+
+`open`, `ljos_web` and `qmlc` are a build's: without
 `build: true` they are refused (`needs_build`, `details.argument`) before
 anything is written, never ignored; `"open": false` too.
 

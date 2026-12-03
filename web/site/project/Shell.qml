@@ -29,6 +29,7 @@ Item {
             Image { source: "images/logo.svg" }
             Text { color: Colors.text; text: root.state === "narrow" ? "Narrow" : "Wide" }
             Link { text: "Read the docs"; href: "https://example.com/docs" }
+            Link { text: "About"; href: "About.qml" }
             Rectangle { width: 8; height: 1600; color: Colors.surface }
             Text { color: Colors.text; text: "The end" }
         }

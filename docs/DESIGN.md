@@ -1023,7 +1023,8 @@ at d28e9440 it fails to resolve `ljos-web/theme` from its stage.
 | `files` | every file of the bundle with its size, and nothing else is in it; plain paths below the bundle, never `mocks/`, `.studio/` or `ljostypes.json`; no links, so a directory the project links to is listed again under the link's name |
 | `modules` | each of the project's modules (`module`) and its `qmldir`, both listed, each module once, and every listed qmldir that declares a module among them; every component a qmldir names is listed |
 | `imports` | every module a document imports that is not the project's, sorted: each one ljos-web at `ljos_web` provides |
-| `page` | optional: the head of the site's page, from the project's `ljos-page.json`; `title`, `description`, `icon` (the tab's) and `image` (a shared link's), each optional and nothing else; a picture names a listed file, and a builder refuses one that does not |
+| `page` | optional: the head of the site's page, from the project's `ljos-page.json`; `title`, `description`, `icon` (the tab's), `image` (a shared link's), `url` (where the site is served) and `routes` (each a `document` at a `route`, with its own `title`, `description`, `image`, `canonical`), each optional and nothing else; a picture names a listed file, and a builder refuses one that does not |
+| `routes` | optional, present when `page` has routes: each page the builder prerenders, the entry first at `/`, then each `route` (unique, `/` then lowercase names) and its `entry` (a listed document), with the head fields already resolved (the route's own, else the site's; `canonical` the route's own, else `url` and the route). A builder that does not know it builds the entry alone, which is why `version` stays 1 |
 | `blocks`, `left_out` | as in the native manifest, for a person reading it |
 | `ljos_web` | the ljos-web commit the imports were checked against (`web/ljos-web.rev`) |
 
@@ -1166,6 +1167,20 @@ terminal. `features/ui/export.feature`, `features/project/export-web.feature`,
     A root whose content grows with its own height falls back to the
     window's height after a few fits.
   - Breakpoints read `root.width` as before.
+- **Several pages, each prerendered.** A document `ljos-page.json` routes
+  is a page of its own: the builder writes each route's `index.html` in
+  the route's directory (`about/index.html`) with that route's head
+  (`rel=canonical` and `og:url` when known, `og:image` absolute when the
+  site's `url` is), beside its own copy of `main.js`, and Vite builds them
+  as one multi-page site. `vite.config.js` answers `ljos-site:entry` with
+  the document of the page that imports it, and `ljos-site:routes` with
+  which page that is and each routed document's route, so `main.js` makes
+  a link that names a routed document (`href: "About.qml"`, matched by
+  the end of its path) go to that page, relative to the one it is on.
+  With a `url`, the site gets `sitemap.xml` and a `robots.txt` naming it.
+  The inspector's "Page on the web" section, on a document's root, edits
+  that document's route and head in `ljos-page.json` through
+  `project_open`'s files, so it needs no tool of its own.
 - **Honest counts.** A site holds what its code reaches: documents,
   scripts and qmldirs whole, the theme, the page's pictures, the imported
   assets (`assets/`, kept as every bundle keeps them), and files a

@@ -13,6 +13,7 @@ const STANDINS = {
   "ljos-web/runtime.css": "",
   "ljos-web/object": "export const mount = (entry, at) => globalThis.siteRoot(entry, at);",
   "ljos-site:entry": "export default {};",
+  "ljos-site:routes": "export default { here: \"/\", routes: {} };",
 };
 export async function resolve(specifier, context, next) {
   if (specifier in STANDINS) {

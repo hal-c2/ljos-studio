@@ -49,6 +49,26 @@ struct Manifest {
     ljos_web: String,
     #[serde(default)]
     page: Option<Page>,
+    /// Each page of the site: the entry first at `/`, then the documents
+    /// the project made pages of their own.
+    #[serde(default)]
+    routes: Option<Vec<SiteRoute>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct SiteRoute {
+    route: String,
+    entry: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    image: Option<String>,
+    #[serde(default)]
+    canonical: Option<String>,
 }
 
 /// The page's head: a title, a description and two pictures, each a
@@ -66,6 +86,30 @@ struct Page {
     icon: Option<String>,
     #[serde(default)]
     image: Option<String>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    url: Option<String>,
+    #[serde(default)]
+    routes: Vec<PageRoute>,
+}
+
+/// A document the project made a page of its own, as `ljos-page.json`
+/// names it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct PageRoute {
+    document: String,
+    #[serde(default)]
+    route: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    image: Option<String>,
+    #[serde(default)]
+    canonical: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -105,6 +149,8 @@ pub struct Site {
     /// Each document the site compiles and the modules it resolved.
     pub documents: BTreeMap<String, Vec<String>>,
     pub theme: Option<String>,
+    /// Each route and the document it starts at, the entry first.
+    pub routes: Vec<(String, String)>,
 }
 
 /// Builds the site bundle in `dir`, which must start at `entry`.
@@ -161,12 +207,49 @@ pub fn build(dir: &Path, entry: &str) -> Result<Site, String> {
         return Err(format!("the theme `{theme}` is not a listed file"));
     }
 
-    for picture in m.page.iter().flat_map(|p| [&p.icon, &p.image]).flatten() {
+    let route_pictures = m
+        .page
+        .iter()
+        .flat_map(|p| &p.routes)
+        .map(|r| &r.image)
+        .chain(m.routes.iter().flatten().map(|r| &r.image));
+    for picture in m
+        .page
+        .iter()
+        .flat_map(|p| [&p.icon, &p.image])
+        .chain(route_pictures)
+        .flatten()
+    {
         if !listed.contains(picture.as_str()) {
             return Err(format!(
                 "the page's picture `{picture}` is not a listed file"
             ));
         }
+    }
+
+    let mut routes = Vec::new();
+    for (i, r) in m.routes.iter().flatten().enumerate() {
+        if i == 0 && (r.route.as_str(), r.entry.as_str()) != ("/", entry) {
+            return Err(format!(
+                "the first route is `{}` at `{}`, not the entry at `/`",
+                r.entry, r.route
+            ));
+        }
+        if !r.route.starts_with('/') || !r.entry.ends_with(".qml") || !listed.contains(r.entry.as_str()) {
+            return Err(format!(
+                "the route `{}` starts at `{}`, which is not a listed document",
+                r.route, r.entry
+            ));
+        }
+        if routes.iter().any(|(route, _)| *route == r.route) {
+            return Err(format!("the route `{}` is there twice", r.route));
+        }
+        routes.push((r.route.clone(), r.entry.clone()));
+    }
+    // A page that names routes is built into a site with them: a manifest
+    // that drops them would build one page where the project chose several.
+    if m.page.iter().any(|p| !p.routes.is_empty()) && routes.len() < 2 {
+        return Err("the page names routes but the manifest has none".to_owned());
     }
 
     let mut own = BTreeSet::new();
@@ -258,6 +341,7 @@ pub fn build(dir: &Path, entry: &str) -> Result<Site, String> {
         entry: m.entry,
         documents,
         theme: m.theme,
+        routes,
     })
 }
 

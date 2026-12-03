@@ -272,6 +272,77 @@ fn a_page_with_a_field_the_contract_does_not_have() {
     );
 }
 
+/// A project with a second document routed at `/about`, exported.
+fn exported_with_routes() -> tempfile::TempDir {
+    let dir = exported();
+    fs::write(
+        dir.path().join("About.qml"),
+        "import QtQuick\nText { text: \"About\" }\n",
+    )
+    .unwrap();
+    let studio = Studio::open(dir.path()).unwrap();
+    let server = StudioServer::new(studio);
+    // The first export's bundle is Studio's to replace.
+    server
+        .call(
+            "export",
+            &CallCtx::new(CapSet::of([Cap::Inspect, Cap::Fs])),
+            json!({"entry": "Shell.qml", "target": "web", "page": {
+                "title": "Hi",
+                "routes": [{"document": "About.qml", "route": "/about"}]
+            }}),
+        )
+        .unwrap();
+    dir
+}
+
+#[test]
+fn an_export_with_routes_builds_each_page() {
+    let dir = exported_with_routes();
+    let site = site::build(&bundle(&dir), "Shell.qml").unwrap();
+    assert_eq!(
+        site.routes,
+        [
+            ("/".to_owned(), "Shell.qml".to_owned()),
+            ("/about".to_owned(), "About.qml".to_owned())
+        ]
+    );
+    assert!(site.documents.contains_key("About.qml"));
+}
+
+#[test]
+fn a_route_whose_document_is_not_listed() {
+    let dir = exported_with_routes();
+    let out = bundle(&dir);
+    let mut m = manifest(&out);
+    m["routes"][1]["entry"] = json!("Gone.qml");
+    set_manifest(&out, &m);
+    let e = site::build(&out, "Shell.qml").unwrap_err();
+    assert!(e.contains("not a listed document"), "{e}");
+}
+
+#[test]
+fn routes_that_do_not_start_at_the_entry() {
+    let dir = exported_with_routes();
+    let out = bundle(&dir);
+    let mut m = manifest(&out);
+    m["routes"][0]["route"] = json!("/home");
+    set_manifest(&out, &m);
+    let e = site::build(&out, "Shell.qml").unwrap_err();
+    assert!(e.contains("not the entry at `/`"), "{e}");
+}
+
+#[test]
+fn a_page_with_routes_and_a_manifest_without() {
+    let dir = exported_with_routes();
+    let out = bundle(&dir);
+    let mut m = manifest(&out);
+    m.as_object_mut().unwrap().remove("routes");
+    set_manifest(&out, &m);
+    let e = site::build(&out, "Shell.qml").unwrap_err();
+    assert!(e.contains("manifest has none"), "{e}");
+}
+
 #[test]
 fn a_field_the_contract_does_not_have() {
     refused(

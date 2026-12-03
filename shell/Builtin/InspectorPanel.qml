@@ -3008,6 +3008,189 @@ Panel {
                 }
             }
 
+            // The document as a page of the site a web export builds: its
+            // route and head in the project's `ljos-page.json`, which the
+            // export reads (MCP.md, export `page.routes`). Written through
+            // `project_open`'s files, as the file editor writes, so it needs
+            // no tool of its own.
+            // DECISION: offered on a document's root, which is what a route
+            // shows; the export says what a route cannot be when it is made.
+            Section {
+                id: webPage
+                tail: Spacing.xxs
+                title: "Page on the web"
+                gap: 0
+                visible: panel.isRoot && panel.workspace.doc !== ""
+                Layout.fillWidth: true
+
+                readonly property string file: "ljos-page.json"
+                // The file as the workspace lists it, or null when the
+                // project has none yet.
+                readonly property var row: {
+                    for (const f of panel.workspace.files) {
+                        if (f.path === file)
+                            return f
+                    }
+                    return null
+                }
+                property int stamp: -1
+                // What the file says, as read last; `{}` for none.
+                property var page: ({})
+                property bool readable: true
+                property string refused: ""
+                // The text of an edit whose answer saves it.
+                property string saving: ""
+                readonly property var route: {
+                    const routes = Array.isArray(page.routes) ? page.routes : []
+                    return routes.find(r => r !== null && r.document === panel.workspace.doc) || null
+                }
+                // The fields show the file again after each read, which
+                // drops a draft the person did not enter.
+                signal reread()
+
+                function said(key) {
+                    return route !== null && typeof route[key] === "string" ? route[key] : ""
+                }
+                function read() {
+                    refused = ""
+                    if (row === null) {
+                        page = {}
+                        readable = true
+                        reread()
+                        return
+                    }
+                    panel.workspace.dispatch("project_open", {files: "read", file: file})
+                }
+                function take(text) {
+                    try {
+                        const parsed = JSON.parse(text)
+                        readable = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+                    } catch (e) {
+                        readable = false
+                    }
+                    page = readable ? JSON.parse(text) : {}
+                    refused = readable ? "" : file + " is not a page's JSON: open it in Files to mend it"
+                    reread()
+                }
+                // Sets `key` of this document's route, or takes it off when
+                // empty; a route left with only its document goes.
+                function put(key, value) {
+                    if (!readable)
+                        return
+                    const doc = panel.workspace.doc
+                    const routes = (Array.isArray(page.routes) ? page.routes : []).slice()
+                    const at = routes.findIndex(r => r !== null && r.document === doc)
+                    const was = at >= 0 ? routes[at] : {document: doc}
+                    // The order the docs write a route in, so the file reads
+                    // the same whoever wrote it last; keys Studio does not
+                    // know stay, after these.
+                    const order = ["document", "route", "title", "description", "image", "canonical"]
+                    const keys = order.concat(Object.keys(was).filter(k => !order.includes(k)))
+                    const changed = {}
+                    for (const k of keys) {
+                        const v = k === key ? value.trim() : was[k]
+                        if (v !== undefined && v !== "")
+                            changed[k] = v
+                    }
+                    const empty = Object.keys(changed).length === 1
+                    if (at < 0 && empty)
+                        return
+                    if (empty)
+                        routes.splice(at, 1)
+                    else if (at >= 0)
+                        routes[at] = changed
+                    else
+                        routes.push(changed)
+                    const next = Object.assign({}, page)
+                    if (routes.length > 0)
+                        next.routes = routes
+                    else
+                        delete next.routes
+                    page = next
+                    refused = ""
+                    const text = JSON.stringify(next, null, 2) + "\n"
+                    if (row === null) {
+                        panel.workspace.dispatch("project_open", {files: "new", file: file, text: text})
+                    } else {
+                        saving = text
+                        panel.workspace.dispatch("project_open", {files: "edit", file: file, text: text})
+                    }
+                }
+
+                Connections {
+                    target: panel.workspace
+                    function onDocChanged() { webPage.read() }
+                    function onAnswered(tool, answer, asked) {
+                        if (tool !== "project_open" || asked.file !== webPage.file)
+                            return
+                        if (asked.files === "edit" && webPage.saving !== "" && asked.text === webPage.saving) {
+                            webPage.saving = ""
+                            panel.workspace.dispatch("project_open", {files: "save", file: webPage.file})
+                        } else if (asked.files === "read" && answer.file !== undefined
+                                   && answer.file.text !== undefined) {
+                            webPage.take(answer.file.text)
+                        }
+                    }
+                    function onRefused(tool, error, asked) {
+                        if (tool !== "project_open" || asked.file !== webPage.file)
+                            return
+                        if (asked.files === "edit")
+                            webPage.saving = ""
+                        webPage.refused = error.message
+                    }
+                }
+                // Another program's save, or this section's own; edits held
+                // in the file editor are read with the file.
+                onRowChanged: {
+                    const now = row === null ? -1 : row.stamp
+                    if (now !== stamp) {
+                        stamp = now
+                        read()
+                    }
+                }
+                Component.onCompleted: read()
+
+                Repeater {
+                    model: [
+                        {key: "route", name: "Route", hint: "/about"},
+                        {key: "title", name: "Page title", hint: "the site's"},
+                        {key: "description", name: "Page description", hint: "the site's"},
+                        {key: "image", name: "Picture for shared links", hint: "images/share.png"},
+                        {key: "canonical", name: "Canonical address", hint: "the site's address and the route"}
+                    ]
+                    delegate: RowLayout {
+                        id: pageRow
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: Spacing.xxs
+                        Label {
+                            text: pageRow.modelData.name
+                            color: Colors.textMuted
+                            font.pixelSize: Typography.captionSize
+                            Layout.preferredWidth: 72
+                            elide: Text.ElideRight
+                        }
+                        Field {
+                            id: pageField
+                            placeholderText: pageRow.modelData.hint
+                            enabled: webPage.readable
+                            text: webPage.said(pageRow.modelData.key)
+                            Accessible.name: pageRow.modelData.name
+                            Layout.fillWidth: true
+                            onAccepted: webPage.put(pageRow.modelData.key, text)
+                            Connections {
+                                target: webPage
+                                function onReread() { pageField.text = webPage.said(pageRow.modelData.key) }
+                            }
+                        }
+                    }
+                }
+                Note {
+                    text: webPage.refused
+                    Layout.fillWidth: true
+                }
+            }
+
             Section {
                 tail: Spacing.xxs
                 title: "Comments"
