@@ -421,7 +421,9 @@ their own.
   module. A refusal shows in the panel, with Ljós's own message (a
   contrast that fails names the pair and the ratio).
 - **The window is a `ShellLoader`.** `shell/Window.qml` loads the
-  person's `Shell.qml` (`userShell`, set by the host), with
+  person's shell (`userShell`, set by the host), `Shell.ljos` when there
+  is one and else `Shell.qml`, as `ljos run` reads the `.ljos` file of
+  two of one name (ljos-ui docs/DIALECT.md §4.23), with
   `shell/Builtin/Shell.qml`, the shell Studio ships, as its fallback. A
   banner above it (an accessible alert named "Shell error") shows the
   loader's `error` (`file:line: message`) when the person's shell
@@ -429,8 +431,10 @@ their own.
   not apply.
 - **Where the person's shell is.** `studio --shell DIR`, else
   `ljos-studio/shell` in the configuration directory (`XDG_CONFIG_HOME`,
-  else `~/.config`) when it holds a `Shell.qml`. A directory without one
-  is given a copy of Studio's (`studio_blocks::shell::seed`), the place a
+  else `~/.config`) when it holds a `Shell.ljos` or a `Shell.qml`. A
+  directory without either is given a copy of Studio's
+  (`studio_blocks::shell::seed`, which writes no `.qml` file beside a
+  `.ljos` one of its name), the place a
   person's shell starts. With no shell of the person's, the window is
   the built-in shell compiled ahead of time, as before.
 - **Studio's own theme.** `--theme FILE`, else `ljos-studio/theme.json`
@@ -1006,7 +1010,8 @@ is plain QML and compiles from `ljos_design_qml/qml` as a stand-in. Built
 from the fixture (`web/site/project`), the site is three files, Vite inlines
 a small SVG into the script, the text takes Ljos.Design's colour, and the
 mock never reaches the page. `Ljos.Blocks` and `Ljos.Models` run there since
-ljos-web d28e9440; `Ljos.Observer` does not (a Rust type). Studio's builder
+ljos-web d28e9440, and `Ljos.Observer` and the rest of Ljós's API since
+b2e39c4d. Studio's builder
 stays until `ljos-web build-site` builds a themed bundle from any directory:
 at d28e9440 it fails to resolve `ljos-web/theme` from its stage.
 
@@ -1052,8 +1057,9 @@ among them:
 5. The native `mocked_only`.
 6. `unsupported` with `no_web_face`, its `modules` and the `docs` that
    import them: a module that is neither the project's own nor one ljos-web
-   provides. That covers `Ljos.Observer`, a module only an installed plugin
-   gives, and a typo.
+   provides: a module only an installed plugin gives, or a typo. Every
+   `Ljos.*` module of ljos-ui's API is on the web from ljos-web b2e39c4d
+   on, `Ljos.Observer` among them, so a `.ljos` project exports.
 
 DECISION: the web export reuses the native one's walk and checks, and adds
 to its manifest rather than forking it; `run` is native's alone, and
@@ -1084,7 +1090,11 @@ crate, so it is gone when request 30 lands; it copies only the listed files,
 asks for Qt only when the site imports the controls, and replaces only a
 site it built (a `.ljos-site-build` stamp, which lists what it wrote). DECISION: the pin moves to
 bf49026, against which the module list and the site were checked; `mise run
-web:shell` passes on it. DECISION: a document is parsed, not outlined, to
+web:shell` passes on it. DECISION (2026-12-03): the pin moves to ljos-web
+b2e39c4d, which reads `.ljos` files and exports every `Ljos.*` module, and
+Studio's ljos-ui crates move with it to ljos-ui 9c983c1e (the crates'
+renamed names, `ljos_syntax` and `ljos_edit`), since the `ljos` that runs
+previews is built at the Cargo pin. DECISION: a document is parsed, not outlined, to
 know it parses, which also gives its imports: one parse per document for
 both targets.
 
