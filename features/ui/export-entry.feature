@@ -47,6 +47,24 @@ Feature: The export panel writes the entry it says
     When the person clicks the button "Write bundle"
     Then the export panel says "^Start it with: ljos run Third.qml --project"
 
+  Scenario: A project's Main.ljos is the entry the panel offers
+    Given the file "Main.ljos":
+      """qml
+      import Ljos.Ui
+
+      Item {}
+      """
+    And the file "Other.qml":
+      """qml
+      import QtQuick
+
+      Item {}
+      """
+    And Studio's window shows the project
+    And the person has opened "Other.qml" in the documents list
+    When the person clicks the button "Export"
+    Then the export panel says "^Entry Main.ljos$"
+
   Scenario: A shown document that is gone from disk gives way to the first listed
     Given the file "Second.qml":
       """qml
