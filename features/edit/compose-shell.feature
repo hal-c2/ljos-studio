@@ -42,12 +42,14 @@ Feature: An agent composes a shell from the app's blocks
 
   Scenario: The agent lists the blocks it may place
     When the agent calls the tool "blocks_list"
-    Then the answer's "/blocks" has 2 entries
+    Then the answer's "/blocks" has 8 entries
     And the answer's "/blocks/0/module" is "App.Chat"
     And the answer's "/blocks/0/inputs/0/name" is "title"
     And the answer's "/blocks/1/name" is "Player"
     And the answer's "/blocks/1/summary" is "Plays one source"
     And the answer's "/blocks/1/actions/0/name" is "play"
+    And the answer's "/blocks/2/module" is "Sections"
+    And the answer's "/blocks/2/starter" is true
     And the answer's "/errors" has 0 entries
 
   Scenario: A block whose module the shell imports under a name is written with that name

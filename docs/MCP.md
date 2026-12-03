@@ -484,6 +484,30 @@ otherwise stays hidden until that component is previewed again.
 - DECISION: only a block a qmldir declares is taken for a store when its root
   is an `Item`, so an app's own `Item` documents preview as they are.
 
+## Starter sections
+
+Studio carries six starter sections in `crates/studio_mcp/starters/Sections`:
+`Nav`, `Hero`, `Features`, `Pricing`, `Testimonials` and `Footer`. Each is a
+`.ljos` file of the module `Sections`, in Ljós's dialect, that paints only
+with `Colors`, `Spacing` and `Typography` roles, so a section follows the
+project's theme in light and dark, and lays itself out in one column when its
+`compact` is set. There is no template engine and no second kind of block:
+
+- `blocks_list` adds each starter the project has no `Sections` block of
+  that name for, with `starter: true` and the origin `{kind: "starter",
+  file}`, the file it would be written to. The window's palette rows carry it
+  with `starter: true` and an empty `doc`.
+- The first `node_insert {block: "Sections.Name"}` writes the file and its
+  `# block` line, with its category and summary, as one undo step, and then
+  inserts the block as another: undo takes back the insert first, then the
+  file and its line. A dry run writes neither.
+- From then on the section is the project's own block: `blocks_list` lists it
+  as `qml`, and later placements place that file, edited or not. A starter
+  never writes over a file of the project: a `Sections/Name.ljos` that no
+  `qmldir` declares is refused with `exists`, and a `Sections/qmldir` of
+  another module with `starter_module`. A refused insert takes back the
+  starter it wrote.
+
 ## Tokens (S4)
 
 `theme_set {doc?, token?, value?, variant?, generation?, dry_run?, action?, format?, dir?, design_md?, tokens_css?, tokens_json?}` works

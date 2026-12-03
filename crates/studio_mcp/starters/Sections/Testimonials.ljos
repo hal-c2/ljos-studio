@@ -1,0 +1,86 @@
+import Ljos.Ui
+import Ljos.Layout
+import Ljos.Design
+
+// A starter section: put in what people said and who they are, where it is placed. Its colours are the theme's roles, so it
+// follows light and dark.
+Rectangle {
+    id: testimonials
+    property bool compact: false
+    property int columns: compact ? 1 : 2
+    property real gutter: compact ? Spacing.lg : Spacing.xxl
+
+    width: parent ? parent.width : 960
+    height: body.height + 2 * Spacing.xxl
+    fill: Colors.surface
+
+    Column {
+        id: body
+        x: testimonials.gutter
+        y: Spacing.xxl
+        width: testimonials.width - 2 * testimonials.gutter
+        spacing: Spacing.xl
+
+        Text {
+            id: heading
+            width: body.width
+            wrap: Text.Wrap
+            text: "What people say"
+            color: Colors.text
+            font.size: Typography.headlineSize
+            font.weight: Typography.headlineWeight
+        }
+
+        Flow {
+            id: grid
+            width: body.width
+            spacing: Spacing.lg
+            readonly property real cell: (width - (testimonials.columns - 1) * spacing) / testimonials.columns
+
+            Column {
+                id: first
+                width: grid.cell
+                spacing: Spacing.sm
+                Text {
+                    id: firstWords
+                    width: first.width
+                    wrap: Text.Wrap
+                    text: "“What someone said about the product, in their words.”"
+                    color: Colors.text
+                    font.size: Typography.subtitleSize
+                }
+                Text {
+                    id: firstWho
+                    width: first.width
+                    wrap: Text.Wrap
+                    text: "A name, what they do"
+                    color: Colors.textMuted
+                    font.size: Typography.bodySize
+                    font.weight: Typography.bodyStrongWeight
+                }
+            }
+            Column {
+                id: second
+                width: grid.cell
+                spacing: Spacing.sm
+                Text {
+                    id: secondWords
+                    width: second.width
+                    wrap: Text.Wrap
+                    text: "“What someone else said, about another thing it does.”"
+                    color: Colors.text
+                    font.size: Typography.subtitleSize
+                }
+                Text {
+                    id: secondWho
+                    width: second.width
+                    wrap: Text.Wrap
+                    text: "A name, what they do"
+                    color: Colors.textMuted
+                    font.size: Typography.bodySize
+                    font.weight: Typography.bodyStrongWeight
+                }
+            }
+        }
+    }
+}

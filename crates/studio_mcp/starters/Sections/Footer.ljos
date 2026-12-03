@@ -1,0 +1,67 @@
+import Ljos.Ui
+import Ljos.Design
+
+// A starter section: edit its name, links and small print where it is
+// placed. Its colours are the theme's roles, so it follows light and dark.
+Rectangle {
+    id: footer
+    property bool compact: false
+    property real gutter: compact ? Spacing.lg : Spacing.xxl
+
+    width: parent ? parent.width : 960
+    height: body.height + 2 * Spacing.xl
+    fill: Colors.surfaceRaised
+
+    Rectangle {
+        id: rule
+        width: footer.width
+        height: 1
+        fill: Colors.border
+    }
+
+    Column {
+        id: body
+        x: footer.gutter
+        y: Spacing.xl
+        width: footer.width - 2 * footer.gutter
+        spacing: Spacing.md
+
+        Text {
+            id: brand
+            text: "Your product"
+            color: Colors.text
+            font.size: Typography.titleSize
+            font.weight: Typography.titleWeight
+        }
+        Row {
+            id: links
+            spacing: Spacing.lg
+            Text {
+                id: aboutLink
+                text: "About"
+                color: Colors.link
+                font.size: Typography.bodySize
+            }
+            Text {
+                id: contactLink
+                text: "Contact"
+                color: Colors.link
+                font.size: Typography.bodySize
+            }
+            Text {
+                id: privacyLink
+                text: "Privacy"
+                color: Colors.link
+                font.size: Typography.bodySize
+            }
+        }
+        Text {
+            id: smallPrint
+            width: body.width
+            wrap: Text.Wrap
+            text: "© Your company. Say who runs the site here."
+            color: Colors.textMuted
+            font.size: Typography.captionSize
+        }
+    }
+}

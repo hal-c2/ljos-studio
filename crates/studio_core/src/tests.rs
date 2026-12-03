@@ -359,6 +359,31 @@ fn a_created_document_is_removed_by_undo() {
 }
 
 #[test]
+fn a_described_block_keeps_its_line_and_undo_takes_it_back_whole() {
+    let mut s = session();
+    let tail = "Sections \"A headline\"";
+    s.create_block_described(
+        "Sections/Hero.ljos",
+        "import Ljos.Ui\n\nRectangle {}\n",
+        tail,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        s.store().read("Sections/qmldir").unwrap(),
+        "module Sections\n# block Hero 1.0 Hero.ljos Sections \"A headline\"\n"
+    );
+    // Declared with or without its tail, the block is there once.
+    assert!(matches!(
+        s.create_block("Sections/Hero.ljos", "Rectangle {}", false),
+        Err(Error::Invalid(_))
+    ));
+    s.undo().unwrap();
+    assert!(!s.store().exists("Sections/Hero.ljos"));
+    assert!(!s.store().exists("Sections/qmldir"));
+}
+
+#[test]
 fn a_dry_run_changes_nothing() {
     let mut s = session();
     let out = s

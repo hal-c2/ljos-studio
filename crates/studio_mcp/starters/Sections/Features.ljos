@@ -1,0 +1,109 @@
+import Ljos.Ui
+import Ljos.Layout
+import Ljos.Design
+
+// A starter section: edit each feature's text where it is placed, or copy
+// one to add another. Its colours are the theme's roles, so it follows
+// light and dark.
+Rectangle {
+    id: features
+    property bool compact: false
+    property int columns: compact ? 1 : 3
+    property real gutter: compact ? Spacing.lg : Spacing.xxl
+
+    width: parent ? parent.width : 960
+    height: body.height + 2 * Spacing.xxl
+    fill: Colors.surface
+
+    Column {
+        id: body
+        x: features.gutter
+        y: Spacing.xxl
+        width: features.width - 2 * features.gutter
+        spacing: Spacing.xl
+
+        Text {
+            id: heading
+            width: body.width
+            wrap: Text.Wrap
+            text: "What it does"
+            color: Colors.text
+            font.size: Typography.headlineSize
+            font.weight: Typography.headlineWeight
+        }
+
+        Flow {
+            id: grid
+            width: body.width
+            spacing: Spacing.lg
+            readonly property real cell: (width - (features.columns - 1) * spacing) / features.columns
+
+            Column {
+                id: first
+                width: grid.cell
+                spacing: Spacing.xs
+                Text {
+                    id: firstTitle
+                    width: first.width
+                    wrap: Text.Wrap
+                    text: "The first thing"
+                    color: Colors.text
+                    font.size: Typography.titleSize
+                    font.weight: Typography.titleWeight
+                }
+                Text {
+                    id: firstBody
+                    width: first.width
+                    wrap: Text.Wrap
+                    text: "What it does for the person using it, in a sentence."
+                    color: Colors.textMuted
+                    font.size: Typography.bodySize
+                }
+            }
+            Column {
+                id: second
+                width: grid.cell
+                spacing: Spacing.xs
+                Text {
+                    id: secondTitle
+                    width: second.width
+                    wrap: Text.Wrap
+                    text: "The second thing"
+                    color: Colors.text
+                    font.size: Typography.titleSize
+                    font.weight: Typography.titleWeight
+                }
+                Text {
+                    id: secondBody
+                    width: second.width
+                    wrap: Text.Wrap
+                    text: "What it does for the person using it, in a sentence."
+                    color: Colors.textMuted
+                    font.size: Typography.bodySize
+                }
+            }
+            Column {
+                id: third
+                width: grid.cell
+                spacing: Spacing.xs
+                Text {
+                    id: thirdTitle
+                    width: third.width
+                    wrap: Text.Wrap
+                    text: "The third thing"
+                    color: Colors.text
+                    font.size: Typography.titleSize
+                    font.weight: Typography.titleWeight
+                }
+                Text {
+                    id: thirdBody
+                    width: third.width
+                    wrap: Text.Wrap
+                    text: "What it does for the person using it, in a sentence."
+                    color: Colors.textMuted
+                    font.size: Typography.bodySize
+                }
+            }
+        }
+    }
+}

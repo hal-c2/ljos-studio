@@ -104,8 +104,12 @@ pub struct Offered {
     pub category: String,
     /// The slots it offers, by name.
     pub slots: Vec<String>,
-    /// The document it is written in; empty for a native block.
+    /// The document it is written in; empty for a native block and for a
+    /// starter section not placed yet.
     pub doc: String,
+    /// One of Studio's starter sections: placing it writes it into the
+    /// project first, where it is then the project's own block.
+    pub starter: bool,
 }
 
 /// A role of `Ljos.Design` as the tokens panel lists it: what the window
@@ -472,7 +476,21 @@ impl Studio {
                     ljos_blocks::Origin::Qml { file } => file.clone(),
                     ljos_blocks::Origin::Rust => String::new(),
                 },
+                starter: false,
             })
+            .chain(
+                crate::starters::offered(&registry)
+                    .into_iter()
+                    .map(|s| Offered {
+                        module: crate::starters::MODULE.to_owned(),
+                        name: s.decl.name,
+                        summary: s.decl.summary.unwrap_or_default(),
+                        category: s.decl.category.unwrap_or_default(),
+                        slots: Vec::new(),
+                        doc: String::new(),
+                        starter: true,
+                    }),
+            )
             .collect();
         view.preview = preview_of(&preview::lock(&self.previews));
         // A sidecar that does not read leaves a running preview the

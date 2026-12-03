@@ -92,6 +92,25 @@ impl Declared {
         })
     }
 
+    /// The same declaration with `tail` after the file: a category and a
+    /// summary, as `ljos_blocks::read_qmldir` reads them. Undo takes back
+    /// the line as written, tail and all.
+    fn described(mut self, tail: &str) -> Self {
+        if !tail.is_empty() {
+            self.line = format!("{} {tail}", self.line);
+        }
+        self
+    }
+
+    /// Whether a line of `qmldir` already declares this block, with any
+    /// category or summary after it.
+    fn declared_in(&self, qmldir: &str) -> bool {
+        let bare = self.line.split(' ').take(5).collect::<Vec<_>>().join(" ");
+        qmldir
+            .lines()
+            .any(|l| l == bare || l.strip_prefix(&bare).is_some_and(|t| t.starts_with(' ')))
+    }
+
     fn write(&self, store: &dyn Store) -> Result<(), Error> {
         let text = match store.exists(&self.qmldir) {
             true => store.read(&self.qmldir)?,
@@ -2238,15 +2257,25 @@ impl Session {
         text: &str,
         dry_run: bool,
     ) -> Result<Outcome, Error> {
-        let declared = Declared::of(path)?;
+        self.create_block_described(path, text, "", dry_run)
+    }
+
+    /// As [`Session::create_block`], with `tail` after the file on the
+    /// `# block` line: its category and quoted summary (`Sections "A
+    /// headline"`), so the palette groups and describes it.
+    pub fn create_block_described(
+        &mut self,
+        path: &str,
+        text: &str,
+        tail: &str,
+        dry_run: bool,
+    ) -> Result<Outcome, Error> {
+        let declared = Declared::of(path)?.described(tail);
         let qmldir = match self.store.exists(&declared.qmldir) {
             true => Some(self.store.read(&declared.qmldir)?),
             false => None,
         };
-        if qmldir
-            .as_deref()
-            .is_some_and(|t| t.lines().any(|l| l == declared.line))
-        {
+        if qmldir.as_deref().is_some_and(|t| declared.declared_in(t)) {
             return Err(Error::Invalid(format!(
                 "`{}` already declares `{}`",
                 declared.qmldir, declared.line
