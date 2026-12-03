@@ -1,0 +1,150 @@
+import Ljos.Ui
+import Ljos.Layout
+import Ljos.Design
+
+// A starter section: edit each plan where it is placed; the marked one is filled. Its colours are the theme's roles, so it
+// follows light and dark.
+Rectangle {
+    id: pricing
+    property bool compact: false
+    property int columns: compact ? 1 : 3
+    property real gutter: compact ? Spacing.lg : Spacing.xxl
+
+    width: parent ? parent.width : 960
+    height: body.height + 2 * Spacing.xxl
+    fill: Colors.surface
+
+    Column {
+        id: body
+        x: pricing.gutter
+        y: Spacing.xxl
+        width: pricing.width - 2 * pricing.gutter
+        spacing: Spacing.xl
+
+        Text {
+            id: heading
+            width: body.width
+            wrap: Text.Wrap
+            text: "Pricing"
+            color: Colors.text
+            font.size: Typography.headlineSize
+            font.weight: Typography.headlineWeight
+        }
+
+        Flow {
+            id: grid
+            width: body.width
+            spacing: Spacing.lg
+            readonly property real cell: (width - (pricing.columns - 1) * spacing) / pricing.columns
+
+            Rectangle {
+                id: free
+                width: grid.cell
+                height: freeBody.height + 2 * Spacing.lg
+                radius: Spacing.xs
+                fill: Colors.surfaceRaised
+                Column {
+                    id: freeBody
+                    x: Spacing.lg
+                    y: Spacing.lg
+                    width: free.width - 2 * Spacing.lg
+                    spacing: Spacing.xs
+                    Text {
+                        id: freeName
+                        text: "Free"
+                        color: Colors.textMuted
+                        font.size: Typography.bodyStrongSize
+                        font.weight: Typography.bodyStrongWeight
+                    }
+                    Text {
+                        id: freePrice
+                        text: "€0"
+                        color: Colors.text
+                        font.size: Typography.headlineSize
+                        font.weight: Typography.headlineWeight
+                    }
+                    Text {
+                        id: freeText
+                        width: freeBody.width
+                        wrap: Text.Wrap
+                        text: "What the free plan gives, in a sentence."
+                        color: Colors.textMuted
+                        font.size: Typography.bodySize
+                    }
+                }
+            }
+            Rectangle {
+                id: standard
+                width: grid.cell
+                height: standardBody.height + 2 * Spacing.lg
+                radius: Spacing.xs
+                fill: Colors.surfaceSelected
+                Column {
+                    id: standardBody
+                    x: Spacing.lg
+                    y: Spacing.lg
+                    width: standard.width - 2 * Spacing.lg
+                    spacing: Spacing.xs
+                    Text {
+                        id: standardName
+                        text: "Standard"
+                        color: Colors.accent
+                        font.size: Typography.bodyStrongSize
+                        font.weight: Typography.bodyStrongWeight
+                    }
+                    Text {
+                        id: standardPrice
+                        text: "€8 a month"
+                        color: Colors.text
+                        font.size: Typography.headlineSize
+                        font.weight: Typography.headlineWeight
+                    }
+                    Text {
+                        id: standardText
+                        width: standardBody.width
+                        wrap: Text.Wrap
+                        text: "What most people choose, and what it adds."
+                        color: Colors.textMuted
+                        font.size: Typography.bodySize
+                    }
+                }
+            }
+            Rectangle {
+                id: team
+                width: grid.cell
+                height: teamBody.height + 2 * Spacing.lg
+                radius: Spacing.xs
+                fill: Colors.surfaceRaised
+                Column {
+                    id: teamBody
+                    x: Spacing.lg
+                    y: Spacing.lg
+                    width: team.width - 2 * Spacing.lg
+                    spacing: Spacing.xs
+                    Text {
+                        id: teamName
+                        text: "Team"
+                        color: Colors.textMuted
+                        font.size: Typography.bodyStrongSize
+                        font.weight: Typography.bodyStrongWeight
+                    }
+                    Text {
+                        id: teamPrice
+                        text: "€30 a month"
+                        color: Colors.text
+                        font.size: Typography.headlineSize
+                        font.weight: Typography.headlineWeight
+                    }
+                    Text {
+                        id: teamText
+                        width: teamBody.width
+                        wrap: Text.Wrap
+                        text: "What a team gets on top, in a sentence."
+                        color: Colors.textMuted
+                        font.size: Typography.bodySize
+                    }
+                }
+            }
+        }
+    }
+}

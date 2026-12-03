@@ -215,8 +215,9 @@ pub struct Workspace {
     /// interaction's `trigger` and `signal` (empty for a `TapHandler`'s).
     #[ljos(readonly, notify)]
     pub flow: Json,
-    /// The project's blocks: `module`, `name`, `summary`, `category`,
-    /// `slots`, `doc`, the document it is written in.
+    /// The project's blocks, then Studio's starter sections it has not
+    /// placed yet: `module`, `name`, `summary`, `category`, `slots`, `doc`,
+    /// the document it is written in, and `starter`.
     #[ljos(readonly, notify)]
     pub palette: Json,
     /// The toolkit types the document can place, by module.

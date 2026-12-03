@@ -1,0 +1,7 @@
+module Sections
+# block Nav 1.0 Nav.ljos Sections "The site's name, its links and one call to action"
+# block Hero 1.0 Hero.ljos Sections "A headline, the line under it and a call to action"
+# block Features 1.0 Features.ljos Sections "Three things the product does, in columns"
+# block Pricing 1.0 Pricing.ljos Sections "Three plans side by side, one of them marked"
+# block Testimonials 1.0 Testimonials.ljos Sections "What two people say, with their names"
+# block Footer 1.0 Footer.ljos Sections "The site's name, its links and the small print"

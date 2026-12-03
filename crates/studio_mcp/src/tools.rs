@@ -1367,7 +1367,9 @@ struct BlocksArgs {
 struct BlocksOut {
     /// By module, then name: `module`, `name`, `version`, `origin`,
     /// `category`?, `summary`?, and `state`, `inputs`, `actions`, `events`,
-    /// `slots` as `ljos_blocks` writes them.
+    /// `slots` as `ljos_blocks` writes them. A starter section the project
+    /// has not placed yet has `starter: true` and the origin
+    /// `{kind: "starter", file}`, the file it will be written to.
     blocks: Vec<serde_json::Value>,
     /// The toolkit types `doc` can place, by module.
     types: Vec<crate::toolkit::Group>,
@@ -1431,29 +1433,77 @@ fn insert_text(
         ));
     }
     let registry = blocks::registry(lock(studio).session.store());
-    let Some(block) = blocks::find(&registry, qualified) else {
-        return Err(SurfaceError::not_found(format!(
-            "no block `{qualified}`; `blocks_list` lists them"
-        ))
-        .with_details(json!({ "kind": "no_block" })));
+    let (module, name) = match blocks::find(&registry, qualified) {
+        Some(block) => (block.module.clone(), block.name.clone()),
+        // A starter the project has no block of yet: it is checked here,
+        // and written only once the rest of the insert is known to be fine.
+        None => match crate::starters::find(qualified) {
+            Some(starter) => (crate::starters::MODULE.to_owned(), starter.decl.name),
+            None => {
+                return Err(SurfaceError::not_found(format!(
+                    "no block `{qualified}`; `blocks_list` lists them"
+                ))
+                .with_details(json!({ "kind": "no_block" })));
+            }
+        },
     };
     let text = match &a.text {
-        None => format!("{} {{}}", block.name),
+        None => format!("{name} {{}}"),
         Some(text) => {
             let ty = text
                 .trim_start()
                 .split(|c: char| c == '{' || c.is_whitespace())
                 .next();
-            if ty != Some(block.name.as_str()) {
+            if ty != Some(name.as_str()) {
                 return Err(SurfaceError::invalid_argument(format!(
-                    "`text` must be a `{}` to insert the block `{qualified}`",
-                    block.name
+                    "`text` must be a `{name}` to insert the block `{qualified}`"
                 )));
             }
             text.clone()
         }
     };
-    Ok((text, vec![block.module.clone()]))
+    Ok((text, vec![module]))
+}
+
+/// The starter `a.block` names when the project has no block of that name:
+/// it is written into the project before the insert, so the insert's checks
+/// read it as any other block of the project.
+fn starter_to_bring(studio: &Mutex<Studio>, a: &InsertArgs) -> Option<crate::starters::Starter> {
+    let qualified = a.block.as_deref()?;
+    let registry = blocks::registry(lock(studio).session.store());
+    blocks::find(&registry, qualified)
+        .is_none()
+        .then(|| crate::starters::find(qualified))
+        .flatten()
+}
+
+/// Writes `starter` into the project: its file and its `qmldir` line, an
+/// undo step of its own.
+fn bring_starter(
+    studio: &Mutex<Studio>,
+    starter: &crate::starters::Starter,
+) -> Result<(), SurfaceError> {
+    let mut s = lock(studio);
+    crate::starters::bring(&mut s.session, starter, false).map_err(|e| match e {
+        crate::starters::Refused::Module(message) => SurfaceError::invalid_argument(message)
+            .with_details(json!({ "kind": "starter_module" })),
+        crate::starters::Refused::Core(e) => error(e),
+    })?;
+    Ok(())
+}
+
+/// Takes back a starter [`bring_starter`] wrote, when the insert it was
+/// written for was refused: a refused insert leaves the project as it was.
+/// Only while its entry is still the newest, so another writer's edit in
+/// between is never what goes.
+fn take_back_starter(studio: &Mutex<Studio>, starter: &crate::starters::Starter) {
+    let mut s = lock(studio);
+    let newest = s.session.history().0.pop();
+    if newest.is_some_and(|e| e.doc == starter.path() && e.label == "create block") {
+        // The insert's refusal is what the caller hears; a failed take-back
+        // leaves the file, which undo can still take.
+        let _ = s.session.undo_newest();
+    }
 }
 
 fn literal(value: LiteralArg) -> Literal {
@@ -2761,7 +2811,7 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
         .with(
             ToolDef::new::<BlocksArgs>(
                 "blocks_list",
-                "The project's functional blocks, with contracts and `slots`; `node_insert` places one by `Module.Name`. Unreadable ones are in `errors`. `doc` adds `types`, imports first.",
+                "The project's functional blocks and Studio's starter sections (`starter`, written into the project when first placed), with contracts and `slots`; `node_insert` places one by `Module.Name`. Unreadable ones are in `errors`. `doc` adds `types`, imports first.",
             )
             .answers::<BlocksOut>()
             .requires(Cap::Inspect),
@@ -2769,6 +2819,9 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
                 let studio = s();
                 move |_, a: BlocksArgs| {
                     let registry = blocks::registry(lock(&studio).session.store());
+                    // Read before narrowing: a starter the project already
+                    // has is listed as the project's, whichever module asked.
+                    let starters = crate::starters::offered(&registry);
                     let registry = match &a.module {
                         Some(module) => registry.of_module(module),
                         None => registry,
@@ -2777,6 +2830,16 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
                     let list = |key: &str| value[key].as_array().cloned().unwrap_or_default();
                     let search = a.search.as_deref().unwrap_or_default();
                     let mut all = list("blocks");
+                    if a.module.as_deref().is_none_or(|m| m == crate::starters::MODULE) {
+                        all.extend(starters.iter().map(crate::starters::Starter::to_value));
+                        // Still by module, then name, as `ljos_blocks` orders
+                        // the project's own.
+                        let key = |b: &serde_json::Value| {
+                            let text = |k: &str| b[k].as_str().unwrap_or_default().to_owned();
+                            (text("module"), text("name"))
+                        };
+                        all.sort_by_key(key);
+                    }
                     all.retain(|b| {
                         b["name"].as_str().is_some_and(|n| {
                             n.to_lowercase().contains(&search.to_lowercase())
@@ -2818,10 +2881,29 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
                         return declare_slot(&studio, &a);
                     }
                     let (text, mut imports) = insert_text(&studio, &mut a)?;
-                    // A member is no object: it brings nothing.
-                    let toolkit = crate::loads::toolkit_imports(&studio, &a.doc, &text, &imports)?;
-                    imports.extend(toolkit);
-                    crate::loads::check_insert(&studio, &a.doc, &text, &imports)?;
+                    let starter = starter_to_bring(&studio, &a);
+                    if let Some(starter) = starter.as_ref().filter(|_| !a.dry_run) {
+                        bring_starter(&studio, starter)?;
+                    }
+                    let refused = |e: SurfaceError| {
+                        if let Some(starter) = starter.as_ref().filter(|_| !a.dry_run) {
+                            take_back_starter(&studio, starter);
+                        }
+                        e
+                    };
+                    // A dry run writes no starter, so the project has no
+                    // `Sections` for the checks to load: the starter's own
+                    // text is checked by Studio's tests, and the insert is
+                    // the block's bare type.
+                    if starter.is_none() || !a.dry_run {
+                        // A member is no object: it brings nothing.
+                        let toolkit =
+                            crate::loads::toolkit_imports(&studio, &a.doc, &text, &imports)
+                                .map_err(refused)?;
+                        imports.extend(toolkit);
+                        crate::loads::check_insert(&studio, &a.doc, &text, &imports)
+                            .map_err(refused)?;
+                    }
                     // The module that has the object's type is the one it may
                     // have to be written under; the rest only come along.
                     let mut modules = root_module_first(&text, imports).into_iter();
@@ -2836,13 +2918,16 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
                         import,
                     });
                     let mut out = if ops.len() == 1 {
-                        edit(&studio, &a.doc, a.generation, &ops[0], a.dry_run)?
+                        edit(&studio, &a.doc, a.generation, &ops[0], a.dry_run).map_err(refused)?
                     } else {
-                        let mut s = lock(&studio);
-                        let (outcome, nodes) = s
-                            .session
-                            .edit_many(&a.doc, a.generation, &ops, "insert", a.dry_run)
-                            .map_err(error)?;
+                        let done = lock(&studio).session.edit_many(
+                            &a.doc,
+                            a.generation,
+                            &ops,
+                            "insert",
+                            a.dry_run,
+                        );
+                        let (outcome, nodes) = done.map_err(error).map_err(refused)?;
                         let mut out = EditOut::from(outcome);
                         out.node = nodes.into_iter().last().or(out.node);
                         out

@@ -1,0 +1,70 @@
+import Ljos.Ui
+import Ljos.Design
+
+// A starter section: edit its text and links where it is placed. Its
+// colours are the theme's roles, so it follows light and dark.
+Rectangle {
+    id: nav
+    property bool compact: false
+    property real gutter: compact ? Spacing.lg : Spacing.xxl
+
+    width: parent ? parent.width : 960
+    height: Spacing.xxxl
+    fill: Colors.surface
+
+    Text {
+        id: brand
+        x: nav.gutter
+        y: (nav.height - height) / 2
+        text: "Your product"
+        color: Colors.text
+        font.size: Typography.titleSize
+        font.weight: Typography.titleWeight
+    }
+
+    Row {
+        id: links
+        x: nav.width - nav.gutter - width
+        y: (nav.height - height) / 2
+        spacing: Spacing.lg
+
+        Text {
+            id: featuresLink
+            visible: !nav.compact
+            text: "Features"
+            color: Colors.textMuted
+            font.size: Typography.bodySize
+        }
+        Text {
+            id: pricingLink
+            visible: !nav.compact
+            text: "Pricing"
+            color: Colors.textMuted
+            font.size: Typography.bodySize
+        }
+        Rectangle {
+            id: action
+            width: actionLabel.implicitWidth + Spacing.lg
+            height: Spacing.xl
+            radius: Spacing.xxs
+            fill: Colors.accent
+            Text {
+                id: actionLabel
+                x: (action.width - width) / 2
+                y: (action.height - height) / 2
+                text: "Get started"
+                color: Colors.textOnAccent
+                font.size: Typography.bodyStrongSize
+                font.weight: Typography.bodyStrongWeight
+            }
+        }
+    }
+
+    Rectangle {
+        id: rule
+        y: nav.height - 1
+        width: nav.width
+        height: 1
+        fill: Colors.border
+    }
+}
