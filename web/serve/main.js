@@ -143,7 +143,17 @@ async function refresh() {
     again = false;
     fillEntries();
     const entry = element("entry").value;
-    if (!entry) break;
+    if (!entry) {
+      // DECISION: a `.ljos` document is not an entry here until ljos-web
+      // compiles one (ljos-web#300); a project of only those says so rather
+      // than leaving the preview blank.
+      const ljos = [...files.keys()].some((path) => path.endsWith(".ljos"));
+      element("state").textContent = ljos ? "Not updated" : "";
+      element("problem").textContent = ljos
+        ? "The web preview starts at a .qml document; it reads .ljos ones once ljos-web does."
+        : "";
+      break;
+    }
     element("state").textContent = "Compiling…";
     const box = frame.getBoundingClientRect();
     const size = { width: Math.round(box.width), height: Math.round(box.height) };

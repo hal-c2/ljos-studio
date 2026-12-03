@@ -223,6 +223,16 @@ pub(crate) fn plan_deck(
     let viewport = format!("{width}x{height}");
 
     let block_files: BTreeSet<&str> = blocks.iter().map(|b| b.file.as_str()).collect();
+    // A `.qml` file with a `.ljos` namesake beside it is not the type of
+    // that name, which the `.ljos` one is (`files::left_out`): no screen.
+    let shadowed = |doc: &str| {
+        studio_core::files::split(doc).is_some_and(|(stem, dialect)| {
+            dialect == studio_core::files::Dialect::Qml
+                && files
+                    .iter()
+                    .any(|f| f.path == studio_core::files::Dialect::Ljos.file_name(stem))
+        })
+    };
     let project_qml: BTreeSet<String> = files
         .iter()
         .filter(|f| studio_core::files::is_component_file(&f.path))
@@ -266,6 +276,16 @@ pub(crate) fn plan_deck(
         for doc in &project_qml {
             if doc == entry {
                 candidates.insert(doc.clone());
+                continue;
+            }
+            if shadowed(doc) {
+                let read =
+                    studio_core::files::Dialect::Ljos.file_name(studio_core::files::stem(doc));
+                let read = read.rsplit('/').next().unwrap_or(&read);
+                left_out.push(LeftOut {
+                    path: doc.clone(),
+                    why: format!("`{read}` is read in its place"),
+                });
                 continue;
             }
             if block_files.contains(doc.as_str()) {

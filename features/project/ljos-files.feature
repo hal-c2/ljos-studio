@@ -104,6 +104,44 @@ Feature: A project's `.ljos` files are documents beside its `.qml` files
       """
     Then the answer's "/signals/0" is {"name": "used", "arguments": [{"name": "how", "type": "string"}], "change": false}
 
+  Scenario: A qmldir entry naming a `.qml` file with a `.ljos` namesake is the `.ljos` file
+    Given the file "Parts/qmldir":
+      """text
+      module Parts
+      Tool 1.0 Tool.qml
+      """
+    And the file "Parts/Tool.qml":
+      """qml
+      import QtQuick
+
+      Item {
+          signal dropped()
+      }
+      """
+    And the file "Parts/Tool.ljos":
+      """qml
+      import Ljos.Ui
+
+      Item {
+          signal used(string how)
+      }
+      """
+    And the file "Main.qml":
+      """qml
+      import QtQuick
+      import Parts
+
+      Item {
+          id: root
+          Tool { id: tool }
+      }
+      """
+    When the agent calls the tool "node_inspect" with:
+      """json
+      {"doc": "Main.qml", "node": {"id": "tool"}}
+      """
+    Then the answer's "/signals/0/name" is "used"
+
   Scenario: The `.ljos` file of a name is read in place of the `.qml` one
     Given the file "Badge.qml":
       """qml
@@ -317,3 +355,41 @@ Feature: A project's `.ljos` files are documents beside its `.qml` files
     Then the file "Card.ljos" contains "import Ljos.Layout"
     And the file "Card.ljos" contains "Row {"
     And the file "Card.ljos" does not contain "QtQuick"
+
+  @disk
+  Scenario: A deck shows the `.ljos` screen of a name, not the `.qml` one it is read in place of
+    Given the file "Badge.qml":
+      """qml
+      import QtQuick
+
+      Rectangle {
+          id: old
+      }
+      """
+    And the studio tools are connected with the capabilities "inspect, fs"
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf", "dry_run": true}
+      """
+    Then the answer's "/manifest/slides" has 2 entries
+    And the answer's "/manifest/slides/0/doc" is "Main.qml"
+    And the answer's "/manifest/slides/1/doc" is "Badge.ljos"
+    And the answer's "/manifest/left_out" has the entry:
+      """json
+      {"path": "Badge.qml", "why": "`Badge.ljos` is read in its place"}
+      """
+
+  @disk
+  Scenario: A web export holds every `.ljos` file, and is refused one the web has no face for
+    A site holds all of a project's code, a file no document uses as well,
+    so each file's modules must be on the web; the ljos-web Studio is
+    checked against has no `Ljos.Ui` yet.
+    Given the studio tools are connected with the capabilities "inspect, mutate, fs"
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "web", "dry_run": true}
+      """
+    Then the agent is refused with "unsupported"
+    And the refusal's "/details/kind" is "no_web_face"
+    And the refusal's "/details/modules" is ["Ljos.Ui"]
+    And the refusal's "/details/docs" is ["Badge.ljos"]
