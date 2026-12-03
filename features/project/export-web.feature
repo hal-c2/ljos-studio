@@ -244,25 +244,26 @@ Feature: A project is exported for ljos-web to build a site from
       Then the answer's "/manifest/imports" is ["Ljos.Blocks", "Ljos.Models", "QtQuick"]
       And the file "build/web/ljos-site.json" exists
 
-  Rule: What cannot go on the web is refused with the reason
+    Scenario: A shell in Ljós's own API goes on the web with Ljos.Ui and Ljos.Observer
+      The site holds every file of the project, so `Shell.qml`, which the
+      `.ljos` one is read in place of, and its imports go too.
 
-    Scenario: A Ljós module ljos-web has not got has no web face
-      Given the file "Shell.qml":
+      Given the file "Shell.ljos":
         """qml
-        import QtQuick
+        import Ljos.Ui
         import Ljos.Observer
 
         Item {}
         """
       When the agent calls the tool "export" with:
         """json
-        {"entry": "Shell.qml", "target": "web"}
+        {"entry": "Shell.ljos", "target": "web"}
         """
-      Then the agent is refused with "unsupported"
-      And the refusal's "/details/kind" is "no_web_face"
-      And the refusal's "/details/modules" is ["Ljos.Observer"]
-      And the refusal's "/details/docs" is ["Shell.qml"]
-      And the file "build/web/ljos-site.json" does not exist
+      Then the answer's "/manifest/entry" is "Shell.ljos"
+      And the answer's "/manifest/imports" is ["Ljos.Design", "Ljos.Observer", "Ljos.Ui", "QtQuick"]
+      And the file "build/web/ljos-site.json" exists
+
+  Rule: What cannot go on the web is refused with the reason
 
     Scenario: A module nothing provides is refused before ljos-web is asked
       Given the file "Pages/Cart.qml":

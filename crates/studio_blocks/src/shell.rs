@@ -1,8 +1,9 @@
 //! The shell Studio ships, as text: what a watched window compiles from
 //! the disk beneath the person's own, and what a person's shell starts as.
 //!
-//! `Window.qml` shows the person's `Shell.qml` through a `ShellLoader`, or
-//! `Builtin/Shell.qml` when they have none or theirs does not work. The
+//! `Window.qml` shows the person's shell ([`file`]: `Shell.ljos`, else
+//! `Shell.qml`) through a `ShellLoader`, or `Builtin/Shell.qml` when they
+//! have none or theirs does not work. The
 //! same texts are compiled ahead of time into the program (the `studio`
 //! build script), so the copy written here is the shell the program runs.
 
@@ -158,7 +159,8 @@ pub fn write(root: &Path) -> std::io::Result<()> {
 
 /// Writes a copy of Studio's shell into `dir`, a person's own to change:
 /// `dir/Shell.qml` and the panels beside it. A file already there is
-/// kept.
+/// kept, and so is one written in Ljós's API: a `.qml` file whose `.ljos`
+/// namesake is there would never be read (ljos-ui docs/DIALECT.md §4.23).
 ///
 /// # Errors
 /// The directory or a file cannot be written.
@@ -166,11 +168,30 @@ pub fn seed(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     for (name, text) in BUILTIN {
         let file = dir.join(name);
-        if !file.exists() {
+        if !file.exists() && !file.with_extension("ljos").exists() {
             std::fs::write(file, text)?;
         }
     }
     Ok(())
+}
+
+/// The person's shell in `dir`: `Shell.ljos` when it is there, as of two
+/// files of one name the `.ljos` one is read (ljos-ui docs/DIALECT.md
+/// §4.23), else `Shell.qml`, which may not be there yet.
+#[must_use]
+pub fn file(dir: &Path) -> PathBuf {
+    let ljos = dir.join("Shell.ljos");
+    if ljos.is_file() {
+        ljos
+    } else {
+        dir.join("Shell.qml")
+    }
+}
+
+/// Whether `dir` holds a person's shell, in either of its files.
+#[must_use]
+pub fn is_in(dir: &Path) -> bool {
+    file(dir).is_file()
 }
 
 /// `file` as the `file://` URL a `ShellLoader`'s source takes, absolute.
@@ -201,5 +222,30 @@ mod tests {
         on_disk.sort();
         let listed: Vec<&str> = super::BUILTIN.iter().map(|(name, _)| *name).collect();
         assert_eq!(on_disk, listed);
+    }
+
+    /// A shell written in Ljós's API is the person's, and a copy of
+    /// Studio's never puts a `Shell.qml` beside it that would not be read.
+    #[test]
+    fn a_shell_ljos_is_the_shell_and_seeding_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!super::is_in(dir.path()));
+        assert_eq!(super::file(dir.path()), dir.path().join("Shell.qml"));
+        std::fs::write(dir.path().join("Shell.ljos"), "import Ljos.Ui\nItem {}\n").unwrap();
+        assert!(super::is_in(dir.path()));
+        assert_eq!(super::file(dir.path()), dir.path().join("Shell.ljos"));
+        super::seed(dir.path()).unwrap();
+        assert!(!dir.path().join("Shell.qml").exists());
+        assert!(dir.path().join("CanvasPanel.qml").is_file());
+        assert_eq!(super::file(dir.path()), dir.path().join("Shell.ljos"));
+    }
+
+    /// A shell of `.qml` alone is read as it always was.
+    #[test]
+    fn a_shell_qml_is_the_shell_without_a_ljos_one() {
+        let dir = tempfile::tempdir().unwrap();
+        super::seed(dir.path()).unwrap();
+        assert!(super::is_in(dir.path()));
+        assert_eq!(super::file(dir.path()), dir.path().join("Shell.qml"));
     }
 }

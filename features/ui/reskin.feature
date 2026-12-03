@@ -24,6 +24,28 @@ Feature: A person reskins Studio from inside Studio
     Then the window shows the person's shell
     And the window has no shell banner
 
+  Scenario: A shell written in Ljós's API, `Shell.ljos`, is the one the window shows
+    Of a `Shell.ljos` and a `Shell.qml` the `.ljos` one is read, as `ljos run`
+    reads two files of one name (ljos-ui docs/DIALECT.md §4.23).
+    Given the file "Shell.ljos":
+      """qml
+      import Ljos.Ui
+      import Studio
+
+      Rectangle {
+          id: shell
+          fill: "#203040"
+
+          Workspace {
+              id: workspace
+          }
+      }
+      """
+    When Studio's window opens again
+    Then the window shows the person's shell
+    And the window's shell is "Shell.ljos"
+    And the window has no shell banner
+
   Scenario: A token edit reskins the running window
     When the person sets "Colors.canvas light" to "#ffffff" in the tokens panel
     And the window takes the change
