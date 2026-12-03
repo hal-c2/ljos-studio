@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { compiledFirst, entryForQmlc, forQmlc, saidOf } from "./serve.mjs";
+import { entriesOf, firstEntry } from "./serve/entries.js";
 
 test("with no alias, qmlc is shown the project as it is", () => {
   const files = { "App/Media/qmldir": "module App.Media\n", "mocks/App/Media/qmldir": "module App.Media\n", "Parts/qmldir": "module Parts\n# block Card 1.0 Card.qml\n" };
@@ -60,4 +61,35 @@ test("what the compiler says of a renamed entry is said of the project's file, a
   assert.equal(said, ".Card.preview.qml:3:5: no such type\nOther/_Card_preview.qml:2:1: no such type\nin _Card_preview.qml.js");
   assert.equal(saidOf("Blocks/_Card_preview.qml:1:1: x", "Blocks/_Card_preview.qml", "Blocks/.Card.preview.qml"), "Blocks/.Card.preview.qml:1:1: x");
   assert.equal(saidOf("Main.qml:1:1: x", "Main.qml", "Main.qml"), "Main.qml:1:1: x");
+});
+
+// A `.ljos` file is a document of Ljós's API (ljos-ui docs/DIALECT.md §4.23),
+// which ljos-web compiles as it does a `.qml` one.
+test("a `.ljos` document is compiled before the entry, as a `.qml` one is", () => {
+  assert.deepEqual(compiledFirst({ "Main.qml": "app", "Badge.ljos": "badge", "Blocks/.Card.preview.ljos": "// Mine" }).sort(), ["Badge.ljos", "Main.qml"]);
+});
+
+test("of two files of one name the `.ljos` one is compiled, as `ljos run` reads it", () => {
+  assert.deepEqual(compiledFirst({ "Badge.qml": "old", "Badge.ljos": "new", "Parts/Badge.qml": "other" }).sort(), ["Badge.ljos", "Parts/Badge.qml"]);
+});
+
+test("a hidden `.ljos` entry is shown beside itself under a JavaScript name", () => {
+  const shown = entryForQmlc({ "Blocks/.Card.preview.ljos": "stand-in", "Blocks/Card.ljos": "card" }, "Blocks/.Card.preview.ljos");
+  assert.equal(shown.entry, "Blocks/_Card_preview.ljos");
+  assert.deepEqual(shown.files, { "Blocks/_Card_preview.ljos": "stand-in", "Blocks/Card.ljos": "card" });
+});
+
+test("the preview's entries are the project's `.qml` and `.ljos` documents", () => {
+  assert.deepEqual(entriesOf(["qmldir", "Main.ljos", "Badge.qml", "theme.json"]), ["Badge.qml", "Main.ljos"]);
+});
+
+test("a `.qml` file whose `.ljos` namesake is read in its place is no entry", () => {
+  assert.deepEqual(entriesOf(["Main.qml", "Main.ljos", "Other.qml"]), ["Main.ljos", "Other.qml"]);
+});
+
+test("the preview starts at Main, in Ljós's API when it is written in it", () => {
+  assert.equal(firstEntry(["Card.ljos", "Main.ljos", "Main.qml"]), "Main.ljos");
+  assert.equal(firstEntry(["Card.ljos", "Main.qml"]), "Main.qml");
+  assert.equal(firstEntry(["Card.ljos", "Other.qml"]), "Card.ljos");
+  assert.equal(firstEntry([]), undefined);
 });
