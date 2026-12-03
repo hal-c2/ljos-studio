@@ -406,7 +406,7 @@ impl UiWorld {
 
     /// Studio's window as `studio --shell` runs it on the project's
     /// directory: the person's shell there and Studio's beneath it,
-    /// watched with the theme file beside the person's `Shell.qml`.
+    /// watched with the theme file beside the person's shell.
     fn open_watched(&mut self) -> StepResult {
         // As the watcher names what changed, so a save of the theme file is
         // known for it.
@@ -418,8 +418,8 @@ impl UiWorld {
             .map_err(|e| e.to_string())?
             .join("shell");
         studio_blocks::shell::write(&builtin).map_err(|e| e.to_string())?;
-        let user_shell =
-            studio_blocks::shell::url(&dir.join("Shell.qml")).map_err(|e| e.to_string())?;
+        let user_shell = studio_blocks::shell::url(&studio_blocks::shell::file(&dir))
+            .map_err(|e| e.to_string())?;
         self.open_with(move |engine| {
             let (tx, woke) = mpsc::channel();
             let session = DevSession::open_roots_themed(
@@ -777,7 +777,7 @@ impl Window {
     }
 
     fn read_json(&self, name: &str) -> Json {
-        <Json as QmlValue>::from_value(&self.read(name)).unwrap_or_default()
+        <Json as LjosValue>::from_value(&self.read(name)).unwrap_or_default()
     }
 
     /// Clicks `row` of the list named `list` where it shows: a list
@@ -4200,6 +4200,7 @@ fn documents_until(w: &mut UiWorld, seconds: u64, name: &str, shown: bool) -> St
     ))
 }
 
+#[given(regex = r#"^the documents panel lists "([^"]+)" within (\d+) seconds$"#)]
 #[then(regex = r#"^the documents panel lists "([^"]+)" within (\d+) seconds$"#)]
 fn documents_lists(w: &mut UiWorld, name: String, seconds: u64) -> StepResult {
     documents_until(w, seconds, &name, true)
@@ -4904,6 +4905,17 @@ fn shows_shell(w: &mut UiWorld, want: ShellStatus) -> StepResult {
         window.loader_read("error").to_js_string(),
         window.banner()?
     ))
+}
+
+/// The file the shell loader reads the person's shell from, by its name:
+/// the window may show a shell without it being the file a scenario wrote.
+#[then(regex = r#"^the window's shell is "([^"]+)"$"#)]
+fn shell_file(w: &mut UiWorld, file: String) -> StepResult {
+    let source = w.window()?.loader_read("source").to_js_string();
+    if source.ends_with(&format!("/{file}")) {
+        return Ok(());
+    }
+    Err(format!("the shell loader reads {source:?}, not {file}"))
 }
 
 #[then("the window has no shell banner")]
@@ -6590,7 +6602,7 @@ fn picker_from_grey(w: &mut UiWorld) -> StepResult {
         let slider = ljos_drive::find_below(window.engine(), window.root, name)
             .ok_or_else(|| format!("no slider {name:?}"))?;
         let read = window.engine().read_by_name(slider, "value");
-        <f64 as QmlValue>::from_value(&read).map_err(|_| format!("{name:?} reads {read:?}"))
+        <f64 as LjosValue>::from_value(&read).map_err(|_| format!("{name:?} reads {read:?}"))
     };
     let brightness = value_of("pickerBrightness")?;
     if (brightness - 0.5).abs() > 0.01 {

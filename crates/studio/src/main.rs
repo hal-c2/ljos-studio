@@ -45,8 +45,9 @@ struct Args {
     /// the `PATH`).
     #[arg(long)]
     ljos: Option<PathBuf>,
-    /// A shell of your own: a directory of QML whose `Shell.qml` the
-    /// window shows in place of the one Studio ships, watched as it runs.
+    /// A shell of your own: a directory of QML whose `Shell.ljos`, or
+    /// else `Shell.qml`, the window shows in place of the one Studio ships,
+    /// watched as it runs.
     /// A directory without one is given a copy of Studio's to start from.
     /// Default: `ljos-studio/shell` in the configuration directory, when
     /// it is there.
@@ -139,7 +140,7 @@ fn main() -> anyhow::Result<()> {
         None => config
             .as_ref()
             .map(|c| c.join("shell"))
-            .filter(|d| d.join("Shell.qml").is_file()),
+            .filter(|d| studio_blocks::shell::is_in(d)),
     };
     let theme = args.theme.or_else(|| config.map(|c| c.join("theme.json")));
     // A watched window watches where the theme file would be, and a first run
@@ -275,7 +276,7 @@ fn watched_window(
     let builtin = state.join("shell");
     studio_blocks::shell::write(&builtin)
         .with_context(|| format!("writing Studio's shell to {}", builtin.display()))?;
-    let user_shell = studio_blocks::shell::url(&shell.join("Shell.qml"))?;
+    let user_shell = studio_blocks::shell::url(&studio_blocks::shell::file(shell))?;
     let shell = shell.to_owned();
     ljos::App::new("Ljós Studio")
         .size(1440.0, 900.0)
@@ -315,16 +316,17 @@ fn reported(engine: &ljos::Engine, report: &ljos::reload::Report) {
     }
 }
 
-/// Gives `dir` a copy of Studio's shell when it has no `Shell.qml`: a
-/// person's shell starts as Studio's, to be changed.
+/// Gives `dir` a copy of Studio's shell when it has no shell of its own
+/// (`Shell.ljos` or `Shell.qml`): a person's shell starts as Studio's, to
+/// be changed.
 fn seed(dir: &Path) -> anyhow::Result<()> {
-    if dir.join("Shell.qml").is_file() {
+    if studio_blocks::shell::is_in(dir) {
         return Ok(());
     }
     studio_blocks::shell::seed(dir)
         .with_context(|| format!("copying Studio's shell to {}", dir.display()))?;
     eprintln!(
-        "studio: {} had no Shell.qml; it now has a copy of Studio's",
+        "studio: {} had no shell (Shell.ljos or Shell.qml); it now has a copy of Studio's",
         dir.display()
     );
     Ok(())
