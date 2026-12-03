@@ -114,6 +114,24 @@ pub fn type_file(store: &dyn Store, stem: &str) -> Option<String> {
         .find(|file| store.exists(file))
 }
 
+/// The file read for `path`, a file a `qmldir` or a list of a project's
+/// files names: a `.qml` file's `.ljos` namesake in the same directory when
+/// there is one, as `ljos run` reads that one in its place (ljos-ui's
+/// docs/DIALECT.md §4.23, "One name, one file"), else `path` itself.
+pub fn read_for(store: &dyn Store, path: &str) -> String {
+    match split(path) {
+        Some((stem, Dialect::Qml)) => {
+            let ljos = Dialect::Ljos.file_name(stem);
+            if store.exists(&ljos) {
+                ljos
+            } else {
+                path.to_owned()
+            }
+        }
+        _ => path.to_owned(),
+    }
+}
+
 /// Of `documents`, the `.qml` files a `.ljos` file of the same name in the
 /// same directory is read in place of, each with why, in the words
 /// ljos-web's project reader uses for it.

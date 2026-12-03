@@ -66,7 +66,8 @@ A `.ljos` file is written in Ljós's API, a `.qml` one in Qt's QML (ljos-ui's
 docs/DIALECT.md §4.23); Studio reads and edits both alike. A file's type is
 its name without the extension, beside a document or named by a module's
 `qmldir`. Of `X.ljos` and `X.qml` in one directory the `.ljos` one is the type
-`X`, as `ljos run` reads it, and `project_open` answers the other in
+`X`, as `ljos run` reads it, also where a `qmldir` entry names `X.qml`, and
+`project_open` answers the other in
 `left_out` (`` "X.qml is left out: `X.ljos` is read in its place" ``). A new
 document, a block or an extracted component is written in its extension's API:
 `document_new` given no `text`, `data` or `shell` starts a `.ljos` file at

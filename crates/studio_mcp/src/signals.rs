@@ -701,7 +701,10 @@ impl Types<'_> {
                     _ => None,
                 }
             })?;
+            // A `.qml` entry with a `.ljos` namesake beside it is that one,
+            // as a directory's type is.
             crate::blocks::join(dir_of(qmldir), &file)
+                .map(|file| files::read_for(self.store, &file))
         })
     }
 

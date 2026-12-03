@@ -244,7 +244,11 @@ impl Session {
             });
             if let Some(file) = file {
                 let dir = qmldir.strip_suffix("qmldir").unwrap_or_default();
-                return Ok(Some(format!("{dir}{file}")));
+                // Its `.ljos` namesake is read in its place when there is one.
+                return Ok(Some(crate::files::read_for(
+                    self.store(),
+                    &format!("{dir}{file}"),
+                )));
             }
         }
         Ok(None)
