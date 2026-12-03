@@ -907,8 +907,8 @@ of two exports. Refusals: `capability_denied` without `fs`; `not_found`
 for an entry that is not a document; `unsupported` for types written in
 Rust (`native_types`, with `details.files`) and, for `web`, for a module
 neither the project nor ljos-web provides (`no_web_face`, with
-`details.modules` and `details.docs`: `Ljos.Blocks`, `Ljos.Models`, a
-plugin's); `syntax` for a document that does not parse (`broken`,
+`details.modules` and `details.docs`: a plugin's module, a typo; every
+`Ljos.*` module of Ljós's API is on the web); `syntax` for a document that does not parse (`broken`,
 `details.doc`); `not_actionable` for a module only a mock provides
 (`mocked_only`, `details.modules`) and for a project not in a directory
 (`no_directory`) and for an entry that is not in the bundle
