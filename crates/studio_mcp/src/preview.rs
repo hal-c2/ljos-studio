@@ -25,7 +25,7 @@ use studio_core::{
     Store,
     preview::{
         Alias, Extent, LogLine, PreviewError, PreviewEvent, PreviewHost, PreviewSpec, Reload, Size,
-        Target, ms,
+        ms,
     },
 };
 
@@ -103,7 +103,8 @@ pub(crate) struct Open {
     pub started: u64,
     pub host: Box<dyn PreviewHost>,
     pub doc: String,
-    pub target: Option<Target>,
+    /// The project target it is on, by name; none for a size of its own.
+    pub target: Option<String>,
     /// The size laid out for: `screen`, or taller when fitted to content.
     pub size: Size,
     /// The target's (or asked-for) size, before any fitting.
@@ -149,7 +150,7 @@ const LINES_KEPT: usize = 1024;
 #[derive(PartialEq)]
 pub(crate) struct Shown {
     problems: u64,
-    open: Option<(String, Option<Target>, Size, State, u64)>,
+    open: Option<(String, Option<String>, Size, State, u64)>,
 }
 
 pub(crate) struct Previews {
@@ -759,7 +760,7 @@ impl Previews {
             open: self
                 .open
                 .as_ref()
-                .map(|o| (o.doc.clone(), o.target, o.size, o.state, o.clicks)),
+                .map(|o| (o.doc.clone(), o.target.clone(), o.size, o.state, o.clicks)),
         }
     }
 
@@ -1054,8 +1055,8 @@ mod tests {
                 host: Box::new(Counting(count.clone())),
                 doc: "Main.qml".to_owned(),
                 target: None,
-                size: Target::Desktop.size(),
-                screen: Target::Desktop.size(),
+                size: studio_core::preview::Target::Desktop.size(),
+                screen: studio_core::preview::Target::Desktop.size(),
                 fit: Fit::Screen,
                 measured: None,
                 state: State::Live,

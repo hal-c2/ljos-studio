@@ -44,11 +44,11 @@ documents: export), `run` (start previews). They are granted at launch with
 | 12 | `node_remove` | Remove a node with its comments, or one `member` of it | mutate |
 | 13 | `property_set` | Set or remove a property's value (a literal) | mutate |
 | 14 | `binding_set` | Set a binding expression or a handler, checked before it is written | mutate |
-| 15 | `state_edit` | Add, rename or remove a `State`; set its changes, its `when` or a breakpoint; add or remove a `Transition` or an interaction | mutate |
+| 15 | `state_edit` | Add, rename or remove a `State`; set its changes, its `when` or a breakpoint; add or remove a `Transition` or an interaction; move or add a target's `bound` | mutate |
 | 16 | `slot_contribute` | Write a `Contribution` to a block's slot or to one instance's own (`node`), or take one out | mutate |
 | 17 | `history` | List, undo or redo edits (each with its inverse changes and its author); undo and redo take the caller's own, `all` the newest | inspect to list; mutate to undo or redo |
 | 18 | `theme_set` | Read the tokens (`Ljos.Design` roles and the theme file, light and dark), set one, or `export`/`import` `DESIGN.md` + `tokens.css`; the preview reloads live | mutate; fs to write `export` or read `import` files |
-| 19 | `preview_open` | Start a preview of a shell on a target (desktop, tablet, phone) or size with live or mocked state, its height the screen's or its content's (`fit`); on the open one, change size, fit or state in place | run |
+| 19 | `preview_open` | Start a preview of a shell on one of the project's targets (desktop, tablet, phone unless it has its own) or size with live or mocked state, its height the screen's or its content's (`fit`); on the open one, change size, fit or state in place | run |
 | 20 | `preview_state` | Read an object's state and a block's published state in the preview; set it when the block is mocked; hold an object in a state of its own (`show`); click, scroll, swipe, press keys or type first | run |
 | 21 | `preview_screenshot` | A PNG of the preview (≤ 1280 px), or its outline as text | inspect |
 | 22 | `preview_events` | Since a cursor: opened, reloaded (with ms), reload failed, logs, ended; or wait until its app rests saying something new (`wait_ms`, past `rests`), answering when it wakes next (`wake_in_ms`) and asking the app nothing meanwhile; `audit` runs Ljós's design audit first | inspect |
@@ -157,9 +157,12 @@ shows it; the watcher's quiet time is not on that path.
   whichever comes first. What an agent reads is never older than what it
   wrote, and a burst's last state is what shows.
 
-- DECISION: targets are a parameter of `preview_open`, not a tool:
-  `desktop` 1280×800, `tablet` 820×1180, `phone` 390×844, or any `size`
-  of 1 to 8192 pixels on each side (others are `invalid_argument`).
+- DECISION: targets are a parameter of `preview_open`, not a tool: one
+  of the project's (`desktop` 1280×800, `tablet` 820×1180, `phone`
+  390×844 unless `.studio/breakpoints.json` says otherwise; a name it
+  lacks is `invalid_argument`, `no_target`), or any `size` of 1 to 8192
+  pixels on each side (others are `invalid_argument`). With neither, a
+  first preview opens on `desktop`, or the project's widest without one.
 - DECISION: re-opening the open document changes its size and its aliases
   in place (`started: false`) and keeps the app's state; another document
   starts another process. A re-open first asks the host whether the
@@ -260,10 +263,36 @@ action is one undo step, labelled as the history shows it
 | `change` | `state`, `target`, `name`, `value` or `binding`, or neither | Set or remove one value in its `PropertyChanges` for `target` |
 | `add_transition` | `from?`, `to?`, `animations?` | Append a `Transition` (`"*"` when not given) |
 | `remove_transition` | `from?`, `to?` | Take it out |
+| `bound` | `breakpoint`, `bound` | Have the target start at `bound` (added there when the project has none of that name), in `.studio/breakpoints.json`, and keep every document's breakpoint states on their targets |
 
-`breakpoint` (`phone`, `tablet`, `desktop`) writes the root's width bound
-between the preview targets: `root.width < 600`,
-`root.width >= 600 && root.width < 1024`, `root.width >= 1024`. Refusals:
+`breakpoint` names one of the project's targets, which `project_open`
+lists (`targets`: `name`, `from`, `width`, `height`, narrowest first), and
+writes the root's width bound between them. A project without
+`.studio/breakpoints.json` has `phone`, `tablet` and `desktop`:
+`root.width < 600`, `root.width >= 600 && root.width < 1024`,
+`root.width >= 1024`. A project's file may add targets or move the bounds:
+
+```json
+{"targets": [
+  {"name": "phone", "width": 390, "height": 844},
+  {"name": "tablet", "from": 600, "width": 820, "height": 1180},
+  {"name": "desktop", "from": 1024, "width": 1280, "height": 800},
+  {"name": "wide", "from": 1440, "width": 1600, "height": 1000}
+]}
+```
+
+Names are lowercase letters, digits, `-` and `_`. The narrowest target has
+no `from`, each other starts past the one before, and each target's own
+width is inside its widths, so its frame shows its own layout. `bound`
+writes the file: a name the project lacks is added at `bound`, as wide as
+that and as tall as the target it splits. Every document's root states
+whose `when` is a target's bound as Studio wrote it get the new bound, one
+history entry per document; any other `when` is the app's own and stays.
+The answer is the call's document's edit. Refusals for targets:
+`invalid_argument` with `details.kind` `no_target` and the project's
+`targets` for a name it lacks, `invalid` for a bound that would leave the
+targets out of order; `not_actionable` (`breakpoints_unreadable`) while the
+file does not read, saying to mend it or delete it. Refusals:
 `not_found` with `details.kind` `no_state`, `no_transition` or
 `no_change`; `invalid_argument` for a state or transition that exists
 already (`exists`), `when` and `breakpoint` together, a
@@ -277,9 +306,16 @@ animation that would not parse. `node_inspect` lists the object's
   elements. An edit splices inside one element's text.
 - DECISION: a breakpoint names the root by its `id`, so it is refused on a
   root without one rather than giving it one unasked.
-- DECISION: the bounds are those of the preview targets (`phone` 390,
-  `tablet` 820, `desktop` 1280 wide), so each target's preview shows its
-  own state. A person who wants another bound edits `when`.
+- DECISION: the bounds are those of the project's targets (by default
+  `phone` 390, `tablet` 820, `desktop` 1280 wide, split at 600 and 1024),
+  so each target's preview shows its own state. A project that wants other
+  bounds moves them with `bound`, which rewrites the `when`s Studio wrote;
+  one `when` of its own is edited as any other.
+- DECISION: the targets live in Studio's sidecar, not in the QML: they are
+  how the project is checked, not what it ships, and an export leaves
+  `.studio/` out. A project without the file is as before, at 600 and 1024.
+- DECISION: `bound` is a `state_edit` action, not a tool: it changes the
+  `when`s of states, and the tool budget is full.
 
 `slot_contribute {doc, generation, slot, text | block, parent?, mode?,
 order?}` writes a `Contribution` into `parent` (the root by default) with

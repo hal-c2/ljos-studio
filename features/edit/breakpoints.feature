@@ -11,6 +11,12 @@ Feature: A breakpoint is a state the root's width turns on
   `breakpoint`, so a person sees the condition in the file and may change
   it, and a preview on that target shows the state.
 
+  A project may have targets of its own, kept in `.studio/breakpoints.json`:
+  a wide screen from 1440, say, or a tablet from 700. A project without the
+  file keeps the three at 600 and 1024. Moving a bound with `state_edit`'s
+  `bound` keeps every document's breakpoint states on their targets; a
+  `when` Studio did not write for a target is the app's own and stays.
+
   Background:
     Given the file "Main.qml":
       """qml
@@ -157,5 +163,155 @@ Feature: A breakpoint is a state the root's width turns on
     And the agent calls the tool "preview_open" with:
       """json
       {"doc": "Main.qml", "target": "phone"}
+      """
+    Then the preview shows "wide"
+
+  Scenario: A project without targets of its own keeps 600 and 1024
+    When the agent calls the tool "project_open"
+    Then the answer's "/targets/0/name" is "phone"
+    And the answer's "/targets/0/from" is absent
+    And the answer's "/targets/1/from" is 600
+    And the answer's "/targets/2/name" is "desktop"
+    And the answer's "/targets/2/from" is 1024
+    And the file ".studio/breakpoints.json" does not exist
+
+  Scenario Outline: A project defines a wide breakpoint at 1440
+    Given the file ".studio/breakpoints.json":
+      """json
+      {"targets": [
+        {"name": "phone", "width": 390, "height": 844},
+        {"name": "tablet", "from": 600, "width": 820, "height": 1180},
+        {"name": "desktop", "from": 1024, "width": 1280, "height": 800},
+        {"name": "wide", "from": 1440, "width": 1600, "height": 1000}
+      ]}
+      """
+    When the agent calls the tool "state_edit" with:
+      """json
+      {"doc": "Main.qml", "action": "add", "state": "<target>", "breakpoint": "<target>"}
+      """
+    And the agent calls the tool "node_inspect" with:
+      """json
+      {"doc": "Main.qml", "node": {"id": "root"}}
+      """
+    Then the answer's "/states/0/when" is "<when>"
+
+    Examples:
+      | target  | when                                    |
+      | desktop | root.width >= 1024 && root.width < 1440 |
+      | wide    | root.width >= 1440                      |
+
+  Scenario: An agent adds a target at a bound
+    When the agent calls the tool "state_edit" with:
+      """json
+      {"doc": "Main.qml", "action": "bound", "breakpoint": "wide", "bound": 1440}
+      """
+    And the agent calls the tool "project_open"
+    Then the answer's "/targets/3/name" is "wide"
+    And the answer's "/targets/3/from" is 1440
+    And the answer's "/targets/3/width" is 1440
+    And the answer's "/targets/3/height" is 800
+    And the file ".studio/breakpoints.json" contains "wide"
+
+  Scenario: Changing a bound rewrites the `when`s
+    Given the file "Other.qml":
+      """qml
+      import QtQuick
+
+      Item {
+          id: page
+          states: [
+              State {
+                  name: "two"
+                  when: page.width >= 600 && page.width < 1024
+              }
+          ]
+      }
+      """
+    And the agent has called the tool "state_edit" with:
+      """json
+      {"doc": "Main.qml", "action": "add", "state": "compact", "breakpoint": "phone"}
+      """
+    And the agent has called the tool "state_edit" with:
+      """json
+      {"doc": "Main.qml", "action": "add", "state": "roomy", "breakpoint": "desktop"}
+      """
+    And the agent has called the tool "state_edit" with:
+      """json
+      {"doc": "Main.qml", "action": "add", "state": "own", "when": "root.width < 500"}
+      """
+    When the agent calls the tool "state_edit" with:
+      """json
+      {"doc": "Main.qml", "action": "bound", "breakpoint": "tablet", "bound": 700}
+      """
+    Then the file "Main.qml" contains "when: root.width < 700"
+    And the file "Main.qml" contains "when: root.width >= 1024"
+    And the file "Main.qml" contains "when: root.width < 500"
+    And the file "Other.qml" contains "when: page.width >= 700 && page.width < 1024"
+    And the file ".studio/breakpoints.json" contains "700"
+
+  Scenario: A bound past the next target's is refused, and nothing is written
+    Given the agent has called the tool "state_edit" with:
+      """json
+      {"doc": "Main.qml", "action": "add", "state": "compact", "breakpoint": "phone"}
+      """
+    When the agent calls the tool "state_edit" with:
+      """json
+      {"doc": "Main.qml", "action": "bound", "breakpoint": "tablet", "bound": 1100}
+      """
+    Then the agent is refused with "invalid_argument"
+    And the file "Main.qml" contains "when: root.width < 600"
+    And the file ".studio/breakpoints.json" does not exist
+
+  Scenario: A target the project lacks is refused with the project's listed
+    When the agent calls the tool "state_edit" with:
+      """json
+      {"doc": "Main.qml", "action": "add", "state": "tiny", "breakpoint": "watch"}
+      """
+    Then the agent is refused with "invalid_argument"
+    And the refusal's "/details/kind" is "no_target"
+    And the refusal's message matches "phone, tablet, desktop"
+
+  Scenario: Targets that do not read are refused, saying how to mend them
+    Given the file ".studio/breakpoints.json":
+      """json
+      {"targets": [{"name": "tablet", "from": 600, "width": 820, "height": 1180}]}
+      """
+    When the agent calls the tool "state_edit" with:
+      """json
+      {"doc": "Main.qml", "action": "add", "state": "compact", "breakpoint": "tablet"}
+      """
+    Then the agent is refused with "not_actionable"
+    And the refusal's "/details/kind" is "breakpoints_unreadable"
+    And the refusal's message matches "mend it or delete it"
+
+  @preview
+  Scenario: A preview opens on a project's own target and shows its state
+    Given the file ".studio/breakpoints.json":
+      """json
+      {"targets": [
+        {"name": "phone", "width": 390, "height": 844},
+        {"name": "tablet", "from": 600, "width": 820, "height": 1180},
+        {"name": "desktop", "from": 1024, "width": 1280, "height": 800},
+        {"name": "wide", "from": 1440, "width": 1600, "height": 1000}
+      ]}
+      """
+    And the agent has called the tool "state_edit" with:
+      """json
+      {"doc": "Main.qml", "action": "add", "state": "huge", "breakpoint": "wide"}
+      """
+    And the agent has called the tool "state_edit" with:
+      """json
+      {"doc": "Main.qml", "action": "change", "state": "huge", "target": {"id": "label"}, "name": "text", "value": "huge"}
+      """
+    When the agent calls the tool "preview_open" with:
+      """json
+      {"doc": "Main.qml", "target": "wide"}
+      """
+    Then the answer's "/target" is "wide"
+    And the answer's "/size/width" is 1600
+    And the preview shows "huge"
+    When the agent calls the tool "preview_open" with:
+      """json
+      {"doc": "Main.qml", "target": "desktop"}
       """
     Then the preview shows "wide"

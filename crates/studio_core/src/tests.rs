@@ -826,6 +826,90 @@ fn each_target_is_inside_its_own_breakpoint() {
 }
 
 #[test]
+fn a_project_without_targets_of_its_own_has_the_three_at_their_bounds() {
+    use crate::preview::{Breakpoints, Target};
+    let targets = Breakpoints::read(None).unwrap();
+    assert_eq!(targets.names(), ["phone", "tablet", "desktop"]);
+    for t in Target::ALL {
+        let name = format!("{t:?}").to_lowercase();
+        assert_eq!(targets.condition(&name, "root"), Some(t.condition("root")));
+        assert_eq!(targets.get(&name).unwrap().size(), t.size());
+    }
+    assert_eq!(targets.of_width(599).name, "phone");
+    assert_eq!(targets.of_width(600).name, "tablet");
+    assert_eq!(targets.of_width(1024).name, "desktop");
+    assert_eq!(Breakpoints::read(Some(&targets.to_text())).unwrap(), targets);
+}
+
+#[test]
+fn a_target_added_at_a_bound_splits_the_one_there() {
+    let targets = crate::preview::Breakpoints::default()
+        .with_bound("wide", 1440)
+        .unwrap();
+    assert_eq!(targets.names(), ["phone", "tablet", "desktop", "wide"]);
+    let wide = targets.get("wide").unwrap();
+    assert_eq!((wide.from, wide.width, wide.height), (Some(1440), 1440, 800));
+    assert_eq!(
+        targets.condition("desktop", "root").unwrap(),
+        "root.width >= 1024 && root.width < 1440"
+    );
+    assert_eq!(targets.condition("wide", "root").unwrap(), "root.width >= 1440");
+    assert_eq!(
+        targets
+            .of_condition("root.width >= 1440", "root")
+            .map(|t| t.name.as_str()),
+        Some("wide")
+    );
+}
+
+#[test]
+fn a_bound_moved_keeps_the_targets_in_order() {
+    let targets = crate::preview::Breakpoints::default();
+    let moved = targets.with_bound("tablet", 700).unwrap();
+    assert_eq!(moved.condition("phone", "root").unwrap(), "root.width < 700");
+    // Past the next target's start, or past the tablet's own width.
+    assert!(targets.with_bound("tablet", 1100).is_err());
+    assert!(targets.with_bound("tablet", 900).is_err());
+    // The narrowest starts at no width.
+    assert!(targets.with_bound("phone", 100).is_err());
+    assert!(targets.with_bound("Wide", 1440).is_err());
+}
+
+#[test]
+fn targets_that_leave_a_width_without_one_do_not_read() {
+    use crate::preview::Breakpoints;
+    for text in [
+        r#"{"targets": []}"#,
+        r#"{"targets": [{"name": "tablet", "from": 600, "width": 820, "height": 1180}]}"#,
+        r#"{"targets": [{"name": "a", "width": 100, "height": 100}, {"name": "b", "width": 900, "height": 100}]}"#,
+        r#"{"targets": [{"name": "a", "width": 100, "height": 100}, {"name": "a", "from": 500, "width": 900, "height": 100}]}"#,
+        r#"{"targets": [{"name": "a", "width": 0, "height": 100}]}"#,
+        r#"{"targets": [{"name": "a", "width": 100, "height": 100, "dpi": 2}]}"#,
+    ] {
+        assert!(Breakpoints::read(Some(text)).is_err(), "{text}");
+    }
+}
+
+#[test]
+fn moving_a_bound_rewrites_only_the_whens_studio_wrote() {
+    use crate::preview::BREAKPOINTS_FILE;
+    let mut s = session_of(
+        "Item {\n    id: root\n    states: [\n        State { name: \"compact\"; when: root.width < 600 },\n        State { name: \"own\"; when: root.width < 500 }\n    ]\n}\n",
+    );
+    let (targets, outcomes) = s.set_bound("tablet", 700, false).unwrap();
+    assert_eq!(outcomes.len(), 1);
+    assert_eq!(targets.condition("phone", "root").unwrap(), "root.width < 700");
+    let (text, _) = s.text("Main.qml").unwrap();
+    assert!(text.contains("when: root.width < 700"), "{text}");
+    assert!(text.contains("when: root.width < 500"), "{text}");
+    assert_eq!(
+        crate::preview::Breakpoints::read(Some(&s.store().read(BREAKPOINTS_FILE).unwrap())).unwrap(),
+        targets
+    );
+    assert_eq!(s.breakpoints().unwrap(), targets);
+}
+
+#[test]
 fn a_state_in_a_list_is_edited_inside_its_own_text() {
     let mut s = session_of(
         "Item {\n    id: root\n    states: [\n        State { name: \"a\" },\n        State {\n            name: \"b\"\n        }\n    ]\n}\n",

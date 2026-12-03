@@ -1293,6 +1293,9 @@ pub(crate) fn error(e: Error) -> SurfaceError {
         Error::NoComment(_) => kind(ErrorCode::NotFound, "no_comment"),
         Error::ReviewUnreadable(_) => kind(ErrorCode::NotActionable, "review_unreadable"),
         Error::ReviewChanged => kind(ErrorCode::StaleRef, "review_changed"),
+        Error::BreakpointsUnreadable(_) => kind(ErrorCode::NotActionable, "breakpoints_unreadable"),
+        Error::NoTarget { names, .. } => SurfaceError::new(ErrorCode::InvalidArgument, message)
+            .with_details(json!({ "kind": "no_target", "targets": names })),
         Error::NotAContribution(_) => kind(ErrorCode::InvalidArgument, "not_a_contribution"),
         Error::NoMember { members, .. } => SurfaceError::new(ErrorCode::NotFound, message)
             .with_details(json!({ "kind": "no_member", "members": members })),

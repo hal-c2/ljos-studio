@@ -126,7 +126,7 @@ Panel {
 
     // ----------------------------------------------------------- the frames
 
-    // Studio's targets, as `preview_open` knows them; a preview without the
+    // The project's targets, as `preview_open` knows them; a preview without the
     // list (an older Studio) has the same three.
     readonly property var targets: preview !== null && preview.targets !== undefined ? preview.targets : [
         {name: "Desktop", width: 1280, height: 800},

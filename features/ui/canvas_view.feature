@@ -12,8 +12,8 @@ Feature: The canvas is a surface without edges that pans and zooms
   time the design's motion gives a frequent move across the screen; the
   wheel and a pinch follow the hand. Whatever the zoom, a click lands on
   what is drawn under it and the selection's handles keep their size on
-  the screen. The targets' frames can sit side by side, each labelled;
-  clicking one shows the document there.
+  the screen. The project's targets' frames can sit side by side, each
+  labelled; clicking one shows the document there.
 
   Background:
     Given the file "Main.qml":
@@ -125,6 +125,15 @@ Feature: The canvas is a surface without edges that pans and zooms
     And the frame "Tablet" shows a picture of the preview
     And the canvas labels the frames "Desktop · 1280 × 800, Tablet · 820 × 1180, Phone · 390 × 844" from left to right
     And the frame beside it for "Desktop" shows the picture it last drew
+
+  Scenario: A target an agent adds shows as its own frame
+    Given the person has clicked the button "Side by side"
+    When an agent calls the tool "state_edit" with:
+      """json
+      {"doc": "Main.qml", "action": "bound", "breakpoint": "wide", "bound": 1440}
+      """
+    Then the canvas labels the frames "Wide · 1440 × 800, Desktop · 1280 × 800, Tablet · 820 × 1180, Phone · 390 × 844" from left to right
+    And the frames do not overlap
 
   Scenario: Shift+1 fits every frame side by side into the view
     Given the person has clicked the button "Side by side"

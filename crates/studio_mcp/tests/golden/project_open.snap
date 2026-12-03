@@ -91,6 +91,7 @@ expression: value
       "recent": {},
       "removed": {},
       "saved": {},
+      "targets": {},
       "unsaved": {}
     },
     "required": [

@@ -189,6 +189,12 @@ pub enum Error {
          look at the comments and try again"
     )]
     ReviewChanged,
+    /// The project's targets cannot be known, so no width can be said to
+    /// be one's.
+    #[error("`.studio/breakpoints.json` does not read ({0}): mend it or delete it")]
+    BreakpointsUnreadable(String),
+    #[error("no target `{name}`; the project's targets are {}", .names.join(", "))]
+    NoTarget { name: String, names: Vec<String> },
     /// Another writer changed what this edit changes after the generation
     /// it was made at. Boxed: its seven fields would make every `Result`
     /// of the session carry them.
@@ -678,6 +684,106 @@ impl Session {
     /// The project's documents: its `.qml` and its `.ljos` files.
     pub fn documents(&self) -> Vec<String> {
         files::documents(self.store.as_ref())
+    }
+
+    /// The project's targets: its sidecar's, else the built-in three at
+    /// 600 and 1024.
+    ///
+    /// # Errors
+    /// [`Error::BreakpointsUnreadable`] for a sidecar that does not read.
+    pub fn breakpoints(&self) -> Result<preview::Breakpoints, Error> {
+        match self.store.read(preview::BREAKPOINTS_FILE) {
+            Ok(text) => {
+                preview::Breakpoints::read(Some(&text)).map_err(Error::BreakpointsUnreadable)
+            }
+            Err(StoreError::Missing(_)) => Ok(preview::Breakpoints::default()),
+            Err(e) => Err(Error::BreakpointsUnreadable(e.to_string())),
+        }
+    }
+
+    /// The project's target `name`.
+    ///
+    /// # Errors
+    /// As [`breakpoints`](Self::breakpoints), or [`Error::NoTarget`].
+    pub fn target(&self, name: &str) -> Result<preview::Breakpoint, Error> {
+        let targets = self.breakpoints()?;
+        targets.get(name).cloned().ok_or_else(|| Error::NoTarget {
+            name: name.to_owned(),
+            names: targets.names(),
+        })
+    }
+
+    /// Has the target `name` start at `from` (added there when the project
+    /// has none of that name), and keeps each document's breakpoint states
+    /// on their targets: a root state whose `when` is a target's bound as
+    /// Studio wrote it gets the target's new bound. Any other `when` is the
+    /// app's own logic and is left as written. Each document changed is one
+    /// history entry of its own, as an edit there would be.
+    ///
+    /// # Errors
+    /// As [`breakpoints`](Self::breakpoints); [`Error::Invalid`] for
+    /// targets that would not read; any document's edit refused. Nothing
+    /// is written then.
+    pub fn set_bound(
+        &mut self,
+        name: &str,
+        from: u32,
+        dry_run: bool,
+    ) -> Result<(preview::Breakpoints, Vec<Outcome>), Error> {
+        let before = self.breakpoints()?;
+        let after = before.with_bound(name, from).map_err(Error::Invalid)?;
+        let label = format!("breakpoint {name} from {from}");
+        let mut edits = Vec::new();
+        for doc in self.documents() {
+            let root = Address::Path("root".to_owned());
+            // A document that does not parse holds no state to keep on
+            // its target; it is mended by hand and its `when` by the next
+            // call.
+            let Ok((_, node)) = self.resolve(&doc, &root) else {
+                continue;
+            };
+            let Some(id) = node.id else {
+                continue;
+            };
+            let Ok(variants) = self.variants(&doc, &root) else {
+                continue;
+            };
+            let ops: Vec<Op> = variants
+                .states
+                .iter()
+                .filter_map(|s| {
+                    let t = before.of_condition(s.when.as_deref()?, &id)?;
+                    let when = after.condition(&t.name, &id)?;
+                    (s.when.as_deref().map(str::trim) != Some(when.as_str())).then(|| Op::State {
+                        node: root.clone(),
+                        edit: StateEdit::When {
+                            name: s.name.clone(),
+                            when: Some(when),
+                        },
+                    })
+                })
+                .collect();
+            if !ops.is_empty() {
+                let generation = self.generation(&doc)?;
+                edits.push((doc, generation, ops));
+            }
+        }
+        // All are tried first, so a refusal in the last document leaves the
+        // first as it was.
+        let mut tried = Vec::new();
+        for (doc, generation, ops) in &edits {
+            tried.push(self.edit_many(doc, Some(*generation), ops, &label, true)?.0);
+        }
+        if dry_run {
+            return Ok((after, tried));
+        }
+        let mut outcomes = Vec::new();
+        for (doc, generation, ops) in &edits {
+            outcomes.push(self.edit_many(doc, Some(*generation), ops, &label, false)?.0);
+        }
+        self.store
+            .write(preview::BREAKPOINTS_FILE, &after.to_text())?;
+        Ok((after, outcomes))
     }
 
     /// Whether the project holds no file at all that a walk would list.

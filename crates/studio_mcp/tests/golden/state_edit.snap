@@ -9,7 +9,7 @@ expression: value
     "open_world": false,
     "read_only": false
   },
-  "description": "States: add, rename, remove; change a value or `when`; add or remove a Transition; write or remove a flow (a tap on `trigger` goes to `state` or opens a document). `would_break` if it would not parse.",
+  "description": "States: add, rename, remove; change a value or `when`; add or remove a Transition; write or remove a flow (a tap on `trigger` goes to `state` or opens a document); move or add a target's `bound`. `would_break` if it would not parse.",
   "inputSchema": {
     "$defs": {
       "Address": {
@@ -29,6 +29,7 @@ expression: value
           "add_transition",
           "remove_transition",
           "remove_interaction",
+          "bound",
           "change",
           "when",
           "interaction"
@@ -43,13 +44,12 @@ expression: value
         "description": "`change`: an expression (`root.width / 2`).",
         "type": "string"
       },
+      "bound": {
+        "description": "`bound`: the width `breakpoint` starts at, a new name adding a target there. Each document's breakpoint `when`s follow.",
+        "type": "integer"
+      },
       "breakpoint": {
-        "description": "`add`, `when`: a preview target whose width bound is the `when`.",
-        "enum": [
-          "desktop",
-          "tablet",
-          "phone"
-        ],
+        "description": "`add`, `when`: one of the project's targets (`project_open`), whose width bound is the `when`. `bound`: the target.",
         "type": "string"
       },
       "doc": {
