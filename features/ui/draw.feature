@@ -1,5 +1,6 @@
 # Sources:
 #   docs/DESIGN.md (section 6: the drag is drawn by Studio, one edit on drop)
+#   ljos-ui docs/DIALECT.md (§4.2 `fill`, §4.13 Text's `wrap`, `font.size`)
 #   features/ui/canvas_drag.feature (snapping and guides)
 
 @ui @preview
@@ -9,6 +10,7 @@ Feature: Drawing on the canvas and writing text where it is
   `node_insert`, one undo step, and a line of QML in the file. Text is written
   on the canvas, over the object it belongs to, and what is typed there is a
   step of its own: one Undo gives back the placeholder, the next the drawing.
+  What is drawn in a `.ljos` document is written in the names of Ljós's API.
 
   Background:
     Given the file "Main.qml":
@@ -220,3 +222,39 @@ Feature: Drawing on the canvas and writing text where it is
     When the project's folder takes writes again
     And the person places "Rectangle" from the palette
     Then the canvas has no text being written
+
+  Rule: A drawing in a `.ljos` document is written in Ljós's names
+
+    Background:
+      Given the file "Card.ljos":
+        """qml
+        import Ljos.Ui
+
+        Rectangle {
+            id: root
+            width: 400; height: 300
+            fill: "white"
+        }
+        """
+      And the documents panel lists "Card.ljos" within 5 seconds
+      And the person has opened "Card.ljos" in the documents list
+      And the canvas has finished moving
+
+    Scenario: A text drawn in a `.ljos` document wraps and sizes in Ljós's names
+      Given the person has clicked the button "Draw text"
+      When the person drags in the frame "Desktop" from 30, 100 to 130, 130
+      Then the file "Card.ljos" says "    Text {\n        id: text1\n        x: 30\n        y: 100\n        width: 100\n        text: \"Text\"\n        font.size: 16\n        wrap: Text.Wrap\n    }"
+      And the file "Card.ljos" does not say "wrapMode"
+      And the file "Card.ljos" does not say "pixelSize"
+
+    Scenario: A text drawn in a `.ljos` document is written on where it is
+      Given the person has clicked the button "Draw text"
+      And the person has dragged in the frame "Desktop" from 30, 100 to 130, 130
+      When the person writes "Welcome" on the canvas and presses "Return"
+      Then the file "Card.ljos" says "text: \"Welcome\"\n        font.size: 16\n        wrap: Text.Wrap\n"
+
+    Scenario: A rectangle drawn in a `.ljos` document is filled, not coloured
+      Given the person has clicked the button "Draw rectangle"
+      When the person drags in the frame "Desktop" from 30, 100 to 130, 160
+      Then the file "Card.ljos" says "        width: 100\n        height: 60\n        fill: \"#c8ccd4\"\n"
+      And the file "Card.ljos" does not say "color:"
