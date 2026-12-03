@@ -21,7 +21,7 @@ expression: value
         "type": "string"
       },
       "doc": {
-        "description": "A new `.qml` path relative to the project.",
+        "description": "A new `.qml` or `.ljos` path relative to the project; the extension says which API it is written in.",
         "type": "string"
       },
       "dry_run": {
@@ -40,7 +40,7 @@ expression: value
         "type": "string"
       },
       "text": {
-        "description": "Its text; default an empty QtQuick `Item`.",
+        "description": "Its text; default an empty `Item`: `import QtQuick` in a `.qml` file, `import Ljos.Ui` in a `.ljos` one.",
         "type": "string"
       }
     },

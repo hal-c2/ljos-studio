@@ -489,7 +489,7 @@ impl Studio {
         let Ok((text, generation)) = self.session.text(doc) else {
             return view;
         };
-        view.toolkit = crate::toolkit::offered(text, "");
+        view.toolkit = crate::toolkit::offered(doc, text, "");
         view.text = text.to_owned();
         view.generation = generation;
         if let Ok(variants) = self

@@ -20,6 +20,34 @@ pub(crate) const ALWAYS: [&str; 5] = [
     "QtQuick3D",
 ];
 
+/// What a `.ljos` document is offered in place of [`ALWAYS`]: Ljós's
+/// modules, which a file of its API imports instead of Qt's (ljos-ui's
+/// docs/DIALECT.md §4.1, §4.23), and Qt's 3D, which Ljós has nothing of yet
+/// and such a file imports as it is.
+pub(crate) const ALWAYS_LJOS: [&str; 6] = [
+    "Ljos.Ui",
+    "Ljos.Layout",
+    "Ljos.Controls",
+    "Ljos.Core",
+    "Ljos.Models",
+    "QtQuick3D",
+];
+
+/// The modules offered to the document `doc` whatever it imports, by the
+/// API its file name says it is written in.
+pub(crate) fn always(doc: &str) -> &'static [&'static str] {
+    match studio_core::files::Dialect::of(doc) {
+        Some(studio_core::files::Dialect::Ljos) => &ALWAYS_LJOS,
+        _ => &ALWAYS,
+    }
+}
+
+/// Whether `uri` is one of the toolkit's modules that some document is
+/// offered whatever it imports, rather than an app's own.
+pub(crate) fn is_offered_anywhere(uri: &str) -> bool {
+    ALWAYS.contains(&uri) || ALWAYS_LJOS.contains(&uri)
+}
+
 /// One module's types.
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct Group {
@@ -36,11 +64,11 @@ pub(crate) fn names(uri: &str) -> Option<Vec<String>> {
     })
 }
 
-/// The modules `source` imports and those always offered, imported ones
-/// first as it wrote them, keeping the types whose name holds `search`
-/// (any case). A module left with no type is not listed. A document that
-/// does not parse has no imports to read.
-pub(crate) fn offered(source: &str, search: &str) -> Vec<Group> {
+/// The modules `source` (the document `doc`) imports and those always
+/// offered to it, imported ones first as it wrote them, keeping the types
+/// whose name holds `search` (any case). A module left with no type is not
+/// listed. A document that does not parse has no imports to read.
+pub(crate) fn offered(doc: &str, source: &str, search: &str) -> Vec<Group> {
     let imported: Vec<String> = studio_core::outline::imports(source)
         .unwrap_or_default()
         .into_iter()
@@ -51,7 +79,11 @@ pub(crate) fn offered(source: &str, search: &str) -> Vec<Group> {
         .collect();
     let search = search.to_lowercase();
     let mut uris: Vec<&str> = Vec::new();
-    for uri in imported.iter().map(String::as_str).chain(ALWAYS) {
+    for uri in imported
+        .iter()
+        .map(String::as_str)
+        .chain(always(doc).iter().copied())
+    {
         if !uris.contains(&uri) {
             uris.push(uri);
         }

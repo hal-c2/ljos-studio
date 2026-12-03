@@ -203,12 +203,19 @@ pub(crate) fn wrap(studio: &mut Studio, a: &WrapArgs) -> Result<ManyOut, Surface
     let text = format!("{ty} {{\n    {}\n}}", lines.join("\n    "));
 
     let container = Address::Id(id);
+    // A `.ljos` document has Ljós's arrangements and `Item` (ljos-ui's
+    // docs/DIALECT.md §4.1), never Qt Quick's.
+    let module = match (studio_core::files::Dialect::of(&a.doc), ty) {
+        (Some(studio_core::files::Dialect::Ljos), "Item") => "Ljos.Ui",
+        (Some(studio_core::files::Dialect::Ljos), _) => "Ljos.Layout",
+        _ => "QtQuick",
+    };
     let mut ops = vec![Op::Insert {
         parent: Address::Node(parent.0),
         index: Some(index),
         text,
         add_id: false,
-        import: Some("QtQuick".to_owned()),
+        import: Some(module.to_owned()),
     }];
     for &i in &plan.order {
         let (handle, node) = &found[i];

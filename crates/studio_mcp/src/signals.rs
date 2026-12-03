@@ -386,6 +386,22 @@ impl<'s> Names<'s> {
         })
     }
 
+    /// The modules the document imports with no name of its own whose types
+    /// nothing here knows, or `None` when such an import is a folder.
+    pub(crate) fn unread_bare_modules(&self) -> Option<Vec<&str>> {
+        let mut out = Vec::new();
+        for import in &self.scope.imports {
+            match import {
+                Import::Module { alias: None, uri } if self.unread(import) => {
+                    out.push(uri.as_str())
+                }
+                Import::Path { alias: None, .. } if self.unread(import) => return None,
+                _ => {}
+            }
+        }
+        Some(out)
+    }
+
     /// How many of the document's imports nothing here can read.
     pub(crate) fn unread_imports(&self) -> usize {
         self.scope

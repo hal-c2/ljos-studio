@@ -1551,6 +1551,7 @@ impl Session {
         {
             out = with_import(&out, ljos_design::module::URI)?;
         }
+        refuse_qt_import(path, before, &out)?;
         Ok((out, change, focus))
     }
 
@@ -4358,6 +4359,40 @@ fn declares_singleton_name(text: &str) -> bool {
                     .any(|w| w[0] == "property" && w[2].trim_end_matches(':') == *name)
         })
     })
+}
+
+/// Refuses an edit of the `.ljos` document `path` that would import a Qt
+/// module whose place Ljós's API takes: whatever brought it (an insert's
+/// module, a pasted object's, `import` itself), the file would then be
+/// `ljos-qt-import` (docs/DIALECT.md §4.23). An import the text already had
+/// is the file's own, and is left to the checker.
+fn refuse_qt_import(path: &str, before: &str, after: &str) -> Result<(), Error> {
+    if files::Dialect::of(path) != Some(files::Dialect::Ljos) {
+        return Ok(());
+    }
+    let modules = |text: &str| -> Vec<String> {
+        outline::imports(text)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|i| match i {
+                Import::Module { uri, .. } => Some(uri),
+                Import::Path { .. } => None,
+            })
+            .collect()
+    };
+    let had = modules(before);
+    for uri in modules(after) {
+        if had.contains(&uri) {
+            continue;
+        }
+        if let Some(ljos) = files::ljos_module_for(&uri) {
+            return Err(Error::Invalid(format!(
+                "`{path}` is a file of Ljós's API, which imports `{ljos}` in place of Qt's \
+                 `{uri}`: import `{ljos}`, or name the file `.qml`"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// `text` importing `module`, which it does not yet: a line after the last

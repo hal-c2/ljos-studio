@@ -120,6 +120,22 @@ Feature: A block gets a slot, and a shell skins it
     And the file "HabitCardShell.qml" contains "mode: Contribution.Replace"
     And the file "HabitCardShell.qml" contains "text: habitCard.title"
 
+  Scenario: A shell written as a `.ljos` file is in Ljós's API
+    Given the agent has called the tool "node_insert" with:
+      """json
+      {"doc": "Blocks/HabitCard.qml", "parent": {"id": "card"}, "slot": "face"}
+      """
+    When the agent calls the tool "document_new" with:
+      """json
+      {"doc": "HabitCardShell.ljos", "shell": "Blocks.HabitCard"}
+      """
+    Then the file "HabitCardShell.ljos" contains "import Ljos.Ui"
+    And the file "HabitCardShell.ljos" contains "import Ljos.Core"
+    And the file "HabitCardShell.ljos" contains "import Ljos.Blocks"
+    And the file "HabitCardShell.ljos" contains "fill: \"#e8e8ec\""
+    And the file "HabitCardShell.ljos" does not contain "QtQuick"
+    And the file "HabitCardShell.ljos" does not contain "color:"
+
   @preview
   Scenario: A shell of a block named like a word of the language still loads
     Given the studio tools are connected with the capabilities "inspect, mutate, run"

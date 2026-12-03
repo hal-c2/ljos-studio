@@ -90,10 +90,16 @@ pub(crate) fn toolkit_imports(
     ) else {
         return Ok(Vec::new());
     };
+    let ljos = studio_core::files::Dialect::of(doc) == Some(studio_core::files::Dialect::Ljos);
     let mut missing: Vec<&str> = Vec::new();
     for node in &nodes {
         let ty = node.ty.as_str();
-        if !ty.contains('.') && !missing.contains(&ty) && names.type_is(ty, text) == TypeIs::Missing
+        if ty.contains('.') || missing.contains(&ty) {
+            continue;
+        }
+        let is = names.type_is(ty, text);
+        if is == TypeIs::Missing
+            || (ljos && is == TypeIs::Unsure && no_ljos_module_has(&names, doc, ty))
         {
             missing.push(ty);
         }
@@ -105,8 +111,9 @@ pub(crate) fn toolkit_imports(
     let target = outline::imports(&source).unwrap_or_default();
     let mut out: Vec<String> = Vec::new();
     for ty in missing {
-        let offered: Vec<&str> = toolkit::ALWAYS
-            .into_iter()
+        let offered: Vec<&str> = toolkit::always(doc)
+            .iter()
+            .copied()
             .filter(|uri| {
                 toolkit::names(uri).is_some_and(|types| types.iter().any(|name| name == ty))
             })
@@ -114,7 +121,10 @@ pub(crate) fn toolkit_imports(
         // Inserted one by one: chained, the project's names would have to
         // live as long as the table's.
         let mut known: BTreeSet<&str> = project.exporters(ty).into_iter().collect();
-        for uri in offered.iter().copied().chain(measured_in(ty)) {
+        // What qml6 was seen to have is Qt's modules', which a `.ljos`
+        // document does not import.
+        let measured = measured_in(ty).filter(|_| !ljos);
+        for uri in offered.iter().copied().chain(measured) {
             known.insert(uri);
         }
         if known.len() > 1 {
@@ -160,15 +170,28 @@ pub(crate) fn toolkit_imports(
     })
 }
 
+/// Whether a type one of Ljós's modules offers is one no module `names`
+/// leaves unread has: Ljós's modules are not measured against qml6, so their
+/// imports leave a bare name unsure, but what a person can place from them is
+/// the toolkit's list. Any other module nothing reads may still have it.
+fn no_ljos_module_has(names: &Names, doc: &str, ty: &str) -> bool {
+    let lists =
+        |uri: &str| toolkit::names(uri).is_some_and(|types| types.iter().any(|name| name == ty));
+    let offered = toolkit::always(doc).iter().any(|uri| lists(uri));
+    offered
+        && names.unread_bare_modules().is_some_and(|uris| {
+            uris.iter()
+                .all(|uri| toolkit::always(doc).contains(uri) && !lists(uri))
+        })
+}
+
 /// Whether more imports made what landed at `was` something else. The
 /// toolkit's modules share a type of one name; an app's module has its own.
 fn takes_over(was: &Lands, now: &Lands) -> bool {
     was != now
         && match was {
             Lands::Folder(_) => true,
-            Lands::Modules(modules) => modules
-                .iter()
-                .any(|uri| !toolkit::ALWAYS.contains(&uri.as_str())),
+            Lands::Modules(modules) => modules.iter().any(|uri| !toolkit::is_offered_anywhere(uri)),
             Lands::Nowhere | Lands::CantTell => false,
         }
 }

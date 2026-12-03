@@ -69,8 +69,13 @@ its name without the extension, beside a document or named by a module's
 `X`, as `ljos run` reads it, and `project_open` answers the other in
 `left_out` (`` "X.qml is left out: `X.ljos` is read in its place" ``). A new
 document, a block or an extracted component is written in its extension's API:
-`document_new` with no text starts a `.ljos` file at `import Ljos.Ui`, and
-`component_extract` from a `.ljos` document writes a `.ljos` file.
+`document_new` given no `text`, `data` or `shell` starts a `.ljos` file at
+`import Ljos.Ui`; from `data` or a `shell` it writes Ljós's modules
+(`Ljos.Models`, `Ljos.Core`'s `url`, `Ljos.Ui`) there, never the Qt ones they
+take the place of. A type placed in a `.ljos` file brings the Ljós module
+that has it, and an edit that would import one of those Qt modules there is
+refused, naming the Ljós module. `component_extract` from a `.ljos` document
+writes a `.ljos` file.
 
 - DECISION: `theme_tokens` folds into `theme_set`, which reads the tokens
   when it is given no value, as `history` lists when given no action.
