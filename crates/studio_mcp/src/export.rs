@@ -237,14 +237,61 @@ pub struct Page {
     // `block`). Studio's, never the manifest's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audit: Option<Gate>,
+    // Where the site is served (`https://example.org/media/`): each
+    // route's canonical address is this and its route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    // The documents that are pages of their own, each at its route. The
+    // entry is the site's `/`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub routes: Vec<Route>,
+}
+
+/// A document that is a page of the site, and what its head says where it
+/// says other than the site's.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Route {
+    pub document: String,
+    // `/about`: lowercase letters, digits, `-` and `_` between `/`s. The
+    // entry's is `/`, and may be left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    // The address search engines are to show for it, when not the site's
+    // `url` and its route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canonical: Option<String>,
 }
 
 impl Page {
     fn pictures(&self) -> impl Iterator<Item = &str> {
         [self.icon.as_deref(), self.image.as_deref()]
             .into_iter()
+            .chain(self.routes.iter().map(|r| r.image.as_deref()))
             .flatten()
     }
+}
+
+/// A page of the site as the builder makes it: its route, the document it
+/// shows and its head, each field already the route's own or the site's.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct SiteRoute {
+    pub route: String,
+    pub entry: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canonical: Option<String>,
 }
 
 /// What a bundle holds; written beside it as `ljos-bundle.json`, or for
@@ -287,6 +334,10 @@ pub struct Manifest {
     /// The page's title, description and pictures (web).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<Page>,
+    /// The site's pages, the entry's first at `/`, when the page names
+    /// documents of their own (web).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routes: Option<Vec<SiteRoute>>,
     /// Ordered slides / pages in an exported deck (`pdf`/`pptx`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slides: Option<Vec<crate::deck::SlideEntry>>,
@@ -755,7 +806,7 @@ fn plan(
         .any(|f| f.path == theme_path)
         .then_some(theme_path);
     let web = target == Target::Web;
-    let (files, left_out, page) = if web {
+    let (files, left_out, page, routes) = if web {
         let page = match page {
             Some(page) => Some(page.clone()),
             None => site_page(root, &files)?,
@@ -765,10 +816,14 @@ fn plan(
             audit: None,
             ..page
         });
+        let routes = match &page {
+            Some(page) if !page.routes.is_empty() => Some(site_routes(entry, page, &files)?),
+            _ => None,
+        };
         let (files, left_out) = reached(root, files, left_out, theme.as_deref(), page.as_ref())?;
-        (files, left_out, page)
+        (files, left_out, page, routes)
     } else {
-        (files, left_out, None)
+        (files, left_out, None, None)
     };
     let manifest = Manifest {
         format: if web { SITE_FORMAT } else { FORMAT }.to_owned(),
@@ -789,6 +844,7 @@ fn plan(
         imports,
         ljos_web: web.then(|| LJOS_WEB.to_owned()),
         page,
+        routes,
         slides: None,
         viewport: None,
         sha256: None,
@@ -819,6 +875,148 @@ fn site_page(root: &Path, files: &[FileEntry]) -> Result<Option<Page>, SurfaceEr
             format!("`{SITE_PAGE}` is not a page of the site ({e}); mend it or give `page`"),
         )
     })
+}
+
+fn route_refused(kind: &str, message: String, mut details: serde_json::Value) -> SurfaceError {
+    details["kind"] = json!(kind);
+    SurfaceError::new(ErrorCode::InvalidArgument, message).with_details(details)
+}
+
+/// `/` or `/a/b`: what a static host serves as `a/b/index.html` and a
+/// person can type. Capitals are left out, as hosts differ on them.
+fn is_route(route: &str) -> bool {
+    route == "/"
+        || route.strip_prefix('/').is_some_and(|rest| {
+            rest.split('/').all(|segment| {
+                let mut chars = segment.chars();
+                chars
+                    .next()
+                    .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+                    && chars.all(|c| {
+                        c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_'
+                    })
+            })
+        })
+}
+
+/// An address a search engine or a shared link can follow.
+fn is_web_address(url: &str) -> bool {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"));
+    rest.is_some_and(|rest| {
+        let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+        !host.is_empty() && !url.chars().any(char::is_whitespace)
+    })
+}
+
+/// The site's pages, as the builder makes them: the entry first at `/`,
+/// then each route the page names in its order, each field the route's own
+/// or else the site's. A canonical address is the route's own, else the
+/// site's `url` and the route, with the `/` a static host ends it with.
+fn site_routes(entry: &str, page: &Page, files: &[FileEntry]) -> Result<Vec<SiteRoute>, SurfaceError> {
+    let site = match &page.url {
+        Some(url) if !is_web_address(url) => {
+            return Err(route_refused(
+                "page_url",
+                format!("the site's `url` `{url}` is not an address on the web (`https://…`)"),
+                json!({ "url": url }),
+            ));
+        }
+        Some(url) => Some(if url.ends_with('/') { url.clone() } else { format!("{url}/") }),
+        None => None,
+    };
+    let own = page.routes.iter().find(|r| r.document == entry);
+    let mut out = vec![(own, "/".to_owned(), entry.to_owned())];
+    for r in &page.routes {
+        let route = match (&r.route, r.document == entry) {
+            (Some(route), _) if !is_route(route) => {
+                return Err(route_refused(
+                    "route",
+                    format!(
+                        "`{route}` is not a route: it starts with `/`, and lowercase letters, digits, `-` and `_` go between the `/`s"
+                    ),
+                    json!({ "route": route }),
+                ));
+            }
+            (Some(route), true) if route != "/" => {
+                return Err(route_refused(
+                    "route",
+                    format!("the entry `{entry}` is the site's `/`, not `{route}`"),
+                    json!({ "route": route }),
+                ));
+            }
+            (_, true) => continue,
+            (Some(route), false) => route.clone(),
+            (None, false) => {
+                return Err(route_refused(
+                    "route",
+                    format!("`{}` needs a `route`, such as `/about`", r.document),
+                    json!({ "document": r.document }),
+                ));
+            }
+        };
+        if !studio_core::files::is_component_file(&r.document)
+            || !files.iter().any(|f| f.path == r.document)
+        {
+            return Err(route_refused(
+                "route_document",
+                format!(
+                    "`{}` is not a document of the project, which a route shows",
+                    r.document
+                ),
+                json!({ "document": r.document }),
+            ));
+        }
+        if let Some((_, taken, by)) = out
+            .iter()
+            .find(|(_, taken, by)| *taken == route || *by == r.document)
+        {
+            return Err(route_refused(
+                "route_taken",
+                format!("`{}` at `{route}`: `{by}` is at `{taken}`", r.document),
+                json!({ "route": route, "document": r.document }),
+            ));
+        }
+        out.push((Some(r), route, r.document.clone()));
+    }
+    out.into_iter()
+        .map(|(own, route, document)| {
+            let canonical = match own.and_then(|r| r.canonical.clone()) {
+                Some(url) if !is_web_address(&url) => {
+                    return Err(route_refused(
+                        "page_url",
+                        format!("`{document}`'s `canonical` `{url}` is not an address on the web (`https://…`)"),
+                        json!({ "url": url, "document": document }),
+                    ));
+                }
+                Some(url) => Some(url),
+                None => site
+                    .as_ref()
+                    .map(|site| format!("{site}{}", route_path(&route))),
+            };
+            let pick = |of: fn(&Route) -> &Option<String>, site: &Option<String>| {
+                own.and_then(|r| of(r).clone()).or_else(|| site.clone())
+            };
+            Ok(SiteRoute {
+                title: pick(|r| &r.title, &page.title),
+                description: pick(|r| &r.description, &page.description),
+                image: pick(|r| &r.image, &page.image),
+                canonical,
+                route,
+                entry: document,
+            })
+        })
+        .collect()
+}
+
+/// A route as a path below the site, with the `/` its page's directory
+/// ends with: `/` is ``, `/about` is `about/`.
+fn route_path(route: &str) -> String {
+    match route.trim_start_matches('/') {
+        "" => String::new(),
+        path => format!("{path}/"),
+    }
 }
 
 /// Whether a file is the site's code, which is kept whole: a page may load
@@ -2364,6 +2562,7 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
             imports: None,
             ljos_web: None,
             page: None,
+            routes: None,
             slides: Some(deck_plan.slides),
             viewport: Some(viewport),
             sha256: None,
@@ -2435,6 +2634,7 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
             imports: None,
             ljos_web: None,
             page: None,
+            routes: None,
             slides: Some(deck_plan.slides),
             viewport: Some(viewport),
             sha256: Some(sha256),
@@ -2654,6 +2854,7 @@ mod tests {
             imports: None,
             ljos_web: None,
             page: None,
+            routes: None,
             slides: None,
             viewport: None,
             sha256: None,

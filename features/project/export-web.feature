@@ -646,6 +646,177 @@ Feature: A project is exported for ljos-web to build a site from
         """
       And the file "build/web/notes.txt" exists
 
+  # A site of several pages: each document `ljos-page.json` routes is
+  # prerendered at its route with a head of its own (web/site/build.mjs),
+  # and a link that names the document goes there. The entry is always the
+  # site's `/`. What a route leaves out is the site's.
+  Rule: Each chosen document is a route of the site, with a head of its own
+
+    Scenario: Each chosen document is a route of the site
+      Given the file "About.qml":
+        """qml
+        import QtQuick
+
+        Text { text: "About" }
+        """
+      And the file "Pricing.qml":
+        """qml
+        import QtQuick
+
+        Text { text: "Pricing" }
+        """
+      And the file "ljos-page.json":
+        """json
+        {
+          "title": "Media",
+          "routes": [
+            {"document": "About.qml", "route": "/about", "title": "About Media"},
+            {"document": "Pricing.qml", "route": "/pricing"}
+          ]
+        }
+        """
+      When the agent calls the tool "export" with:
+        """json
+        {"entry": "Shell.qml", "target": "web"}
+        """
+      Then the answer's "/manifest/routes" is:
+        """json
+        [
+          {"route": "/", "entry": "Shell.qml", "title": "Media"},
+          {"route": "/about", "entry": "About.qml", "title": "About Media"},
+          {"route": "/pricing", "entry": "Pricing.qml", "title": "Media"}
+        ]
+        """
+      And the answer's "/manifest/files" has the entry:
+        """json
+        {"path": "About.qml", "bytes": 39}
+        """
+
+    Scenario: Each route has its own description, picture and canonical address
+      Given the file "About.qml":
+        """qml
+        import QtQuick
+
+        Text { text: "About" }
+        """
+      And the file "images/about.svg":
+        """
+        <svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>
+        """
+      When the agent calls the tool "export" with:
+        """json
+        {"entry": "Shell.qml", "target": "web", "page": {
+          "title": "Media",
+          "description": "Plays one source",
+          "image": "images/logo.svg",
+          "url": "https://example.org/media",
+          "routes": [
+            {"document": "About.qml", "route": "/about", "description": "Who made it", "image": "images/about.svg"}
+          ]
+        }}
+        """
+      Then the answer's "/manifest/routes" is:
+        """json
+        [
+          {"route": "/", "entry": "Shell.qml", "title": "Media", "description": "Plays one source", "image": "images/logo.svg", "canonical": "https://example.org/media/"},
+          {"route": "/about", "entry": "About.qml", "title": "Media", "description": "Who made it", "image": "images/about.svg", "canonical": "https://example.org/media/about/"}
+        ]
+        """
+      And the answer's "/manifest/files" has the entry:
+        """json
+        {"path": "images/about.svg", "bytes": 64}
+        """
+
+    Scenario: A route's own canonical address is kept, and the entry's head is its route's
+      Given the file "About.qml":
+        """qml
+        import QtQuick
+
+        Text { text: "About" }
+        """
+      When the agent calls the tool "export" with:
+        """json
+        {"entry": "Shell.qml", "target": "web", "page": {
+          "url": "https://example.org/media/",
+          "routes": [
+            {"document": "Shell.qml", "title": "Home"},
+            {"document": "About.qml", "route": "/about", "canonical": "https://example.com/about"}
+          ]
+        }}
+        """
+      Then the answer's "/manifest/routes/0" is {"route": "/", "entry": "Shell.qml", "title": "Home", "canonical": "https://example.org/media/"}
+      And the answer's "/manifest/routes/1/canonical" is "https://example.com/about"
+
+    Scenario: A project without routes is one page, as before
+      Given the file "ljos-page.json":
+        """json
+        {"title": "Media"}
+        """
+      When the agent calls the tool "export" with:
+        """json
+        {"entry": "Shell.qml", "target": "web"}
+        """
+      Then the answer's "/manifest/page" is {"title": "Media"}
+      And the answer's "/manifest/routes" is absent
+
+    Scenario: An export given routes writes them into the project's ljos-page.json
+      Given the file "About.qml":
+        """qml
+        import QtQuick
+
+        Text { text: "About" }
+        """
+      When the agent calls the tool "export" with:
+        """json
+        {"entry": "Shell.qml", "target": "web", "page": {"title": "Media", "routes": [{"document": "About.qml", "route": "/about"}]}}
+        """
+      Then the file "ljos-page.json" is:
+        """json
+        {
+          "title": "Media",
+          "routes": [
+            {
+              "document": "About.qml",
+              "route": "/about"
+            }
+          ]
+        }
+        """
+
+    Scenario Outline: A route that cannot be a page of the site is refused, and nothing is written
+      Given the file "About.qml":
+        """qml
+        import QtQuick
+
+        Text { text: "About" }
+        """
+      And the file "notes.txt":
+        """
+        mine
+        """
+      When the agent calls the tool "export" with:
+        """json
+        {"entry": "Shell.qml", "target": "web", "page": {<page>}}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal's "/details/kind" is "<kind>"
+      And the file "ljos-page.json" does not exist
+      And the file "build/web/ljos-site.json" does not exist
+
+      Examples:
+        | page                                                                                                     | kind           |
+        | "routes": [{"document": "About.qml", "route": "about"}]                                                  | route          |
+        | "routes": [{"document": "About.qml", "route": "/About Us"}]                                              | route          |
+        | "routes": [{"document": "About.qml"}]                                                                    | route          |
+        | "routes": [{"document": "Shell.qml", "route": "/home"}]                                                  | route          |
+        | "routes": [{"document": "About.qml", "route": "/"}]                                                      | route_taken    |
+        | "routes": [{"document": "About.qml", "route": "/a"}, {"document": "About.qml", "route": "/b"}]           | route_taken    |
+        | "routes": [{"document": "notes.txt", "route": "/notes"}]                                                 | route_document |
+        | "routes": [{"document": "Gone.qml", "route": "/gone"}]                                                   | route_document |
+        | "routes": [{"document": "About.qml", "route": "/about", "image": ".studio/review.json"}]                 | page_file      |
+        | "routes": [{"document": "About.qml", "route": "/about", "canonical": "about"}]                           | page_url       |
+        | "url": "example.org", "routes": [{"document": "About.qml", "route": "/about"}]                           | page_url       |
+
   # Building needs ljos-web's compiler, runtime and bundler, which Studio
   # finds (DESIGN.md S6, as built: Studio builds the site); these say what
   # happens without them, which needs none of them to run.

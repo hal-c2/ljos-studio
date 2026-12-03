@@ -1,5 +1,12 @@
 {
   "title": "Media, from Studio",
   "description": "A page Studio built",
-  "icon": "images/logo.svg"
+  "icon": "images/logo.svg",
+  "routes": [
+    {
+      "document": "About.qml",
+      "route": "/about",
+      "title": "About, from Studio"
+    }
+  ]
 }

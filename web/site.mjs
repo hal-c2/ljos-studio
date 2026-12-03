@@ -23,6 +23,13 @@ const filesBelow = (dir) =>
   );
 const files = filesBelow(site).map((f) => relative(site, f));
 
+// The file a static server answers an address below BASE with: a
+// directory's is its `index.html`.
+const fileOf = (url) => {
+  const below = url.pathname.slice(BASE.length);
+  return below === "" || below.endsWith("/") ? `${below}index.html` : below;
+};
+
 const failures = [];
 const check = (what, ok, detail) => {
   console.log(`${ok ? "✔" : "✘"} ${what}${ok ? "" : `: ${JSON.stringify(detail)}`}`);
@@ -49,7 +56,7 @@ page.on("console", (m) => (m.type() === "error" || m.type() === "warning") && sa
 page.on("request", (r) => asked.push(r.url()));
 await page.route("**/*", (route) => {
   const url = new URL(route.request().url());
-  const path = url.pathname === BASE ? "index.html" : url.pathname.slice(BASE.length);
+  const path = fileOf(url);
   if (url.origin !== ORIGIN || !url.pathname.startsWith(BASE) || !files.includes(path)) {
     return route.fulfill({ status: 404, body: "" });
   }
@@ -119,7 +126,7 @@ check("the page logged no errors", said.length === 0, said);
 // Then every request the page made was for a file of the site
 const strays = asked.filter((u) => !u.startsWith("data:")).filter((u) => {
   const url = new URL(u);
-  const path = url.pathname === BASE ? "index.html" : url.pathname.slice(BASE.length);
+  const path = fileOf(url);
   return url.origin !== ORIGIN || !url.pathname.startsWith(BASE) || !files.includes(path);
 });
 check("every request the page made was for a file of the site", strays.length === 0 && asked.length > 0, strays);
@@ -213,6 +220,37 @@ const root = await page.evaluate(() => {
 check("the entry's root is 390 pixels wide and at least 844 tall", root.width === 390 && root.height >= 844, root);
 // And the page shows "Narrow"
 check('the page shows "Narrow"', await shows("Narrow"), await page.evaluate(() => document.body.innerText));
+
+// Then the site has an "about/index.html"
+check('the site has an "about/index.html"', files.includes("about/index.html"), files);
+// When the site is opened from a static server, below a path of its own
+// Then the page has a link "About" to "./about/"
+check(
+  'the page has a link "About" to "./about/"',
+  link.some((a) => a.text === "About" && a.href === "./about/"),
+  link,
+);
+// When the site is opened from a static server at "about/"
+said.length = 0;
+await page.setViewportSize({ width: 800, height: 600 });
+await page.goto(`${ORIGIN}${BASE}about/`);
+// Then the page shows "About this site"
+check('the page shows "About this site"', await shows("About this site"), await page.evaluate(() => document.body.innerText));
+// And the page's title is "About, from Studio"
+const aboutHead = await page.evaluate(() => ({
+  title: document.title,
+  description: document.querySelector('meta[name="description"]')?.content,
+}));
+check('the page\'s title is "About, from Studio"', aboutHead.title === "About, from Studio", aboutHead);
+// And the page's description is "A page Studio built"
+check('the page\'s description is "A page Studio built" (about/)', aboutHead.description === "A page Studio built", aboutHead);
+// And the page logged no errors
+check("the page logged no errors (about/)", said.length === 0, said);
+// Then the page has a link "Home" to "../"
+const back = await page.evaluate(() =>
+  [...document.querySelectorAll("a")].map((a) => ({ text: a.innerText.trim(), href: a.getAttribute("href") })),
+);
+check('the page has a link "Home" to "../"', back.some((a) => a.text === "Home" && a.href === "../"), back);
 
 await browser.close();
 

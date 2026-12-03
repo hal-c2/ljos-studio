@@ -7,6 +7,11 @@
 //
 //   node build.mjs BUNDLE OUT
 //
+// A project whose `ljos-page.json` names routes is a site of several
+// pages: each route's document is prerendered at its own directory
+// (`about/index.html`) with a head of its own, and a link to that document
+// goes there. A manifest without `routes` is one page, its entry at `/`.
+//
 // The work directory's `node_modules` holds ljos-web's packages (Studio
 // links them from the ljos-web it found); `QMLC` is the compiler. It
 // downloads nothing.
@@ -106,7 +111,7 @@ try {
 } catch (e) {
   fail(`${bundle} is not a web export (${e.code === "ENOENT" ? "it has no ljos-site.json" : e.message}): export it for the web first`);
 }
-const { format, version, target, entry, files, imports, modules, page = {} } = manifest;
+const { format, version, target, entry, files, imports, modules, page = {}, routes: given } = manifest;
 if (format !== "ljos-site" || version !== 1 || target !== "web") {
   fail(`a ${format} ${version} for ${target} is not a site bundle this builds (ljos-site 1, web)`);
 }
@@ -114,6 +119,19 @@ const listed = new Set(files.map((f) => f.path));
 if (!listed.has(entry)) fail(`its entry ${entry} is not one of its files`);
 for (const m of modules) if (!listed.has(m.qmldir)) fail(`${m.module}'s ${m.qmldir} is not one of its files`);
 for (const at of [page.icon, page.image]) if (at && !listed.has(at)) fail(`the page's picture ${at} is not one of its files`);
+const routes = given?.length ? given : [{ route: "/", entry, title: page.title, description: page.description, image: page.image }];
+const ROUTE = /^\/([a-z0-9][a-z0-9_-]*(\/[a-z0-9][a-z0-9_-]*)*)?$/;
+if (routes[0].route !== "/" || routes[0].entry !== entry) fail(`its first route is ${routes[0].entry} at ${routes[0].route}, not its entry at /: export again`);
+for (const r of routes) {
+  if (!ROUTE.test(r.route)) fail(`${r.route} is not a route this builds (/ and lowercase names): export again`);
+  if (!listed.has(r.entry)) fail(`the route ${r.route}'s ${r.entry} is not one of its files`);
+  if (r.image && !listed.has(r.image)) fail(`the route ${r.route}'s picture ${r.image} is not one of its files`);
+}
+if (new Set(routes.map((r) => r.route)).size !== routes.length) fail("it names a route twice: export again");
+// The directory a route's page is written to, and the way back from it to
+// the site's own directory, where its files are.
+const dirOf = (route) => (route === "/" ? "" : route.slice(1));
+const upFrom = (route) => (route === "/" ? "./" : "../".repeat(route.split("/").length - 1));
 
 // What this ljos-web exports: `./QtQuick/Layouts` is the module
 // QtQuick.Layouts. The controls are QML it compiles, from its own copy of
@@ -153,29 +171,57 @@ for (const { path, bytes } of files) {
 }
 copyFileSync(join(bundle, "ljos-site.json"), join(site, "ljos-site.json"));
 
-// The page's head: what a browser's tab, a search result and a shared link
-// show of it.
+// Each page's head: what a browser's tab, a search result and a shared
+// link show of it.
 const html = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const head = [];
-const title = page.title || entry.replace(/\.(qml|ljos)$/, "");
-if (page.description) {
-  head.push(`<meta name="description" content="${html(page.description)}" />`);
-  head.push(`<meta property="og:description" content="${html(page.description)}" />`);
-}
-head.push(`<meta property="og:title" content="${html(title)}" />`);
-// With no icon named, a browser asks for `/favicon.ico`, which no site
-// has: `data:,` is an icon of nothing, asked of nobody.
-head.push(`<link rel="icon" href="${page.icon ? `./${html(page.icon)}` : "data:,"}" />`);
-if (page.image) {
-  head.push(`<meta property="og:image" content="./${html(page.image)}" />`);
-  head.push(`<meta name="twitter:card" content="summary_large_image" />`);
-}
+// Where the site is served, when the project says: a shared link's picture
+// is fetched by a crawler that has only its address, so it is absolute.
+const served = page.url ? (page.url.endsWith("/") ? page.url : `${page.url}/`) : null;
+const headOf = (r) => {
+  const up = upFrom(r.route);
+  const head = [];
+  const title = r.title || page.title || r.entry.replace(/\.(qml|ljos)$/, "");
+  const description = r.description || page.description;
+  const image = r.image || page.image;
+  if (description) {
+    head.push(`<meta name="description" content="${html(description)}" />`);
+    head.push(`<meta property="og:description" content="${html(description)}" />`);
+  }
+  head.push(`<meta property="og:title" content="${html(title)}" />`);
+  if (r.canonical) {
+    head.push(`<link rel="canonical" href="${html(r.canonical)}" />`);
+    head.push(`<meta property="og:url" content="${html(r.canonical)}" />`);
+  }
+  // With no icon named, a browser asks for `/favicon.ico`, which no site
+  // has: `data:,` is an icon of nothing, asked of nobody.
+  head.push(`<link rel="icon" href="${page.icon ? `${up}${html(page.icon)}` : "data:,"}" />`);
+  if (image) {
+    head.push(`<meta property="og:image" content="${html(served ? new URL(image, served).href : `${up}${image}`)}" />`);
+    head.push(`<meta name="twitter:card" content="summary_large_image" />`);
+  }
+  return { title, head };
+};
+// Each page is its own `index.html` beside its own copy of `main.js`, so
+// the bundler knows which document a page starts at by where it imports
+// it from (vite.config.js).
 const template = readFileSync(join(here, "index.html"), "utf8");
-writeFileSync(
-  join(here, "index.html"),
-  // A function, since a string's `$&` and the like stand for parts of the match.
-  template.replace(/<title>[^<]*<\/title>/, () => `<title>${html(title)}</title>\n    ${head.join("\n    ")}`),
-);
+const main = readFileSync(join(here, "main.js"), "utf8");
+const pages = join(here, "pages");
+rmSync(pages, { recursive: true, force: true });
+const inputs = {};
+for (const [i, r] of routes.entries()) {
+  const dir = join(pages, dirOf(r.route));
+  mkdirSync(dir, { recursive: true });
+  const { title, head } = headOf(r);
+  writeFileSync(
+    join(dir, "index.html"),
+    // A function, since a string's `$&` and the like stand for parts of the match.
+    template.replace(/<title>[^<]*<\/title>/, () => `<title>${html(title)}</title>\n    ${head.join("\n    ")}`),
+  );
+  writeFileSync(join(dir, "main.js"), main);
+  inputs[`page${i}`] = join(dir, "index.html");
+}
+if (routes.length > 1) step(`Prerendering ${routes.length} pages: ${routes.map((r) => r.route).join(", ")}`);
 
 step("Compiling and bundling with ljos-web");
 process.env.VITE_CONFIG_NATIVE_IGNORE_WARNING = "true";
@@ -187,7 +233,12 @@ try {
 }
 const dist = join(here, "dist");
 try {
-  await vite.build({ root: here, configFile: join(here, "vite.config.js"), logLevel: "warn", build: { outDir: dist, emptyOutDir: true } });
+  await vite.build({
+    root: pages,
+    configFile: join(here, "vite.config.js"),
+    logLevel: "warn",
+    build: { outDir: dist, emptyOutDir: true, rollupOptions: { input: inputs } },
+  });
 } catch (e) {
   // The bundler's own message is a coloured summary that ends at the name
   // of the plugin: what went wrong is in the first of its errors.
@@ -197,11 +248,20 @@ try {
     .filter(Boolean);
   fail(`ljos-web could not build the site: ${said.slice(0, 3).join(" ")}`, e.stack);
 }
-// The page's pictures are named by the head, which Vite does not read.
-for (const at of [page.icon, page.image]) {
+// The pages' pictures are named by their heads, which Vite does not read.
+for (const at of new Set([page.icon, page.image, ...routes.map((r) => r.image)])) {
   if (!at) continue;
   mkdirSync(dirname(join(dist, at)), { recursive: true });
   copyFileSync(join(site, at), join(dist, at));
+}
+// A site that says where it is served tells a crawler its pages.
+// DECISION: robots.txt says only where the sitemap is and turns nobody
+// away; a project that wants otherwise puts its own beside the site.
+if (served) {
+  const at = (r) => r.canonical || new URL(dirOf(r.route) ? `${dirOf(r.route)}/` : "", served).href;
+  const urls = routes.map((r) => `  <url><loc>${html(at(r))}</loc></url>`).join("\n");
+  writeFileSync(join(dist, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
+  writeFileSync(join(dist, "robots.txt"), `Sitemap: ${new URL("sitemap.xml", served).href}\n`);
 }
 
 step(`Writing the site to ${out}`);

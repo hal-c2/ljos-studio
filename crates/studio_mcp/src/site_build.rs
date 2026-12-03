@@ -497,6 +497,8 @@ fn written_in(work: &Path) -> Vec<PathBuf> {
     let names = [
         "build.log",
         "site",
+        // Each route's page and its copy of main.js (build.mjs).
+        "pages",
         "dist",
         "node_modules/@solidjs",
         "node_modules/.vite",

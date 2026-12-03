@@ -5,6 +5,7 @@
 import "ljos-web/runtime.css";
 import { mount } from "ljos-web/object";
 import Entry from "ljos-site:entry";
+import site from "ljos-site:routes";
 
 const app = document.getElementById("app");
 const { object: root } = mount(Entry, app);
@@ -93,10 +94,43 @@ else {
 // reads. An address of another scheme (`javascript:`, `file:`) is no link
 // of a site.
 const FOLLOWED = new Set(["http:", "https:", "mailto:", "tel:"]);
+
+// A link to a document of the project that is a page of the site goes to
+// that page: `href: "About.qml"`, or the address a `url` property made of
+// it, is `./about/` from the entry's page. The document is matched by the
+// end of its path, the longest that matches, as an `href` is written
+// relative to the file that names it.
+// DECISION: a link names a document by its path in the project, as an app
+// names a page to load; the route is the site's, so moving a page moves
+// no link to it.
+const routed = Object.entries(site?.routes ?? {});
+const toRoute = (given) => {
+  let path;
+  try {
+    const url = new URL(given, "qrc:/");
+    if ((url.protocol === "http:" || url.protocol === "https:") && url.origin !== location.origin) return null;
+    path = decodeURIComponent(url.pathname);
+  } catch {
+    return null;
+  }
+  path = path.split("/").filter((s) => s && s !== "." && s !== "..").join("/");
+  if (!/\.(qml|ljos)$/.test(path)) return null;
+  const [, route] =
+    routed
+      .filter(([doc]) => doc === path || doc.endsWith(`/${path}`) || path.endsWith(`/${doc}`))
+      .sort(([a], [b]) => b.length - a.length)[0] ?? [];
+  if (!route) return null;
+  const up = site.here === "/" ? "./" : "../".repeat(site.here.split("/").length - 1);
+  return route === "/" ? up : `${up}${route.slice(1)}/`;
+};
+
 const addressOf = (item) => {
   const given = String(item.href ?? "");
+  if (!given) return null;
+  const route = toRoute(given);
+  if (route) return route;
   try {
-    return given && FOLLOWED.has(new URL(given, location.href).protocol) ? given : null;
+    return FOLLOWED.has(new URL(given, location.href).protocol) ? given : null;
   } catch {
     return null;
   }
