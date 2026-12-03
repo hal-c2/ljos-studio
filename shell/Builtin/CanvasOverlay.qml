@@ -623,10 +623,13 @@ MouseArea {
         if (into.placed)
             parts.push("x: " + Math.round(box.x - into.x), "y: " + Math.round(box.y - into.y))
         parts.push("width: " + Math.round(box.width))
+        // A `.ljos` document is written in Ljós's names (ljos-ui
+        // docs/DIALECT.md §4.2, §4.13), whose enums keep Qt's for now.
+        const ljos = workspace.doc.endsWith(".ljos")
         if (kind === "Rectangle") {
-            parts.push("height: " + Math.round(box.height), 'color: "#c8ccd4"')
+            parts.push("height: " + Math.round(box.height), (ljos ? "fill" : "color") + ': "#c8ccd4"')
         } else {
-            parts.push('text: "Text"', "font.pixelSize: 16", "wrapMode: Text.Wrap")
+            parts.push('text: "Text"', ljos ? "font.size: 16" : "font.pixelSize: 16", (ljos ? "wrap" : "wrapMode") + ": Text.Wrap")
             writing_ = {box: box, size: 16, written: "Text"}
         }
         workspace.dispatch("node_insert", {
@@ -654,12 +657,16 @@ MouseArea {
             told = "This text is an expression: change it in the inspector"
             return
         }
-        const size = workspace.inspector.find(r => r.name === "font.pixelSize")
+        // `font.size` is Ljós's name for it, a second one on every font: the
+        // one of the two that is written says the size.
+        const size = ["font.size", "font.pixelSize"]
+            .map(name => workspace.inspector.find(r => r.name === name))
+            .find(r => r !== undefined && r.value !== undefined && r.value !== "" && !isNaN(Number(r.value)))
         editing = {
             doc: workspace.doc,
             node: n.node,
             box: n.window,
-            size: size !== undefined && !isNaN(Number(size.value)) ? Number(size.value) : 14,
+            size: size !== undefined ? Number(size.value) : 14,
             written: written
         }
     }
