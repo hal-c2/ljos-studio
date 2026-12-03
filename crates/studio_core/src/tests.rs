@@ -1400,3 +1400,38 @@ fn a_script_place_drops_its_column() {
     let place = crate::preview::place_among("Main.qml.js?text=3:21: TypeError: y", &is_file);
     assert_eq!(place, Some(("Main.qml".to_owned(), None, "TypeError: y")));
 }
+
+#[test]
+fn a_ljos_file_is_refused_the_qt_module_ljos_takes_the_place_of() {
+    const BADGE: &str = "import Ljos.Ui\n\nRectangle {\n    id: root\n}\n";
+    let mut s = Session::open(Box::new(MemStore::new([(
+        "Badge.ljos".to_owned(),
+        BADGE.to_owned(),
+    )])));
+    let import = |module: &str| Op::Import {
+        module: module.into(),
+    };
+    let err = s
+        .edit("Badge.ljos", None, &import("QtQuick.Layouts"), false)
+        .unwrap_err();
+    assert!(
+        matches!(err, Error::Invalid(ref m) if m.contains("imports `Ljos.Layout` in place of Qt's `QtQuick.Layouts`")),
+        "{err:?}"
+    );
+    assert_eq!(s.text("Badge.ljos").unwrap().0, BADGE);
+
+    // What it imports already is its own to keep, and a module Ljós has
+    // nothing of yet is imported as it is.
+    s.edit("Badge.ljos", None, &import("QtQuick3D"), false)
+        .unwrap();
+    s.edit("Badge.ljos", None, &import("Ljos.Layout"), false)
+        .unwrap();
+    let (text, _) = s.text("Badge.ljos").unwrap();
+    assert!(text.contains("import QtQuick3D\n"), "{text}");
+    assert!(text.contains("import Ljos.Layout\n"), "{text}");
+
+    // A `.qml` file imports Qt's modules as ever.
+    let mut qml = session();
+    qml.edit("Main.qml", None, &import("QtQuick.Layouts"), false)
+        .unwrap();
+}

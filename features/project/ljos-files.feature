@@ -12,7 +12,8 @@ Feature: A project's `.ljos` files are documents beside its `.qml` files
   or an extracted component is written as. A file's type is its name
   without the extension. Of two files of one name in one directory the
   `.ljos` one is read, as `ljos run` reads them, and `project_open` says
-  the `.qml` one is left out and why.
+  the `.qml` one is left out and why. What Studio writes into a `.ljos`
+  file imports Ljós's modules, never the Qt ones they take the place of.
 
   Background:
     Given the file "Main.qml":
@@ -225,3 +226,94 @@ Feature: A project's `.ljos` files are documents beside its `.qml` files
       """
     Then the agent is refused with "syntax"
     And the refusal's message matches "`Broken.ljos` does not parse"
+
+  Scenario: A list copied from data into a `.ljos` file is Ljós's ListModel
+    Given the file "data/contacts.json":
+      """json
+      [{"name": "Ada", "age": 36}]
+      """
+    When the agent calls the tool "document_new" with:
+      """json
+      {"doc": "People.ljos", "data": "data/contacts.json", "model": "list"}
+      """
+    Then the file "People.ljos" is:
+      """qml
+      import Ljos.Models
+
+      ListModel {
+          ListElement {
+              name: "Ada"
+              age: 36
+          }
+      }
+      """
+
+  Scenario: A `.ljos` file reading data names its file with `url`, not the `Qt` global
+    Given the file "data/contacts.json":
+      """json
+      [{"name": "Ada"}]
+      """
+    When the agent calls the tool "document_new" with:
+      """json
+      {"doc": "Contacts.ljos", "data": "data/contacts.json"}
+      """
+    Then the file "Contacts.ljos" is:
+      """qml
+      import Ljos.Core
+      import Ljos.Models
+
+      JsonListModel {
+          source: url("data/contacts.json")
+      }
+      """
+
+  Scenario: A type placed in a `.ljos` document brings its Ljós module
+    When the agent calls the tool "node_insert" with:
+      """json
+      {"doc": "Badge.ljos", "parent": {"id": "badge"}, "text": "Row { spacing: 4 }"}
+      """
+    Then the file "Badge.ljos" contains "import Ljos.Layout"
+    When the agent calls the tool "node_insert" with:
+      """json
+      {"doc": "Badge.ljos", "parent": {"id": "badge"}, "text": "Button { text: \"Go\" }"}
+      """
+    Then the file "Badge.ljos" contains "import Ljos.Controls"
+    And the file "Badge.ljos" does not contain "QtQuick"
+
+  Scenario: A `.ljos` document is refused a Qt module Ljós takes the place of
+    When the agent calls the tool "node_insert" with:
+      """json
+      {"doc": "Badge.ljos", "parent": {"id": "badge"}, "text": "Item {}", "import": "QtQuick"}
+      """
+    Then the agent is refused with "invalid_argument"
+    And the refusal's message matches "imports `Ljos.Ui` in place of Qt's `QtQuick`"
+    And the file "Badge.ljos" does not contain "QtQuick"
+
+  Scenario: A `.ljos` document is offered Ljós's modules to place from
+    When the agent calls the tool "blocks_list" with:
+      """json
+      {"doc": "Badge.ljos", "search": "row"}
+      """
+    Then the answer's "/types" has 1 entries
+    And the answer's "/types/0/module" is "Ljos.Layout"
+    And the answer's "/types/0/imported" is false
+    And the answer's "/types/0/types/0" is "Row"
+
+  Scenario: Items wrapped in a `.ljos` document are arranged by Ljós's Row
+    Given the file "Card.ljos":
+      """qml
+      import Ljos.Ui
+
+      Item {
+          id: card
+          Text { id: a; text: "One" }
+          Text { id: b; text: "Two" }
+      }
+      """
+    When the agent calls the tool "node_arrange" with:
+      """json
+      {"action": "wrap", "doc": "Card.ljos", "nodes": [{"id": "a"}, {"id": "b"}], "in": "Row"}
+      """
+    Then the file "Card.ljos" contains "import Ljos.Layout"
+    And the file "Card.ljos" contains "Row {"
+    And the file "Card.ljos" does not contain "QtQuick"

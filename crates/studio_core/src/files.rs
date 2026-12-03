@@ -139,6 +139,37 @@ pub fn left_out(documents: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// Each Qt module whose place Ljós's API takes, and the Ljós module a
+/// `.ljos` file imports instead (docs/DIALECT.md §4.1, §4.23: importing the
+/// Qt one there is `ljos-qt-import`). The rows are those ljos-ui's compat
+/// pass lowers, except that Qt's controls are `Ljos.Controls`: a document
+/// written in Studio is written by hand, and §4.14 gives a hand-written
+/// file Ljós's own controls, keeping `Ljos.Controls.Basic` for Qt's Basic
+/// look asked for by name. A Qt module Ljós has nothing of yet
+/// (`QtQuick3D`) is none of these, and is imported as it is.
+const LJOS_IN_PLACE_OF: &[(&str, &str)] = &[
+    ("QtQuick", "Ljos.Ui"),
+    ("QtQuick.Shapes", "Ljos.Ui"),
+    ("QtQuick.Effects", "Ljos.Ui"),
+    ("QtQuick.Window", "Ljos.Ui"),
+    ("QtQml", "Ljos.Core"),
+    ("QtQml.Models", "Ljos.Models"),
+    ("QtQuick.Layouts", "Ljos.Layout"),
+    ("QtQuick.Controls", "Ljos.Controls"),
+    ("QtQuick.Dialogs", "Ljos.Controls"),
+    ("QtQuick.Controls.Basic", "Ljos.Controls.Basic"),
+];
+
+/// The Ljós module a `.ljos` file imports in place of the Qt module `uri`,
+/// when Ljós's API takes its place; None for any other module.
+#[must_use]
+pub fn ljos_module_for(uri: &str) -> Option<&'static str> {
+    LJOS_IN_PLACE_OF
+        .iter()
+        .find(|(qt, _)| *qt == uri)
+        .map(|(_, ljos)| *ljos)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,6 +184,18 @@ mod tests {
         assert_eq!(stem("Page.ljos"), "Page");
         assert_eq!(stem("Page"), "Page");
         assert_eq!(Dialect::Ljos.file_name("Page"), "Page.ljos");
+    }
+
+    #[test]
+    fn a_qt_module_ljos_takes_the_place_of_names_its_ljos_module() {
+        assert_eq!(ljos_module_for("QtQuick"), Some("Ljos.Ui"));
+        assert_eq!(ljos_module_for("QtQuick.Layouts"), Some("Ljos.Layout"));
+        assert_eq!(ljos_module_for("QtQuick.Controls"), Some("Ljos.Controls"));
+        assert_eq!(ljos_module_for("QtQml.Models"), Some("Ljos.Models"));
+        // Ljós has nothing of it yet: imported as it is.
+        assert_eq!(ljos_module_for("QtQuick3D"), None);
+        assert_eq!(ljos_module_for("Ljos.Ui"), None);
+        assert_eq!(ljos_module_for("App.Parts"), None);
     }
 
     #[test]

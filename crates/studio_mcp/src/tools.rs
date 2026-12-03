@@ -167,9 +167,11 @@ struct Text {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct NewArgs {
-    /// A new `.qml` path relative to the project.
+    /// A new `.qml` or `.ljos` path relative to the project; the extension
+    /// says which API it is written in.
     doc: String,
-    /// Its text; default an empty QtQuick `Item`.
+    /// Its text; default an empty `Item`: `import QtQuick` in a `.qml` file,
+    /// `import Ljos.Ui` in a `.ljos` one.
     text: Option<String>,
     /// A project JSON file of records. Not with `text`.
     data: Option<String>,
@@ -1357,6 +1359,7 @@ fn root_module_first(text: &str, imports: Vec<String>) -> Vec<Option<String>> {
     let known = crate::signals::measured_in(&root).next().is_some()
         || crate::toolkit::ALWAYS
             .iter()
+            .chain(&crate::toolkit::ALWAYS_LJOS)
             .any(|uri| crate::toolkit::names(uri).is_some_and(|n| n.contains(&root)));
     let mut out: Vec<Option<String>> = imports.into_iter().map(Some).collect();
     match out
@@ -1450,6 +1453,11 @@ fn root(studio: &mut Studio, doc: &str) -> Result<Address, SurfaceError> {
     Ok(Address::Node(handle))
 }
 
+/// Whether the document `doc` is a file of Ljós's API (`.ljos`).
+fn is_ljos(doc: &str) -> bool {
+    studio_core::files::Dialect::of(doc) == Some(studio_core::files::Dialect::Ljos)
+}
+
 /// A `JsonListModel` document `doc` reading the project's JSON file `data`,
 /// which must be an array of records: what a list of it shows is then
 /// what the file says, whatever saves it.
@@ -1461,25 +1469,40 @@ fn json_model(doc: &str, data: &str, json: &str) -> Result<String, SurfaceError>
     let source = Literal::String(studio_core::models::relative_url(doc, data)).to_qml();
     // Resolved against this file whoever makes the model: a relative
     // `source` is the file's, and saying so keeps it so when the model is
-    // made by a document elsewhere.
-    Ok(format!(
-        "import Ljos.Models\n\nJsonListModel {{\n    source: Qt.resolvedUrl({source})\n}}\n"
-    ))
+    // made by a document elsewhere. A `.ljos` file has no `Qt` global, and
+    // says it with `Ljos.Core`'s `url` (ljos-ui's docs/DIALECT.md §4.3.1).
+    Ok(if is_ljos(doc) {
+        format!(
+            "import Ljos.Core\nimport Ljos.Models\n\nJsonListModel {{\n    source: url({source})\n}}\n"
+        )
+    } else {
+        format!(
+            "import Ljos.Models\n\nJsonListModel {{\n    source: Qt.resolvedUrl({source})\n}}\n"
+        )
+    })
 }
 
-/// A `ListModel` document holding `json`'s records, each a `ListElement`
-/// whose roles are the record's keys in the order written.
-fn list_model(path: &str, json: &str) -> Result<String, SurfaceError> {
+/// A `ListModel` document `doc` holding `json` (the file `path`)'s records,
+/// each a `ListElement` whose roles are the record's keys in the order
+/// written. A `.ljos` document has its models from `Ljos.Models`, which
+/// holds them in Ljós's API (ljos-ui's docs/DIALECT.md §4.1).
+fn list_model(doc: &str, path: &str, json: &str) -> Result<String, SurfaceError> {
     let refuse = |kind: &str, why: String| {
         SurfaceError::invalid_argument(format!("`{path}` {why}"))
             .with_details(serde_json::json!({ "kind": kind }))
     };
     let records = studio_core::models::records(json)
         .map_err(|e| refuse("not_a_list", format!("is not an array of records: {e}")))?;
+    let module = if is_ljos(doc) {
+        "Ljos.Models"
+    } else {
+        "QtQuick"
+    };
+    let mut out = format!("import {module}\n\nListModel {{\n");
     if records.is_empty() {
-        return Ok("import QtQuick\n\nListModel {\n}\n".to_owned());
+        out.push_str("}\n");
+        return Ok(out);
     }
-    let mut out = String::from("import QtQuick\n\nListModel {\n");
     for record in &records {
         out.push_str("    ListElement {\n");
         for (n, (role, value)) in record.0.iter().enumerate() {
@@ -1833,7 +1856,21 @@ fn shell_text(studio: &Studio, doc: &str, qualified: &str) -> Result<String, Sur
         ljos_blocks::Origin::Rust => "",
     };
     let beside = matches!(block.origin, ljos_blocks::Origin::Qml { .. }) && doc_dir == block_dir;
-    let mut out = String::from("import QtQuick\nimport Ljos.Blocks\n");
+    // A `.ljos` shell is in Ljós's API: its items are `Ljos.Ui`'s, whose
+    // `Rectangle` names its colour `fill`, and `Component` is `Ljos.Core`'s
+    // (ljos-ui's docs/DIALECT.md §4.1, §4.2).
+    let ljos = is_ljos(doc);
+    let (mut out, fill) = if ljos {
+        (
+            String::from("import Ljos.Ui\nimport Ljos.Core\nimport Ljos.Blocks\n"),
+            "fill",
+        )
+    } else {
+        (
+            String::from("import QtQuick\nimport Ljos.Blocks\n"),
+            "color",
+        )
+    };
     if !beside {
         out.push_str(&format!("import {}\n", block.module));
     }
@@ -1868,7 +1905,7 @@ fn shell_text(studio: &Studio, doc: &str, qualified: &str) -> Result<String, Sur
     }
     for slot in &block.slots {
         out.push_str(&format!(
-            "    {}: Contribution {{\n        mode: Contribution.Replace\n        delegate: Component {{\n            Rectangle {{\n                implicitWidth: 160\n                implicitHeight: 48\n                radius: 8\n                color: \"#e8e8ec\"\n",
+            "    {}: Contribution {{\n        mode: Contribution.Replace\n        delegate: Component {{\n            Rectangle {{\n                implicitWidth: 160\n                implicitHeight: 48\n                radius: 8\n                {fill}: \"#e8e8ec\"\n",
             slot.name
         ));
         if let Some(shown) = &shown {
@@ -2353,7 +2390,7 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
                             let json = studio.session.store().read(&data).map_err(store_error)?;
                             match a.model {
                                 DataModel::Json => json_model(&a.doc, &data, &json)?,
-                                DataModel::List => list_model(&data, &json)?,
+                                DataModel::List => list_model(&a.doc, &data, &json)?,
                             }
                         }
                         // What a document gets when given no text: an
@@ -2657,7 +2694,7 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
                         Some(doc) => {
                             let mut studio = lock(&studio);
                             let (text, _) = studio.session.text(doc).map_err(error)?;
-                            crate::toolkit::offered(text, search)
+                            crate::toolkit::offered(doc, text, search)
                         }
                         None => Vec::new(),
                     };
