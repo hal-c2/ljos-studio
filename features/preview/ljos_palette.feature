@@ -36,9 +36,12 @@ Feature: A `.ljos` card is drawn in the same colours natively and on the web
       }
       """
     And the studio tools are connected with the capabilities "inspect, run"
+    # At the card's own size the picture is pixel for pixel. In the desktop's
+    # 1280 by 800, the picture of 240 is shrunk five times, and the glyphs'
+    # strokes are too thin to keep their colour flat anywhere.
     And the agent has called the tool "preview_open" with:
       """json
-      {"doc": "Card.ljos"}
+      {"doc": "Card.ljos", "size": {"width": 240, "height": 120}}
       """
 
   Scenario: The card's highlight and its highlighted text are the style's colours
