@@ -11,8 +11,9 @@ use ljos_mcp_core::{CallCtx, Cap, CapSet};
 use serde_json::{Value, json};
 use studio_mcp::{Studio, StudioServer};
 
-/// A project exported for the web, at `<dir>/build/web`.
-fn exported() -> tempfile::TempDir {
+/// A project exported for the web, at `<dir>/build/web`, its documents
+/// written with the extension `ext` (`.qml` or `.ljos`).
+fn exported_as(ext: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let write = |path: &str, text: &str| {
         let full = dir.path().join(path);
@@ -21,11 +22,14 @@ fn exported() -> tempfile::TempDir {
     };
     write(
         "App/Media/qmldir",
-        "module App.Media\nPlayer 1.0 Player.qml\n",
+        &format!("module App.Media\nPlayer 1.0 Player{ext}\n"),
     );
-    write("App/Media/Player.qml", "import QtQuick\nItem {}\n");
     write(
-        "Shell.qml",
+        &format!("App/Media/Player{ext}"),
+        "import QtQuick\nItem {}\n",
+    );
+    write(
+        &format!("Shell{ext}"),
         "import QtQuick\nimport App.Media\nimport Ljos.Design\nColumn { Player {} Text { text: \"Hi\" } }\n",
     );
     write("theme.json", "{}\n");
@@ -35,10 +39,14 @@ fn exported() -> tempfile::TempDir {
         .call(
             "export",
             &CallCtx::new(CapSet::of([Cap::Inspect, Cap::Fs])),
-            json!({"entry": "Shell.qml", "target": "web"}),
+            json!({"entry": format!("Shell{ext}"), "target": "web"}),
         )
         .unwrap();
     dir
+}
+
+fn exported() -> tempfile::TempDir {
+    exported_as(".qml")
 }
 
 fn bundle(dir: &tempfile::TempDir) -> std::path::PathBuf {
@@ -55,10 +63,15 @@ fn set_manifest(dir: &Path, value: &Value) {
 
 /// Builds after `tamper` and expects a refusal that mentions `says`.
 fn refused(tamper: impl FnOnce(&Path), says: &str) {
-    let dir = exported();
+    refused_as(".qml", tamper, says);
+}
+
+/// [`refused`] for a project whose documents end in `ext`.
+fn refused_as(ext: &str, tamper: impl FnOnce(&Path), says: &str) {
+    let dir = exported_as(ext);
     let out = bundle(&dir);
     tamper(&out);
-    match site::build(&out, "Shell.qml") {
+    match site::build(&out, &format!("Shell{ext}")) {
         Ok(site) => panic!("built {site:?}, expected a refusal saying `{says}`"),
         Err(e) => assert!(e.contains(says), "refused with `{e}`, not `{says}`"),
     }
@@ -74,6 +87,50 @@ fn an_export_builds() {
         ["QtQuick", "App.Media", "Ljos.Design"]
     );
     assert_eq!(site.theme.as_deref(), Some("theme.json"));
+}
+
+/// A `.ljos` project is a site too: its shell is the entry, and its
+/// documents are compiled and resolved like `.qml` ones.
+#[test]
+fn an_ljos_export_builds() {
+    let dir = exported_as(".ljos");
+    let site = site::build(&bundle(&dir), "Shell.ljos").unwrap();
+    assert_eq!(site.entry, "Shell.ljos");
+    assert_eq!(
+        site.documents["Shell.ljos"],
+        ["QtQuick", "App.Media", "Ljos.Design"]
+    );
+    assert_eq!(site.documents["App/Media/Player.ljos"], ["QtQuick"]);
+}
+
+#[test]
+fn an_ljos_import_the_manifest_does_not_say() {
+    refused_as(
+        ".ljos",
+        |d| {
+            let mut m = manifest(d);
+            m["imports"] = json!(["QtQuick"]);
+            set_manifest(d, &m);
+        },
+        "`Shell.ljos` imports `Ljos.Design`",
+    );
+}
+
+#[test]
+fn an_ljos_component_its_qmldir_names_that_is_not_listed() {
+    refused_as(
+        ".ljos",
+        |d| {
+            fs::remove_file(d.join("App/Media/Player.ljos")).unwrap();
+            let mut m = manifest(d);
+            m["files"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|f| f["path"] != "App/Media/Player.ljos");
+            set_manifest(d, &m);
+        },
+        "names `App/Media/Player.ljos`, which is not listed",
+    );
 }
 
 #[test]
