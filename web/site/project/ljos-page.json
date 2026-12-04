@@ -2,11 +2,13 @@
   "title": "Media, from Studio",
   "description": "A page Studio built",
   "icon": "images/logo.svg",
+  "url": "https://example.org/media/",
   "routes": [
     {
       "document": "About.qml",
       "route": "/about",
-      "title": "About, from Studio"
+      "title": "About, from Studio",
+      "canonical": "https://about.example.com/"
     }
   ]
 }

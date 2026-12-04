@@ -261,9 +261,15 @@ for (const at of new Set([page.icon, page.image, ...routes.map((r) => r.image)])
 // A site that says where it is served tells a crawler its pages.
 // DECISION: robots.txt says only where the sitemap is and turns nobody
 // away; a project that wants otherwise puts its own beside the site.
-if (served) {
-  const at = (r) => r.canonical || new URL(dirOf(r.route) ? `${dirOf(r.route)}/` : "", served).href;
-  const urls = routes.map((r) => `  <url><loc>${html(at(r))}</loc></url>`).join("\n");
+// A sitemap names only addresses on its own host and scheme (sitemaps.org),
+// and a crawler drops the rest: a route whose own canonical address is
+// elsewhere is that host's sitemap's to list. With none left, there is no
+// sitemap to name, and a robots.txt would say nothing else.
+const home = served && new URL(served).origin;
+const addressOf = (r) => r.canonical || new URL(dirOf(r.route) ? `${dirOf(r.route)}/` : "", served).href;
+const crawled = served ? routes.map(addressOf).filter((url) => new URL(url).origin === home) : [];
+if (crawled.length > 0) {
+  const urls = crawled.map((url) => `  <url><loc>${html(url)}</loc></url>`).join("\n");
   writeFileSync(join(dist, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
   writeFileSync(join(dist, "robots.txt"), `Sitemap: ${new URL("sitemap.xml", served).href}\n`);
 }

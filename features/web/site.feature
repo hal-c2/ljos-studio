@@ -81,6 +81,13 @@ Feature: A web export becomes a site any static server serves
     When the site is opened from a static server at "about/"
     Then the page has a link "Home" to "../"
 
+  # A sitemap names only addresses on its own host and scheme
+  # (sitemaps.org), or a crawler drops them: About's own canonical address
+  # is on another host, whose sitemap is the one to list it.
+  Scenario: The sitemap lists the pages served on the site's own host
+    Then the site's sitemap lists only "https://example.org/media/"
+    And the site's robots.txt names "https://example.org/media/sitemap.xml"
+
   # The browser scrolls a document: its wheel, keys, scroll bar and "find"
   # are the reader's own, and a full-page picture is the whole page. The
   # root's Flickable scrolls in a window, where there is no document.
