@@ -9,11 +9,11 @@ expression: value
     "open_world": false,
     "read_only": false
   },
-  "description": "Open a project below the workspace, or a `folder` the person chose (the workspace, a `recent` one, or one picked in the window), or describe the open one. Opening starts a new session: handles and history end. `asset`: its pictures and fonts; `files`: its other files.",
+  "description": "Open a project below the workspace, or a `folder` the person chose (the workspace, a `recent` one, or one picked in the window), or describe the open one. Opening starts a new session: handles and history end. `asset`: pictures, fonts; `files`: other files.",
   "inputSchema": {
     "properties": {
       "asset": {
-        "description": "On the project's `assets/`: `list` it, `import` a picture or font (`fs`), `remove` one no document uses (`fs`).",
+        "description": "On `assets/`: `list` it, `import` a picture or font, `remove` one no document uses (both `fs`).",
         "enum": [
           "import",
           "list",
@@ -22,7 +22,7 @@ expression: value
         "type": "string"
       },
       "data": {
-        "description": "`import`: the file's bytes in base64 (a client with no file here); needs `name`.",
+        "description": "`import`: the file in base64 (no `file` here); needs `name`.",
         "type": "string"
       },
       "file": {

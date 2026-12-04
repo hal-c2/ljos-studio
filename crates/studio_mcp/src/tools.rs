@@ -29,7 +29,7 @@ struct ProjectOpenArgs {
     path: Option<String>,
     /// Absolute; opened as the workspace (`fs`).
     folder: Option<String>,
-    /// On the project's `assets/`: `list` it, `import` a picture or font (`fs`), `remove` one no document uses (`fs`).
+    /// On `assets/`: `list` it, `import` a picture or font, `remove` one no document uses (both `fs`).
     asset: Option<AssetAction>,
     /// `list` (inspect), the rest `fs`; `edit` holds `text` until `save`.
     files: Option<files::FilesAction>,
@@ -41,7 +41,7 @@ struct ProjectOpenArgs {
     to: Option<String>,
     /// Drops unsaved edits; saves over a change on disk.
     force: Option<bool>,
-    /// `import`: the file's bytes in base64 (a client with no file here); needs `name`.
+    /// `import`: the file in base64 (no `file` here); needs `name`.
     data: Option<String>,
     /// `import`: the name to give it. `remove`: the asset's name.
     name: Option<String>,
@@ -584,20 +584,20 @@ enum StateAction {
 struct StateEditArgs {
     doc: String,
     generation: Option<u64>,
-    /// The object whose states these are; default the root.
+    /// The states' object; default the root.
     node: Option<Address>,
     action: StateAction,
-    /// The state's name; all but the transition actions need it.
+    /// The state; all but the transition actions need it.
     state: Option<String>,
     /// `rename`: the new name.
     new_name: Option<String>,
-    /// `add`, `when`: the condition, QML after `when:`; left out of `when`, removes it.
+    /// `add`, `when`: the QML after `when:`; left out of `when`, removes it.
     when: Option<String>,
-    /// `add`, `when`: one of the project's targets (`project_open`), whose width bound is the `when`. `bound`: the target.
+    /// A `project_open` target; `add`, `when`: its bound is the `when`.
     breakpoint: Option<String>,
-    /// `bound`: the width `breakpoint` starts at, a new name adding a target there. Each document's breakpoint `when`s follow.
+    /// Where `breakpoint` starts (a new name adds it); breakpoint `when`s follow.
     bound: Option<u32>,
-    /// `change`: the object, which must have an id.
+    /// `change`: the object; it needs an id.
     target: Option<Address>,
     /// `change`: its property (`text`, `anchors.left`).
     name: Option<String>,
@@ -614,7 +614,7 @@ struct StateEditArgs {
     trigger: Option<Address>,
     /// Interactions: its signal (`clicked`); default a `TapHandler`'s tap.
     signal: Option<String>,
-    /// `interaction`: a document beside this one to open, not with `state`.
+    /// `interaction`: a sibling document to open, not with `state`.
     open: Option<String>,
     /// `interaction`: the `Loader` or `StackView` that opens it.
     navigator: Option<Address>,
@@ -2363,7 +2363,7 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
         .with(
             ToolDef::new::<ProjectOpenArgs>(
                 "project_open",
-                "Open a project below the workspace, or a `folder` the person chose (the workspace, a `recent` one, or one picked in the window), or describe the open one. Opening starts a new session: handles and history end. `asset`: its pictures and fonts; `files`: its other files.",
+                "Open a project below the workspace, or a `folder` the person chose (the workspace, a `recent` one, or one picked in the window), or describe the open one. Opening starts a new session: handles and history end. `asset`: pictures, fonts; `files`: other files.",
             )
             .answers::<ProjectInfo>()
             .requires(Cap::Inspect)
@@ -2956,7 +2956,7 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
         .with(
             ToolDef::new::<StateEditArgs>(
                 "state_edit",
-                "States: add, rename, remove; change a value or `when`; add or remove a Transition; write or remove a flow (a tap on `trigger` goes to `state` or opens a document); move or add a target's `bound`. `would_break` if it would not parse.",
+                "States: add, rename, remove; change a value or `when`; add or remove a Transition; write or remove a flow (tapping `trigger` goes to `state` or opens a document); move or add a `bound`. `would_break` if it would not parse.",
             )
             .answers::<EditOut>()
             .requires(Cap::Mutate)

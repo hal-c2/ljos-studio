@@ -9,7 +9,7 @@ expression: value
     "open_world": false,
     "read_only": false
   },
-  "description": "Run a document in a preview for a target, live or mocked (`state`). On the open preview it changes size, fit or state in place; `state_kept`: whether the app's state survived.",
+  "description": "Run a document in a preview for a target, live or mocked (`state`); on the open one, change size, fit or state in place (`state_kept`: whether the app's state survived).",
   "inputSchema": {
     "properties": {
       "appearance": {
@@ -50,7 +50,7 @@ expression: value
         "type": "object"
       },
       "state": {
-        "description": "`live` runs the app's blocks; `mocked` the mock modules (`mocks/`) in their place. Default: the open preview's, else `live`.",
+        "description": "`live` runs the app's blocks, `mocked` the mock modules (`mocks/`) instead. Default: the open preview's, else `live`.",
         "enum": [
           "live",
           "mocked"
@@ -58,7 +58,7 @@ expression: value
         "type": "string"
       },
       "target": {
-        "description": "One of the project's targets (`project_open` lists them; `desktop`, `tablet`, `phone` unless it says otherwise). Default: the open preview's, else `desktop`.",
+        "description": "A `project_open` target; default the open preview's, else `desktop`, else the widest.",
         "type": "string"
       }
     },
