@@ -320,11 +320,11 @@ Feature: Ljós's design audit finds what a design gets wrong, where it is writte
       """
     Then the answer's "/written" is true
     And the answer's "/design/checked" is false
-    And the answer's "/design_routes" has an entry with:
+    And the answer's "/design/routes" has an entry with:
       """json
       {"route": "/", "document": "Home.qml", "checked": false}
       """
-    And the answer's "/design_routes" has an entry with:
+    And the answer's "/design/routes" has an entry with:
       """json
       {"route": "/check", "document": "Main.qml", "checked": true, "gate": "warn"}
       """
