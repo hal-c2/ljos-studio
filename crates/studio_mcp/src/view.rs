@@ -342,8 +342,9 @@ pub struct View {
     /// What other writers hold now, in every document: what the window's
     /// edit of would be refused as `leased`.
     pub leases: Vec<Held>,
-    /// What is wrong in the running preview now, in every file it runs;
-    /// empty when nothing is, or no preview runs.
+    /// What is wrong in the running preview now, in every file it runs,
+    /// and a `.studio/breakpoints.json` that does not read; empty when
+    /// nothing is.
     pub problems: Vec<Problem>,
     /// The preview had more than `problems` holds. Named as the workspace's
     /// property is, which `web/Workspace.js` gives by this name.
@@ -474,11 +475,17 @@ impl Studio {
             })
             .collect();
         view.preview = preview_of(&preview::lock(&self.previews));
-        // A sidecar that does not read leaves the built-in frames: the
-        // tools that need it refuse, saying how to mend it.
-        view.targets = self
-            .session
-            .breakpoints()
+        // A sidecar that does not read leaves a running preview the
+        // built-in frames; the tools that need it refuse (a new preview
+        // too), and the problems say why, with how to mend it.
+        let targets = self.session.breakpoints();
+        let unreadable = targets.as_ref().err().map(|e| Problem {
+            severity: "error".to_owned(),
+            message: e.to_string(),
+            // No document to go to: the message names the file.
+            ..Problem::default()
+        });
+        view.targets = targets
             .unwrap_or_default()
             .iter()
             .rev()
@@ -493,6 +500,7 @@ impl Studio {
             (previews.problems.clone(), previews.dropped)
         };
         view.problems = self.problems(&lines);
+        view.problems.extend(unreadable);
         view.problems_dropped = dropped;
         if let Some(p) = &mut view.preview {
             let shown = shown(&preview::lock(&self.previews));

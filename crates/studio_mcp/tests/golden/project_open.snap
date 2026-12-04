@@ -78,6 +78,7 @@ expression: value
     "properties": {
       "asset": {},
       "assets": {},
+      "breakpoints_unreadable": {},
       "documents": {
         "type": "array"
       },

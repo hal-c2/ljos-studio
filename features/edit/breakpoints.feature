@@ -13,9 +13,12 @@ Feature: A breakpoint is a state the root's width turns on
 
   A project may have targets of its own, kept in `.studio/breakpoints.json`:
   a wide screen from 1440, say, or a tablet from 700. A project without the
-  file keeps the three at 600 and 1024. Moving a bound with `state_edit`'s
-  `bound` keeps every document's breakpoint states on their targets; a
-  `when` Studio did not write for a target is the app's own and stays.
+  file keeps the three at 600 and 1024. A file that does not read is told
+  wherever targets are listed or used, with how to mend it, and a
+  preview already running keeps the three built-in frames. Moving a
+  bound with `state_edit`'s `bound` keeps every document's breakpoint
+  states on their targets; a `when` Studio did not write for a target is
+  the app's own and stays.
 
   Background:
     Given the file "Main.qml":
@@ -304,6 +307,18 @@ Feature: A breakpoint is a state the root's width turns on
     Then the agent is refused with "not_actionable"
     And the refusal's "/details/kind" is "breakpoints_unreadable"
     And the refusal's message matches "mend it or delete it"
+
+  # Opening a project is not refused for a sidecar: the targets it lists
+  # would be refused by the tools that use them, so it lists none and says
+  # why, as those tools do.
+  Scenario: A project whose targets do not read says so when it opens
+    Given the file ".studio/breakpoints.json":
+      """json
+      {"targets": [{"name": "tablet", "from": 600, "width": 820, "height": 1180}]}
+      """
+    When the agent calls the tool "project_open"
+    Then the answer's "/targets" is absent
+    And the answer's "/breakpoints_unreadable" contains "mend it or delete it"
 
   @preview
   Scenario: A preview opens on a project's own target and shows its state
