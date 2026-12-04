@@ -163,8 +163,11 @@ Panel {
     }
     readonly property string selectedType: selectedLayer !== null ? selectedLayer.layer.type : ""
     readonly property bool isRoot: selectedLayer !== null && selectedLayer.at === 0
-    readonly property bool isLayout: ["Row", "Column", "Grid", "Flow", "RowLayout", "ColumnLayout", "GridLayout",
-        "Box"].indexOf(selectedType.replace(/^.*\./, "")) >= 0
+    // Box and Pages are Ljos.Layout's alone: in a file without its import
+    // a Box is the project's own type (place::arranger), and places nothing.
+    readonly property var ljosArrangers: ljosLayout ? ["Box", "Pages"] : []
+    readonly property bool isLayout: ["Row", "Column", "Grid", "Flow", "RowLayout", "ColumnLayout", "GridLayout"]
+        .concat(ljosArrangers.filter(t => t !== "Pages")).indexOf(selectedType.replace(/^.*\./, "")) >= 0
     // The nearest layer above in the list, one less deep, is its parent.
     readonly property string placedBy: {
         if (selectedLayer === null)
@@ -175,8 +178,8 @@ Panel {
                 // A module's name in front (`L.Row`) says nothing the
                 // imports do not: `ljosLayout` says whose Row it is.
                 const type = all[i].type.replace(/^.*\./, "")
-                return ["Row", "Column", "Grid", "Flow", "RowLayout", "ColumnLayout", "GridLayout", "StackLayout",
-                    "Box", "Pages"].indexOf(type) >= 0 ? type : ""
+                return ["Row", "Column", "Grid", "Flow", "RowLayout", "ColumnLayout", "GridLayout", "StackLayout"]
+                    .concat(ljosArrangers).indexOf(type) >= 0 ? type : ""
             }
         }
         return ""

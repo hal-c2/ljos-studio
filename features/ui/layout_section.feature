@@ -227,6 +227,19 @@ Feature: A person pins an object from the inspector's Layout section
     Then the inspector has no button "Pin left"
     And the window says "It is placed by its Grid"
 
+  # Box and Pages are Ljos.Layout's alone: in a file without its import, a
+  # Box is the project's own type, and what it holds is pinned like any.
+  Scenario Outline: A <type> of the project's own places nothing
+    When the person replaces "RowLayout {" with "<type> {" in the code view
+    And the person selects "Rectangle chip" in the layers panel
+    Then the inspector has the button "Pin left"
+    And the window does not say "It is placed by its <type>"
+
+    Examples:
+      | type  |
+      | Box   |
+      | Pages |
+
   # A Row just placed has no x written, and an empty one has no size to drag.
   @preview
   Scenario: Where an object is can be written without knowing the names
