@@ -85,8 +85,23 @@ Feature: A person exports a native app or a web site from Studio's window
   Scenario: An output directory outside build is refused with the tool's message
     Given the person has clicked the button "Export"
     When the person sets the output directory to "elsewhere" in the export panel
-    Then the export panel says "`elsewhere` is not below the project's `build/`, where bundles are written"
+    Then the export panel says "^elsewhere is not below the project's build/, where bundles are written"
     And the file "elsewhere/ljos-bundle.json" does not exist
+
+  # The tool writes its words for an agent, with each name in backticks; the
+  # panel shows those as code, not as the backticks typed, and a screen
+  # reader hears the words. Writing waits, as building does, until a check
+  # no longer refuses.
+  Scenario: A refusal shows its names as code, and Write bundle waits until it is mended
+    Given the person has clicked the button "Export"
+    When the person sets the output directory to "elsewhere" in the export panel
+    Then the export panel's refusal shows "elsewhere" as code
+    And the export panel's refusal shows "build/" as code
+    And the export panel does not say "`"
+    And the export panel's button "Write bundle" is disabled
+    And the export panel's button "Check" is enabled
+    When the person sets the output directory to "build/native" in the export panel
+    Then the export panel's button "Write bundle" is enabled
 
   Scenario: The web target writes the site manifest and names the next step
     Given the person has clicked the button "Export"
@@ -118,8 +133,9 @@ Feature: A person exports a native app or a web site from Studio's window
     Then the export panel does not say "is not below the project's"
     And the export panel's button "Write bundle" is disabled
     When the person pauses typing in the export panel
-    Then the export panel says "`bu` is not below the project's `build/`"
-    And the export panel's button "Write bundle" is enabled
+    Then the export panel says "^bu is not below the project's build/"
+    And the export panel's button "Check" is enabled
+    And the export panel's button "Write bundle" is disabled
     And the window shows no refusal
 
   Scenario: The next step quotes a path with a space in it
