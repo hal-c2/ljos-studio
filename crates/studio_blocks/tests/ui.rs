@@ -887,6 +887,16 @@ impl Window {
         })
     }
 
+    /// Whether the panel `within` shows a node named `name`. A missing panel
+    /// is an error, so that "does not" steps cannot pass on an empty window.
+    fn holds(&mut self, within: &str, name: &str) -> Result<bool, String> {
+        self.open_panel(within)?;
+        let tree = self.tree();
+        let container = find(&tree, &|n| n.name == within && n.role != "label")
+            .ok_or_else(|| format!("no {within:?} in the window"))?;
+        Ok(find(container, &|n| n.name == name && n.key.is_some()).is_some())
+    }
+
     /// The field named `name` a person types in, of one line or of several.
     fn typed_in(&mut self, within: &str, name: &str) -> Result<AccessibleNode, String> {
         self.node(within, Some("multilinetextinput"), name)
@@ -1398,10 +1408,7 @@ fn searches_palette(w: &mut UiWorld, text: String) -> StepResult {
 
 #[then(regex = r#"^the palette (offers|does not offer) "([^"]+)"$"#)]
 fn palette_offers(w: &mut UiWorld, how: String, name: String) -> StepResult {
-    let window = w.window()?;
-    let found = window
-        .node("Palette", None, &format!("Place {name}"))
-        .is_ok();
+    let found = w.window()?.holds("Palette", &format!("Place {name}"))?;
     if found != (how == "offers") {
         return Err(format!("the palette {how} {name}, and found it: {found}"));
     }
@@ -1417,10 +1424,10 @@ fn palette_says(w: &mut UiWorld, text: String) -> StepResult {
 #[then(regex = r#"^the palette does not say "(.*)"$"#)]
 fn palette_does_not_say(w: &mut UiWorld, text: String) -> StepResult {
     let text = text.replace("\\\"", "\"");
-    match w.window()?.node("Palette", None, &text) {
-        Ok(_) => Err(format!("the palette says {text:?}")),
-        Err(_) => Ok(()),
+    if w.window()?.holds("Palette", &text)? {
+        return Err(format!("the palette says {text:?}"));
     }
+    Ok(())
 }
 
 #[given(regex = r#"^the person has clicked the button "([^"]+)"$"#)]
