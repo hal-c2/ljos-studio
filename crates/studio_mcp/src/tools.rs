@@ -3197,7 +3197,7 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
         .with(
             ToolDef::new::<ThemeArgs>(
                 "theme_set",
-                "Read or set Ljos.Design tokens in theme.json (made if none, rest kept), or export/import DESIGN.md and tokens.css or DTCG theme.tokens.json (file export/import needs fs). Invalid themes are refused.",
+                "Read or set Ljos.Design tokens in theme.json (made if none, rest kept), or export/import them as `format` files (file export/import needs fs). Invalid themes are refused.",
             )
             .answers::<ThemeOut>()
             .requires(Cap::Mutate)
