@@ -53,35 +53,7 @@ expression: value
           "image": {
             "type": "string"
           },
-          "routes": {
-            "items": {
-              "properties": {
-                "canonical": {
-                  "type": "string"
-                },
-                "description": {
-                  "type": "string"
-                },
-                "document": {
-                  "type": "string"
-                },
-                "image": {
-                  "type": "string"
-                },
-                "route": {
-                  "type": "string"
-                },
-                "title": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "document"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          },
+          "routes": true,
           "title": {
             "type": "string"
           },
@@ -131,9 +103,6 @@ expression: value
         "type": "integer"
       },
       "design": {},
-      "design_routes": {
-        "type": "array"
-      },
       "files": {
         "type": "integer"
       },

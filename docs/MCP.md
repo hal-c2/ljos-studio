@@ -819,7 +819,7 @@ Studio does no work:
   `"checked": false` with `why`: starting an app is `preview_open`'s.
 - A site of several routes (`page.routes`) ships every one, so each
   route's document is checked as the entry is, and answered in
-  `design_routes` (`route`, `document`, the entry's at `/` first). An
+  `design.routes` (`route`, `document`, the entry's at `/` first). An
   error in any route stops the export; the refusal's `details.design`
   names the `route` and `document` it stopped at. Only the document whose
   preview is open is audited; the others say `"checked": false`.
