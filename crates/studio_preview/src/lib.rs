@@ -1303,6 +1303,10 @@ struct Compiled {
     known: Vec<LogLine>,
     /// Those the answers listed that `logs` has not given yet.
     untold: Vec<LogLine>,
+    /// One for each time an answer listed a warning anew, whose copy
+    /// stderr has yet to print: that copy is the same warning, even once a
+    /// later answer has it mended.
+    owed: Vec<LogLine>,
 }
 
 impl Compiled {
@@ -1313,6 +1317,7 @@ impl Compiled {
         for w in &now {
             if !self.known.iter().any(|k| alike(k, w)) {
                 self.untold.push(w.clone());
+                self.owed.push(w.clone());
             }
         }
         self.known = now;
@@ -1323,7 +1328,9 @@ impl Compiled {
     fn take(&mut self, printed: Vec<LogLine>) -> Vec<LogLine> {
         let mut out = std::mem::take(&mut self.untold);
         for w in printed {
-            if !self.known.iter().any(|k| alike(k, &w)) {
+            if let Some(i) = self.owed.iter().position(|o| alike(o, &w)) {
+                self.owed.remove(i);
+            } else if !self.known.iter().any(|k| alike(k, &w)) {
                 self.known.push(w.clone());
                 out.push(w);
             }
@@ -2300,6 +2307,24 @@ mod tests {
         compiled.listed(vec![compiler(5, "`y` is not a name in sight")]);
         compiled.listed(Vec::new());
         assert_eq!(compiled.take(Vec::new()), []);
+    }
+
+    // Ljós prints a told warning to stderr once its pass is painted; a reload
+    // that mends it can answer before `logs` reads that copy, which is the
+    // same warning, not one made again.
+    #[test]
+    fn a_warning_mended_before_its_stderr_copy_is_read_is_told_once() {
+        let said = compiler(4, "`x` is not a name in sight");
+        let mut compiled = Compiled::default();
+        compiled.listed(vec![said.clone()]);
+        assert_eq!(compiled.take(Vec::new()), std::slice::from_ref(&said));
+        compiled.listed(Vec::new());
+        assert_eq!(compiled.take(vec![said.clone()]), []);
+        // Made again, it is told again, and its own copy is not.
+        compiled.listed(vec![said.clone()]);
+        assert_eq!(compiled.take(Vec::new()), std::slice::from_ref(&said));
+        compiled.listed(Vec::new());
+        assert_eq!(compiled.take(vec![said]), []);
     }
 
     // A host that compiles nothing has not said, which is not saying none.
