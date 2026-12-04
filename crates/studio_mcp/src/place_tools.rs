@@ -88,7 +88,7 @@ fn stated<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<f64>>,
 struct ArrangeArgs {
     action: Action,
     doc: String,
-    /// For all but `place` and `paste`.
+    /// Not for `place`, `paste`.
     #[serde(default)]
     nodes: Vec<Address>,
     node: Option<Address>,
@@ -97,24 +97,24 @@ struct ArrangeArgs {
     /// For `geometry`: no siblings.
     #[serde(default)]
     without_siblings: bool,
-    /// For `geometry`: the siblings are the first node's children.
+    /// For `geometry`: siblings are the first node's children.
     #[serde(default)]
     within: bool,
     /// For `place`.
     places: Option<Vec<PlaceOne>>,
     /// For `place`, `align`: write into this state.
     record: Option<RecordInto>,
-    /// For `align`; one object lines up with its parent.
+    /// For `align`; one object aligns to its parent.
     align: Option<Align>,
     /// For `paste`, into any document. Ids it has are renamed.
     parent: Option<Address>,
-    /// For `rename`: the object's new `id`. For `component_extract`: the new type. For `relayout`: its new kind.
+    /// New `id` (`rename`), type (`component_extract`) or kind (`relayout`).
     #[serde(alias = "new_name")]
     name: Option<String>,
     /// For `wrap`.
     #[serde(rename = "in")]
     wrap_in: Option<Wrap>,
-    /// For `wrap`; for `distribute_*`, the gap in pixels (the first stays).
+    /// For `wrap`; `distribute_*`: gap in px, the first stays.
     spacing: Option<f64>,
     /// For `wrap` in a Grid.
     columns: Option<u32>,
@@ -125,7 +125,7 @@ struct ArrangeArgs {
     center_in: Option<bool>,
     /// For `anchor`: null unpins.
     sides: Option<Sides>,
-    /// For `anchor`: `parent` or a sibling's id.
+    /// For `anchor`: `parent` or a sibling id.
     target: Option<String>,
     #[serde(default)]
     dry_run: bool,
@@ -238,10 +238,10 @@ struct Sibling {
 #[serde(deny_unknown_fields)]
 struct PlaceOne {
     node: Address,
-    /// In the parent's coordinates. What is left out stays.
+    /// Parent's coordinates; what is left out stays.
     x: Option<f64>,
     y: Option<f64>,
-    /// Of an object of a 3D scene.
+    /// For 3D scene objects.
     z: Option<f64>,
     width: Option<f64>,
     height: Option<f64>,
@@ -1470,7 +1470,7 @@ pub(crate) fn add(registry: ToolRegistry, studio: &Arc<Mutex<Studio>>) -> ToolRe
     registry.with(
         ToolDef::new::<ArrangeArgs>(
             "node_arrange",
-            "A canvas gesture, one undo step. `geometry`: boxes, drag rules, siblings. `place`: x/y/size, writing what governs each object. `component_extract`: one object to `name`.qml. `hide`, `show`, `lock`, `unlock` leave the file alone.",
+            "A canvas gesture, one undo step. `geometry`: boxes, drag rules, siblings. `place`: x/y/size, writing what governs each. `component_extract`: one object to `name`.qml. `hide`/`show`/`lock`/`unlock` edit no file.",
         )
         .answers::<ArrangeOut>()
         .requires(Cap::Inspect)
