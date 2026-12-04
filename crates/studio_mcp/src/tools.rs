@@ -2811,7 +2811,7 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
         .with(
             ToolDef::new::<BlocksArgs>(
                 "blocks_list",
-                "The project's functional blocks and Studio's starter sections (`starter`, written into the project when first placed), with contracts and `slots`; `node_insert` places one by `Module.Name`. Unreadable ones are in `errors`. `doc` adds `types`, imports first.",
+                "The project's functional blocks and starters (`starter`, copied in on insert), with contracts and `slots`; `node_insert` places one by `Module.Name`. Unreadable ones are in `errors`. `doc` adds `types`, imports first.",
             )
             .answers::<BlocksOut>()
             .requires(Cap::Inspect),
