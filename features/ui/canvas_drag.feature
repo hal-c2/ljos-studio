@@ -125,6 +125,14 @@ Feature: Objects are moved and resized on the canvas
     Then the canvas shows 0 resize handles
     And the canvas says "Resized one at a time: a layout or anchors place some of these"
 
+  Scenario: A selection with the root in it says the root is why
+    Given an agent has called the tool "node_select" with:
+      """json
+      {"doc": "Main.qml", "nodes": [{"id": "root"}, {"id": "a"}]}
+      """
+    Then the canvas shows 0 resize handles
+    And the canvas says "Resized one at a time: the root fills the window"
+
   Scenario: A drag snaps to a sibling's edge and shows the guide
     Given the person has clicked the frame "Desktop" at 40, 40
     When the person presses in the frame "Desktop" at 40, 40 and holds it at 218, 60
