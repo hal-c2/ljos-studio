@@ -160,7 +160,7 @@ impl Target {
 struct ExportArgs {
     // A `///` here is bytes every session pays for in `tools/list`, which
     // has a cap: what else these take is in MCP.md.
-    /// The document the app starts with, usually `Shell.qml`.
+    /// The app's first document, usually `Shell.qml`.
     entry: String,
     #[serde(default)]
     target: Target,
@@ -2821,7 +2821,7 @@ pub(crate) fn add(registry: ToolRegistry, studio: &Arc<Mutex<Studio>>) -> ToolRe
     registry.with(
         ToolDef::new::<ExportArgs>(
             "export",
-            "Export without Studio. `native`: `ljos-bundle.json` for `ljos run`. `web`: `ljos-site.json` (`build` runs ljos-web, needs `run`). `pdf`/`pptx`: deterministic deck of screens and states (needs `run` when writing). `dry_run`: plan only, writes nothing.",
+            "Export without Studio. `native`: `ljos-bundle.json` for `ljos run`. `web`: `ljos-site.json` (`build` runs ljos-web, needs `run`). `pdf`/`pptx`: deterministic deck of screens and states (writing needs `run`). `dry_run`: writes nothing.",
         )
         .answers::<ExportOut>()
         .requires(Cap::Fs)

@@ -9,7 +9,7 @@ expression: value
     "open_world": false,
     "read_only": false
   },
-  "description": "Export without Studio. `native`: `ljos-bundle.json` for `ljos run`. `web`: `ljos-site.json` (`build` runs ljos-web, needs `run`). `pdf`/`pptx`: deterministic deck of screens and states (needs `run` when writing). `dry_run`: plan only, writes nothing.",
+  "description": "Export without Studio. `native`: `ljos-bundle.json` for `ljos run`. `web`: `ljos-site.json` (`build` runs ljos-web, needs `run`). `pdf`/`pptx`: deterministic deck of screens and states (writing needs `run`). `dry_run`: writes nothing.",
   "inputSchema": {
     "properties": {
       "build": {
@@ -19,7 +19,7 @@ expression: value
         "type": "boolean"
       },
       "entry": {
-        "description": "The document the app starts with, usually `Shell.qml`.",
+        "description": "The app's first document, usually `Shell.qml`.",
         "type": "string"
       },
       "ljos_web": {
