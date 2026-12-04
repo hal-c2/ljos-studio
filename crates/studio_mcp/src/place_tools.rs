@@ -114,7 +114,7 @@ struct ArrangeArgs {
     /// For `wrap`.
     #[serde(rename = "in")]
     wrap_in: Option<Wrap>,
-    /// For `wrap`; for `align` `distribute_h`/`distribute_v`, optional: the gap to leave, in the preview's pixels as the canvas measures them. Without it the outer two stay and those between are evened out; with it the leftmost (`distribute_h`) or topmost (`distribute_v`) stays, wherever it is in `nodes`, and the rest follow it in their order along that axis.
+    /// For `wrap`; for `distribute_*`, the gap in pixels (the first stays).
     spacing: Option<f64>,
     /// For `wrap` in a Grid.
     columns: Option<u32>,
