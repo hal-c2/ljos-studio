@@ -9,7 +9,7 @@ expression: value
     "open_world": false,
     "read_only": false
   },
-  "description": "A canvas gesture, one undo step. `geometry`: boxes, drag rules, siblings. `place`: x/y/size, writing what governs each object. `component_extract`: one object to `name`.qml. `hide`, `show`, `lock`, `unlock` leave the file alone.",
+  "description": "A canvas gesture, one undo step. `geometry`: boxes, drag rules, siblings. `place`: x/y/size, writing what governs each. `component_extract`: one object to `name`.qml. `hide`/`show`/`lock`/`unlock` edit no file.",
   "inputSchema": {
     "$defs": {
       "Address": {
@@ -44,7 +44,7 @@ expression: value
         "type": "string"
       },
       "align": {
-        "description": "For `align`; one object lines up with its parent.",
+        "description": "For `align`; one object aligns to its parent.",
         "enum": [
           "left",
           "hcenter",
@@ -90,14 +90,14 @@ expression: value
         "type": "string"
       },
       "name": {
-        "description": "For `rename`: the object's new `id`. For `component_extract`: the new type. For `relayout`: its new kind.",
+        "description": "New `id` (`rename`), type (`component_extract`) or kind (`relayout`).",
         "type": "string"
       },
       "node": {
         "$ref": "#/$defs/Address"
       },
       "nodes": {
-        "description": "For all but `place` and `paste`.",
+        "description": "Not for `place`, `paste`.",
         "items": {
           "$ref": "#/$defs/Address"
         },
@@ -121,14 +121,14 @@ expression: value
               "type": "number"
             },
             "x": {
-              "description": "In the parent's coordinates. What is left out stays.",
+              "description": "Parent's coordinates; what is left out stays.",
               "type": "number"
             },
             "y": {
               "type": "number"
             },
             "z": {
-              "description": "Of an object of a 3D scene.",
+              "description": "For 3D scene objects.",
               "type": "number"
             }
           },
@@ -180,15 +180,15 @@ expression: value
         "type": "object"
       },
       "spacing": {
-        "description": "For `wrap`; for `distribute_*`, the gap in pixels (the first stays).",
+        "description": "For `wrap`; `distribute_*`: gap in px, the first stays.",
         "type": "number"
       },
       "target": {
-        "description": "For `anchor`: `parent` or a sibling's id.",
+        "description": "For `anchor`: `parent` or a sibling id.",
         "type": "string"
       },
       "within": {
-        "description": "For `geometry`: the siblings are the first node's children.",
+        "description": "For `geometry`: siblings are the first node's children.",
         "type": "boolean"
       },
       "without_siblings": {
