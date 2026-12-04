@@ -245,6 +245,21 @@ Feature: The built-in shell shows what is wrong in the preview
     And the pointer rests on "warning: `transparent` is not a name in sight: it is looked up when the program runs, Tile.qml:10" until its tip has shown
     Then the window says "Go to Tile.qml:10"
 
+  # A preview needs the project's targets, so none opens while they do not
+  # read; the window says why, and lists the file among its problems until
+  # it is mended.
+  Scenario: Targets that do not read show as an error, and no preview opens
+    Given the file ".studio/breakpoints.json":
+      """json
+      {"targets": [{"name": "tablet", "from": 600, "width": 820, "height": 1180}]}
+      """
+    And Studio's window shows the project
+    And the person has opened "App.qml" in the documents list
+    Then the window shows a refusal that says "mend it or delete it"
+    And the window says "Problem count: 1"
+    When the person clicks "Show the problems"
+    Then the window says something starting "error: `.studio/breakpoints.json` does not read (the narrowest target `tablet` starts at 600"
+
   Scenario: A long problem is shown whole
     Given the file "Tile.qml":
       """qml

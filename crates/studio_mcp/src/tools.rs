@@ -86,6 +86,10 @@ struct ProjectInfo {
     /// first; empty while `.studio/breakpoints.json` does not read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     targets: Vec<TargetInfo>,
+    /// Why `.studio/breakpoints.json` does not read, as the tools that use
+    /// the targets refuse with it (`breakpoints_unreadable`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    breakpoints_unreadable: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -1200,6 +1204,23 @@ fn found(doc: &str, handle: String, node: &Node) -> Found {
 
 fn info(studio: &Studio) -> ProjectInfo {
     let documents = crate::harness::documents(&studio.session);
+    // Opening a project is not refused for a sidecar: it lists no targets,
+    // which every tool that takes one would refuse, and says why.
+    let (targets, breakpoints_unreadable) = match studio.session.breakpoints() {
+        Ok(targets) => (
+            targets
+                .iter()
+                .map(|t| TargetInfo {
+                    name: t.name.clone(),
+                    from: t.from,
+                    width: t.width,
+                    height: t.height,
+                })
+                .collect(),
+            None,
+        ),
+        Err(e) => (Vec::new(), Some(e.to_string())),
+    };
     ProjectInfo {
         project: studio.project().to_owned(),
         left_out: studio_core::files::left_out(&documents),
@@ -1213,20 +1234,8 @@ fn info(studio: &Studio) -> ProjectInfo {
         assets: None,
         asset: None,
         removed: None,
-        targets: studio
-            .session
-            .breakpoints()
-            .map(|t| {
-                t.iter()
-                    .map(|t| TargetInfo {
-                        name: t.name.clone(),
-                        from: t.from,
-                        width: t.width,
-                        height: t.height,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default(),
+        targets,
+        breakpoints_unreadable,
     }
 }
 

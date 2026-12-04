@@ -294,7 +294,10 @@ edit. Refusals for targets:
 `invalid_argument` with `details.kind` `no_target` and the project's
 `targets` for a name it lacks, `invalid` for a bound that would leave the
 targets out of order; `not_actionable` (`breakpoints_unreadable`) while the
-file does not read, saying to mend it or delete it; `syntax` (`broken`)
+file does not read, saying to mend it or delete it (`project_open` then
+lists no `targets` and gives those words as `breakpoints_unreadable`, the
+window lists them among its problems, and a preview already running keeps
+the three built-in frames); `syntax` (`broken`)
 naming a document that does not parse, whose `when`s could not be kept on
 their targets. Refusals:
 `not_found` with `details.kind` `no_state`, `no_transition` or
