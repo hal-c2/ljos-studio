@@ -560,6 +560,74 @@ fn reopening_changes_the_open_preview_in_place() {
     assert_eq!(*f.opened.lock().unwrap(), 1);
 }
 
+/// Targets a test project keeps, as `.studio/breakpoints.json` holds them.
+fn targets_file(dir: &std::path::Path, targets: Value) {
+    let path = dir.join(".studio/breakpoints.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, json!({ "targets": targets }).to_string()).unwrap();
+}
+
+#[test]
+fn a_project_with_no_desktop_opens_on_its_widest_target() {
+    let f = Fixture::with(|dir| {
+        targets_file(
+            dir,
+            json!([
+                { "name": "phone", "width": 390, "height": 844 },
+                { "name": "tablet", "from": 600, "width": 820, "height": 1180 },
+                { "name": "wall", "from": 1200, "width": 1920, "height": 1080 },
+            ]),
+        );
+    });
+    let out = f
+        .call("preview_open", json!({ "doc": "Shell.qml" }))
+        .unwrap();
+    assert_eq!(out["target"], "wall");
+    assert_eq!(out["size"], json!({ "width": 1920, "height": 1080 }));
+    assert_eq!(f.calls(), ["open Shell.qml 1920x1080 []"]);
+}
+
+/// A target the project no longer has leaves the preview at its size,
+/// which is a size of its own now; one the project changed is opened at
+/// the target's new size.
+#[test]
+fn reopening_follows_the_target_as_the_project_now_defines_it() {
+    let f = Fixture::new();
+    f.call(
+        "preview_open",
+        json!({ "doc": "Shell.qml", "target": "tablet" }),
+    )
+    .unwrap();
+    f.calls();
+    targets_file(
+        f._dir.path(),
+        json!([
+            { "name": "phone", "width": 390, "height": 844 },
+            { "name": "tablet", "from": 900, "width": 950, "height": 1200 },
+            { "name": "desktop", "from": 1024, "width": 1280, "height": 800 },
+        ]),
+    );
+    let out = f
+        .call("preview_open", json!({ "doc": "Shell.qml" }))
+        .unwrap();
+    assert_eq!(out["target"], "tablet");
+    assert_eq!(out["size"], json!({ "width": 950, "height": 1200 }));
+    assert_eq!(f.calls(), ["resize 950x1200"]);
+    targets_file(
+        f._dir.path(),
+        json!([
+            { "name": "phone", "width": 390, "height": 844 },
+            { "name": "desktop", "from": 1024, "width": 1280, "height": 800 },
+        ]),
+    );
+    let out = f
+        .call("preview_open", json!({ "doc": "Shell.qml" }))
+        .unwrap();
+    assert!(out.get("target").is_none_or(Value::is_null), "{out}");
+    assert_eq!(out["size"], json!({ "width": 950, "height": 1200 }));
+    assert_eq!(f.calls(), Vec::<String>::new());
+}
+
 /// Opened again with nothing changed, a preview fitted to its content keeps
 /// its height: it is not laid out at its screen's height and back up.
 #[test]

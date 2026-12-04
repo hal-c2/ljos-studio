@@ -1731,13 +1731,23 @@ fn state_op(studio: &Mutex<Studio>, a: StateEditArgs) -> Result<Op, SurfaceError
         (when, None) => when,
         (None, Some(target)) => {
             // Named first: an unknown target is refused with the project's
-            // listed, whatever the root is.
+            // listed, whatever the root is. One read names it and bounds
+            // it: a name only a second read had would make no bound, and
+            // no `when` is a `when` taken away.
             let targets = lock(studio).session.breakpoints().map_err(error)?;
-            lock(studio).session.target(&target).map_err(error)?;
+            let no_target = || {
+                error(studio_core::Error::NoTarget {
+                    name: target.clone(),
+                    names: targets.names(),
+                })
+            };
+            if targets.get(&target).is_none() {
+                return Err(no_target());
+            }
             // The bound compares the root's width: the window a breakpoint
             // is about, not the object the state belongs to.
             let root = id_of(studio, &a.doc, &Address::Path("root".to_owned()))?;
-            targets.condition(&target, &root)
+            Some(targets.condition(&target, &root).ok_or_else(no_target)?)
         }
     };
     let edit = match a.action {
@@ -3030,4 +3040,91 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
                 move |ctx: &CallCtx, a: ThemeArgs| theme_set(ctx, &studio, a)
             }),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use ljos_mcp_core::{CallCtx, Cap, CapSet};
+    use serde_json::{Value, json};
+    use studio_core::preview::BREAKPOINTS_FILE;
+    use studio_core::{MemStore, Store, StoreError};
+
+    use crate::{Studio, StudioServer};
+
+    /// A project whose targets gain `wide` after their first read, as a
+    /// person saving the sidecar between two reads would.
+    struct Growing {
+        inner: MemStore,
+        reads: AtomicUsize,
+    }
+
+    impl Store for Growing {
+        fn list(&self, extension: &str) -> Vec<String> {
+            self.inner.list(extension)
+        }
+        fn read(&self, path: &str) -> Result<String, StoreError> {
+            if path != BREAKPOINTS_FILE {
+                return self.inner.read(path);
+            }
+            match self.reads.fetch_add(1, Ordering::SeqCst) {
+                0 => Err(StoreError::Missing(path.to_owned())),
+                _ => Ok(json!({ "targets": [
+                    { "name": "phone", "width": 390, "height": 844 },
+                    { "name": "tablet", "from": 600, "width": 820, "height": 1180 },
+                    { "name": "desktop", "from": 1024, "width": 1280, "height": 800 },
+                    { "name": "wide", "from": 1440, "width": 1600, "height": 1000 },
+                ]})
+                .to_string()),
+            }
+        }
+        fn write(&self, path: &str, text: &str) -> Result<(), StoreError> {
+            self.inner.write(path, text)
+        }
+        fn remove(&self, path: &str) -> Result<(), StoreError> {
+            self.inner.remove(path)
+        }
+        fn exists(&self, path: &str) -> bool {
+            path == BREAKPOINTS_FILE || self.inner.exists(path)
+        }
+        fn describe(&self) -> String {
+            self.inner.describe()
+        }
+    }
+
+    // One read of the targets names the target and makes its bound: from
+    // two, a name the first lacked would make no bound, which is a state
+    // with its `when` taken away.
+    #[test]
+    fn a_breakpoint_is_named_and_bounded_by_one_read_of_the_targets() {
+        let main = "import QtQuick\n\nItem {\n    id: root\n    states: [\n        State { name: \"compact\"; when: root.width < 500 }\n    ]\n}\n";
+        let store = Growing {
+            inner: MemStore::new([("Main.qml".to_owned(), main.to_owned())]),
+            reads: AtomicUsize::new(0),
+        };
+        let timer = Arc::new(crate::timer::ThreadTimer::default());
+        let server = StudioServer::new(Studio::with_store(Box::new(store), timer));
+        let ctx = CallCtx::new(CapSet::of([Cap::Inspect, Cap::Mutate]));
+        let out = server
+            .call(
+                "state_edit",
+                &ctx,
+                json!({ "doc": "Main.qml", "action": "when", "state": "compact", "breakpoint": "wide" }),
+            )
+            .map(|r| r.structured)
+            .map_err(|e| e.to_value());
+        let error: Value = out.expect_err("a target the first read lacked is refused");
+        assert_eq!(error["error"]["details"]["kind"], "no_target", "{error}");
+        let text = server
+            .studio()
+            .lock()
+            .unwrap()
+            .session
+            .store()
+            .read("Main.qml")
+            .unwrap();
+        assert!(text.contains("when: root.width < 500"), "{text}");
+    }
 }
