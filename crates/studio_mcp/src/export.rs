@@ -914,7 +914,11 @@ fn is_web_address(url: &str) -> bool {
 /// then each route the page names in its order, each field the route's own
 /// or else the site's. A canonical address is the route's own, else the
 /// site's `url` and the route, with the `/` a static host ends it with.
-fn site_routes(entry: &str, page: &Page, files: &[FileEntry]) -> Result<Vec<SiteRoute>, SurfaceError> {
+fn site_routes(
+    entry: &str,
+    page: &Page,
+    files: &[FileEntry],
+) -> Result<Vec<SiteRoute>, SurfaceError> {
     let site = match &page.url {
         Some(url) if !is_web_address(url) => {
             return Err(route_refused(
@@ -923,7 +927,11 @@ fn site_routes(entry: &str, page: &Page, files: &[FileEntry]) -> Result<Vec<Site
                 json!({ "url": url }),
             ));
         }
-        Some(url) => Some(if url.ends_with('/') { url.clone() } else { format!("{url}/") }),
+        Some(url) => Some(if url.ends_with('/') {
+            url.clone()
+        } else {
+            format!("{url}/")
+        }),
         None => None,
     };
     let own = page.routes.iter().find(|r| r.document == entry);

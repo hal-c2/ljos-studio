@@ -48,7 +48,7 @@ function project(t, page = {}, imports = []) {
   const build = (env = {}, node = []) => {
     // Studio unpacks the builder afresh for each build.
     const work = join(root, "work");
-    for (const name of ["build.mjs", "index.html"]) {
+    for (const name of ["build.mjs", "index.html", "main.js"]) {
       mkdirSync(work, { recursive: true });
       copyFileSync(fileURLToPath(new URL(`./site/${name}`, import.meta.url)), join(work, name));
     }
