@@ -235,7 +235,10 @@ pub fn build(dir: &Path, entry: &str) -> Result<Site, String> {
                 r.entry, r.route
             ));
         }
-        if !r.route.starts_with('/') || !r.entry.ends_with(".qml") || !listed.contains(r.entry.as_str()) {
+        if !r.route.starts_with('/')
+            || !r.entry.ends_with(".qml")
+            || !listed.contains(r.entry.as_str())
+        {
             return Err(format!(
                 "the route `{}` starts at `{}`, which is not a listed document",
                 r.route, r.entry

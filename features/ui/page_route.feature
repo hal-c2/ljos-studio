@@ -25,7 +25,7 @@ Feature: A document's root says where the site shows it
       """
     And Studio's window shows the project
     And the person has opened "About.qml" in the documents list
-    And the person has selected "Rectangle root" in the layers panel
+    And the person has selected "Rectangle" in the layers panel
     When the person sets "Route" to "/about" in the inspector
     Then the file "ljos-page.json" says:
       """json
@@ -54,7 +54,7 @@ Feature: A document's root says where the site shows it
       """
     And Studio's window shows the project
     And the person has opened "About.qml" in the documents list
-    And the person has selected "Rectangle root" in the layers panel
+    And the person has selected "Rectangle" in the layers panel
     When the person sets "Page title" to "About us" in the inspector
     And the person sets "Route" to "/about" in the inspector
     Then the file "ljos-page.json" says:
@@ -92,7 +92,7 @@ Feature: A document's root says where the site shows it
       """
     And Studio's window shows the project
     And the person has opened "About.qml" in the documents list
-    And the person has selected "Rectangle root" in the layers panel
+    And the person has selected "Rectangle" in the layers panel
     When the person sets "Route" to "/about" in the inspector
     Then the file "ljos-page.json" says "\"title\": \"Studio site\""
     And the file "ljos-page.json" says "\"url\": \"https://example.org\""
@@ -125,7 +125,7 @@ Feature: A document's root says where the site shows it
       """
     And Studio's window shows the project
     And the person has opened "About.qml" in the documents list
-    And the person has selected "Rectangle root" in the layers panel
+    And the person has selected "Rectangle" in the layers panel
     Then the inspector's "Route" holds "/about"
     And the inspector's "Page title" holds "About us"
 
@@ -155,7 +155,7 @@ Feature: A document's root says where the site shows it
       """
     And Studio's window shows the project
     And the person has opened "About.qml" in the documents list
-    And the person has selected "Rectangle root" in the layers panel
+    And the person has selected "Rectangle" in the layers panel
     When the person sets "Route" to "" in the inspector
     Then the file "ljos-page.json" says:
       """json
@@ -181,5 +181,5 @@ Feature: A document's root says where the site shows it
       """
     And Studio's window shows the project
     And the person has opened "About.qml" in the documents list
-    And the person has selected "Rectangle root" in the layers panel
+    And the person has selected "Rectangle" in the layers panel
     Then the window says "ljos-page.json is not a page's JSON: open it in Files to mend it"
