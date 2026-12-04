@@ -1,4 +1,5 @@
 import Ljos.Ui
+import Ljos.Layout
 import Ljos.Design
 
 // A starter section: edit its name, links and small print where it is
@@ -8,7 +9,7 @@ Rectangle {
     property bool compact: false
     property real gutter: compact ? Spacing.lg : Spacing.xxl
 
-    width: parent ? parent.width : 960
+    width: parent?.width ?? 960
     height: body.height + 2 * Spacing.xl
     fill: Colors.surfaceRaised
 
