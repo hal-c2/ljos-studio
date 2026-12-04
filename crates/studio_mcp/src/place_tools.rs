@@ -634,7 +634,9 @@ fn align(studio: &mut Studio, a: &AlignArgs) -> Result<ManyOut, SurfaceError> {
         ));
     }
     if a.spacing.is_some_and(|gap| !gap.is_finite()) {
-        return Err(SurfaceError::invalid_argument("`spacing` is a number of pixels"));
+        return Err(SurfaceError::invalid_argument(
+            "`spacing` is a number of pixels",
+        ));
     }
     // With a gap given, two are enough: the first stays and the second
     // follows it. Without one the outer two stay, so a third is needed.
