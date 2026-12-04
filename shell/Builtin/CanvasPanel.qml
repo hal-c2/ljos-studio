@@ -164,6 +164,14 @@ Panel {
     readonly property var frames: JSON.parse(arrangement)
     readonly property var liveFrame: frames.find(f => f.live) || {name: "", x: 0, width: 0, height: 0}
     readonly property var besideFrames: JSON.parse(JSON.stringify(frames.filter(f => !f.live)))
+    // How far a frame's header may run on the screen: up to the next
+    // frame's name, a space short of it, so no header covers it. The last
+    // frame's runs on as far as the canvas lets it.
+    function headerRoom(name) {
+        const i = frames.findIndex(f => f.name === name)
+        return i < 0 || i + 1 >= frames.length ? Infinity
+            : (frames[i + 1].x - frames[i].x) * zoom - Spacing.xs
+    }
 
     // ------------------------------------------------------------- motion
 
@@ -508,6 +516,7 @@ Panel {
             delegate: Item {
                 id: beside
                 required property var modelData
+                readonly property real room: panel.headerRoom(modelData.name)
                 readonly property var kept: panel.preview !== null && panel.preview.kept !== undefined
                     ? panel.preview.kept[modelData.name] : undefined
                 objectName: "beside " + modelData.name
@@ -525,7 +534,7 @@ Panel {
                     Label {
                         objectName: "frameLabel"
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, Math.max(Typography.captionSize, besideBody.width))
+                        width: Math.min(implicitWidth, Math.max(Typography.captionSize, beside.room))
                         elide: Text.ElideRight
                         text: beside.modelData.name + " · " + beside.modelData.width + " × " + beside.modelData.height
                         color: Colors.textMuted
@@ -609,6 +618,7 @@ Panel {
                 readonly property var modelData: panel.preview !== null ? panel.preview
                     : ({target: "", width: 0, height: 0, variant: ""})
                 readonly property string name: panel.liveName
+                readonly property real room: panel.headerRoom(name)
                 objectName: "frame " + name
                 x: (panel.liveFrame.x - panel.viewX) * panel.zoom
                 y: -panel.viewY * panel.zoom
@@ -628,9 +638,9 @@ Panel {
                 Component.onCompleted: panel.frameHeaderLines = headerLines
 
                 // Above the frame at their own size, whatever the zoom. A
-                // canvas too narrow for them side by side takes them in more
-                // lines, and they slide in from its right edge rather than
-                // go past it.
+                // canvas, or a room before the next frame, too narrow for
+                // them side by side takes them in more lines, and they slide
+                // in from the canvas's right edge rather than go past it.
                 Column {
                     id: header
                     x: Math.max(Math.min(0, surface.width - Spacing.xs - frame.x - width),
@@ -653,7 +663,8 @@ Panel {
                             }
                             return w + Math.max(0, n - 1) * spacing
                         }
-                        width: Math.min(lineWidth, Math.max(0, surface.width - 2 * Spacing.xs))
+                        width: Math.min(lineWidth, Math.max(0, surface.width - 2 * Spacing.xs),
+                                        Math.max(liveLabel.width, frame.room))
                         spacing: Spacing.xs
                         Label {
                             id: liveLabel
@@ -661,8 +672,8 @@ Panel {
                             height: headerLine.line
                             verticalAlignment: Text.AlignVCenter
                             // A frame zoomed out to a sliver names itself in
-                            // as much as it has, not over its neighbour's.
-                            width: Math.min(implicitWidth, Math.max(Typography.captionSize, frame.width))
+                            // as much room as it has, not over its neighbour's.
+                            width: Math.min(implicitWidth, Math.max(Typography.captionSize, frame.room))
                             elide: Text.ElideRight
                             text: frame.name + " · " + frame.modelData.width + " × " + frame.modelData.height
                             color: Colors.text
@@ -678,7 +689,7 @@ Panel {
                             objectName: "frameState"
                             height: headerLine.line
                             verticalAlignment: Text.AlignVCenter
-                            visible: frame.width >= liveLabel.implicitWidth
+                            visible: frame.width >= liveLabel.implicitWidth && frame.room >= implicitWidth
                             text: frame.modelData.variant !== "" ? "State " + frame.modelData.variant : "No state"
                             color: Colors.textMuted
                             font.pixelSize: Typography.captionSize
@@ -694,6 +705,7 @@ Panel {
                             height: headerLine.line
                             visible: layoutButton.target !== "" && panel.recording === null
                                      && frame.width >= liveLabel.implicitWidth
+                                     && frame.room >= layoutButton.implicitWidth
                             TextButton {
                                 id: layoutButton
                                 readonly property string target: frame.modelData.target.toLowerCase()

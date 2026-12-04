@@ -6145,6 +6145,80 @@ fn frames_labelled(w: &mut UiWorld, want: String) -> StepResult {
         .ok_or_else(|| format!("the frames are labelled {got:?}"))
 }
 
+/// Whether the canvas draws `name` as a frame's name: "Tablet · 820 × 1180".
+fn names_a_frame(role: &str, name: &str) -> bool {
+    role == "label" && name.contains(" · ") && name.contains(" × ")
+}
+
+#[then("no frame's header covers another frame's name")]
+fn headers_apart(w: &mut UiWorld) -> StepResult {
+    let window = w.window()?;
+    let pane = canvas_pane(window)?;
+    // Each frame's name, and what the live frame's header has beside it.
+    let header: Vec<_> = drawn_nodes(window)
+        .into_iter()
+        .filter(|(role, name, rect)| {
+            rect.intersect(pane).area() > 0.0
+                && (names_a_frame(role, name)
+                    || (role == "label" && (name == "No state" || name.starts_with("State ")))
+                    || (role == "button" && name.ends_with(" layout")))
+        })
+        .collect();
+    let mut wrong = Vec::new();
+    for (i, (role, name, rect)) in header.iter().enumerate() {
+        if !names_a_frame(role, name) {
+            continue;
+        }
+        for (j, (_, other, at)) in header.iter().enumerate() {
+            if i != j && rect.intersect(*at).area() > 0.0 {
+                wrong.push(format!("{other:?} at {at:?} covers {name:?} at {rect:?}"));
+            }
+        }
+    }
+    let names = header
+        .iter()
+        .filter(|(r, n, _)| names_a_frame(r, n))
+        .count();
+    (names > 1 && wrong.is_empty())
+        .then_some(())
+        .ok_or_else(|| {
+            format!(
+                "at {}: {}; the headers drawn are {header:?}",
+                canvas_view(window),
+                wrong.join("; ")
+            )
+        })
+}
+
+#[then("every frame's name reads whole")]
+fn names_whole(w: &mut UiWorld) -> StepResult {
+    let window = w.window()?;
+    let mut cut = Vec::new();
+    for (target, _) in frames_drawn(window) {
+        let beside = format!("beside {target}");
+        let below = match window.frame(&target) {
+            Ok(frame) => frame,
+            Err(_) => ljos_drive::find(window.engine(), &[window.root], &beside)
+                .map_err(|_| format!("no frame {beside}"))?,
+        };
+        let label = ljos_drive::find_below(window.engine(), below, "frameLabel")
+            .ok_or_else(|| format!("the frame {target} has no label"))?;
+        let engine = window.engine();
+        let width = engine.read_by_name(label, "width").to_number();
+        let full = engine.read_by_name(label, "implicitWidth").to_number();
+        if width < full - 0.5 {
+            let text = engine
+                .read_by_name(label, "text")
+                .to_js_string()
+                .to_string();
+            cut.push(format!("{text:?} is cut to {width} of {full}"));
+        }
+    }
+    cut.is_empty()
+        .then_some(())
+        .ok_or_else(|| format!("at {}: {}", canvas_view(window), cut.join("; ")))
+}
+
 #[then(regex = r#"^the frame beside it for "([^"]+)" shows the picture it last drew$"#)]
 fn beside_shows_kept(w: &mut UiWorld, target: String) -> StepResult {
     let window = w.window()?;
