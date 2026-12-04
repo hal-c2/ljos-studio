@@ -195,6 +195,47 @@ Feature: The inspector shows what a kind of object is about
     Then the file "Card.ljos" says "font.size: 20"
     And the file "Card.ljos" does not say "pixelSize"
 
+  Scenario: A `.ljos` text keeps the Qt name a picked state writes
+    Given the file "Plain.ljos":
+      """qml
+      import QtQuick
+
+      Rectangle {
+          id: root
+          width: 400; height: 300
+          states: State {
+              name: "compact"
+              PropertyChanges { target: label; wrapMode: Text.WordWrap }
+          }
+          Text { id: label; text: "Hi"; font.pixelSize: 18 }
+      }
+      """
+    And the documents panel lists "Plain.ljos" within 5 seconds
+    And the person has opened "Plain.ljos" in the documents list
+    And the person has selected "Rectangle root" in the layers panel
+    And the person has picked the state "compact" in the inspector
+    When the person selects "Text label" in the layers panel
+    Then the inspector's "wrapMode" holds "Text.WordWrap"
+    And the inspector's "font.pixelSize" holds "18"
+
+  Scenario: A `.ljos` text's wrapping keeps its values when its type knows only Qt's name
+    Given the file "Plain.ljos":
+      """qml
+      import QtQuick
+
+      Rectangle {
+          id: root
+          width: 400; height: 300
+          Text { id: label; text: "Hi" }
+      }
+      """
+    And the documents panel lists "Plain.ljos" within 5 seconds
+    And the person has opened "Plain.ljos" in the documents list
+    When the person selects "Text label" in the layers panel
+    And the person clicks the button "Choices for wrapMode"
+    And the person clicks the button "Choose Text.WordWrap for wrapMode"
+    Then the file "Plain.ljos" says "wrapMode: Text.WordWrap"
+
   Scenario: A `.qml` text keeps Qt's names for its size
     When the person selects "Text title" in the layers panel
     Then the inspector offers the field "font.pixelSize"

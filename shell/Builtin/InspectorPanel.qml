@@ -224,12 +224,34 @@ Panel {
     }
     // Ljós's names for a text's size and wrapping are `font.size` and
     // `wrap`; a Qt file's are `font.pixelSize` and `wrapMode`. A `.ljos`
-    // file is not yet held to Ljós's names, so one that writes Qt's keeps
-    // being shown and written in them.
+    // file is not yet held to Ljós's names, so one whose file or picked
+    // state writes Qt's, or whose type knows only Qt's, keeps being shown
+    // and written in them: the row is then the one the state's value and
+    // the type's choices are found under.
     readonly property bool ljosDoc: workspace.doc.endsWith(".ljos")
-    readonly property string fontSizeName: ljosDoc && written("font.pixelSize") === ""
-        ? "font.size" : "font.pixelSize"
-    readonly property string wrapName: ljosDoc && written("wrapMode") === "" ? "wrap" : "wrapMode"
+    readonly property string fontSizeName: secondName("font.size", "font.pixelSize")
+    readonly property string wrapName: secondName("wrap", "wrapMode")
+    function secondName(ljos, qt) {
+        if (!ljosDoc || writes(qt))
+            return qt
+        if (writes(ljos))
+            return ljos
+        return offer(qt) !== null && offer(ljos) === null ? qt : ljos
+    }
+    // Whether the file, or the picked state, writes `name` on the selected
+    // object.
+    function writes(name) {
+        if (written(name) !== "")
+            return true
+        if (current === null)
+            return false
+        const changes = current.changes
+        for (let i = 0; i < changes.length; i++) {
+            if (changes[i].target === selectedId && changes[i].name === name)
+                return true
+        }
+        return false
+    }
     // What the selected object's kind is about, in a section of its own:
     // its rows whether the file writes them yet or not, so nobody has to
     // know their names to find them.
