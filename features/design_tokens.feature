@@ -99,12 +99,16 @@ Feature: Shape roles, and themes traded with design tools as Design Tokens
       And the file "app/DESIGN.md" does not exist
 
     Scenario: A dry run answers the tokens and writes nothing
+      Given the file "app/theme.json":
+        """json
+        { "Shape": { "large": 20 } }
+        """
       When the agent calls the tool "theme_set" with:
         """json
         {"doc": "app/Main.qml", "action": "export", "format": "dtcg", "dry_run": true}
         """
       Then the answer's "/written" is false
-      And the answer's "/tokens_json" contains "\"Shape\""
+      And the answer's "/tokens_json" contains "Shape"
       And the file "app/theme.tokens.json" does not exist
 
     Scenario: Re-importing an unmodified export changes nothing
@@ -173,6 +177,31 @@ Feature: Shape roles, and themes traded with design tools as Design Tokens
       Then the agent is refused with "invalid_argument"
       And the refusal's message matches "theme.tokens.json:\d+:\d+: .*rem. is not a unit a theme takes"
       And the file "theme.json" does not exist
+
+    Scenario: A role goes back to the module through theme_set, not through the file
+      # Design Tokens have no null: a design tool never writes one, so a
+      # null `$value` is refused like any value Ljós cannot read, and a role
+      # the file leaves out is kept. `value: null` on theme_set resets it.
+      Given the file "app/theme.json":
+        """json
+        { "Spacing": { "md": 20 } }
+        """
+      When the agent calls the tool "theme_set" with:
+        """json
+        {
+          "doc": "app/Main.qml",
+          "action": "import",
+          "tokens_json": "{\"Spacing\": {\"md\": {\"$type\": \"dimension\", \"$value\": null}}}"
+        }
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal's message matches "theme.tokens.json:\d+:\d+: "
+      And the file "app/theme.json" contains "\"md\": 20"
+      When the agent calls the tool "theme_set" with:
+        """json
+        {"doc": "app/Main.qml", "token": "Spacing.md", "value": null}
+        """
+      Then the file "app/theme.json" does not contain "\"md\""
 
     Scenario: A role Ljos.Design does not have is refused with its name
       When the agent calls the tool "theme_set" with:
