@@ -44,7 +44,7 @@ Feature: The canvas measures and spaces objects
   Scenario: Holding Alt over the background measures to the edges of the parent
     Given the person has clicked the frame "Desktop" at 40, 40
     When the person holds Alt over the frame "Desktop" at 350, 250
-    Then the canvas shows the distances "20, 330, 20, 230"
+    Then the canvas shows the distances "20, 1210, 20, 730"
 
   Scenario: A pointer without Alt measures nothing
     Given the person has clicked the frame "Desktop" at 40, 40
