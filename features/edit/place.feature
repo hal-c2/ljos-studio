@@ -330,6 +330,108 @@ Feature: Objects are placed by the tools a canvas drag drops through
       """
     Then the file "Three.qml" contains "id: c; x: 6;"
 
+  # The same object named twice is still one: it neither makes up the two a
+  # spacing needs nor moves twice.
+  Scenario: An object named twice is refused
+    Given the studio tools are connected
+    When the agent calls the tool "node_arrange" with:
+      """json
+      {"action": "align", "doc": "Main.qml", "nodes": [{"id": "a"}, {"id": "a"}], "align": "distribute_h", "spacing": 10}
+      """
+    Then the agent is refused with "invalid_argument"
+    And the refusal's message matches "`a` is named twice"
+
+  # Moved by its parent, an object's place in the window and in its parent
+  # differ by the same amount: the gap comes out the same.
+  @preview
+  Scenario: A spacing inside a moved parent is the gap between the objects
+    Given the file "Moved.qml":
+      """qml
+      import QtQuick
+
+      Item {
+          id: root
+          width: 400; height: 300
+          Item {
+              id: holder
+              x: 50; y: 30; width: 200; height: 100
+              Rectangle { id: a; x: 0; y: 0; width: 10; height: 10 }
+              Rectangle { id: c; x: 100; y: 0; width: 10; height: 10 }
+          }
+      }
+      """
+    And the studio tools are connected with the capabilities "inspect, mutate, run"
+    And the agent has called the tool "preview_open" with:
+      """json
+      {"doc": "Moved.qml", "size": {"width": 400, "height": 300}}
+      """
+    When the agent calls the tool "node_arrange" with:
+      """json
+      {"action": "align", "doc": "Moved.qml", "nodes": [{"id": "a"}, {"id": "c"}], "align": "distribute_h", "spacing": 4}
+      """
+    Then the file "Moved.qml" contains "id: c; x: 14;"
+
+  # A spacing is what the canvas shows and measures; inside a parent drawn
+  # twice its size, that is half as much of the parent's own.
+  @preview
+  Scenario: A spacing inside a scaled parent is the gap as it is drawn
+    Given the file "Scaled.qml":
+      """qml
+      import QtQuick
+
+      Item {
+          id: root
+          width: 400; height: 300
+          Item {
+              id: holder
+              width: 200; height: 100
+              scale: 2; transformOrigin: Item.TopLeft
+              Rectangle { id: a; x: 0; y: 0; width: 10; height: 10 }
+              Rectangle { id: c; x: 100; y: 0; width: 10; height: 10 }
+          }
+      }
+      """
+    And the studio tools are connected with the capabilities "inspect, mutate, run"
+    And the agent has called the tool "preview_open" with:
+      """json
+      {"doc": "Scaled.qml", "size": {"width": 400, "height": 300}}
+      """
+    When the agent calls the tool "node_arrange" with:
+      """json
+      {"action": "align", "doc": "Scaled.qml", "nodes": [{"id": "a"}, {"id": "c"}], "align": "distribute_h", "spacing": 4}
+      """
+    Then the file "Scaled.qml" contains "id: c; x: 12;"
+
+  # Lining up is drawn too: the right edges meet on the canvas.
+  @preview
+  Scenario: Aligning inside a scaled parent lines up the edges as they are drawn
+    Given the file "Scaled.qml":
+      """qml
+      import QtQuick
+
+      Item {
+          id: root
+          width: 400; height: 300
+          Rectangle { id: b; x: 0; y: 200; width: 60; height: 10 }
+          Item {
+              id: holder
+              width: 200; height: 100
+              scale: 2; transformOrigin: Item.TopLeft
+              Rectangle { id: a; x: 0; y: 0; width: 10; height: 10 }
+          }
+      }
+      """
+    And the studio tools are connected with the capabilities "inspect, mutate, run"
+    And the agent has called the tool "preview_open" with:
+      """json
+      {"doc": "Scaled.qml", "size": {"width": 400, "height": 300}}
+      """
+    When the agent calls the tool "node_arrange" with:
+      """json
+      {"action": "align", "doc": "Scaled.qml", "nodes": [{"id": "b"}, {"id": "a"}], "align": "right"}
+      """
+    Then the file "Scaled.qml" contains "id: a; x: 20;"
+
   Scenario: Duplicating gives the copy new ids and a place beside the original
     Given the studio tools are connected
     When the agent calls the tool "node_arrange" with:
