@@ -272,3 +272,59 @@ Feature: Ljós's design audit finds what a design gets wrong, where it is writte
     Then the answer's "/written" is true
     And the answer's "/design/checked" is false
     And the answer's "/design/why" contains "no preview of `Main.qml` is open"
+
+  # A site of several pages ships every route: the gate checks each route's
+  # document whose preview is open, and stops at any of them, not only at
+  # the entry's.
+  @disk
+  Scenario: A web export stops at the errors of any of its routes
+    Given the file "Home.qml":
+      """qml
+      import QtQuick
+
+      Item { width: 40; height: 40 }
+      """
+    And the file "ljos-page.json":
+      """json
+      {"title": "Home", "routes": [{"document": "Main.qml", "route": "/check"}]}
+      """
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Home.qml", "target": "web"}
+      """
+    Then the agent is refused with "not_actionable"
+    And the refusal's "/details/kind" is "design_errors"
+    And the refusal's "/details/design/document" is "Main.qml"
+    And the refusal's "/details/design/route" is "/check"
+    And the refusal's "/details/design/findings" has an entry with:
+      """json
+      {"code": "a11y-target-size", "file": "Main.qml", "line": 8}
+      """
+    And the refusal's message matches "design audit found \d+ errors in `Main.qml`, the route `/check`"
+
+  @disk
+  Scenario: A site that ships anyway is told what each route's audit found
+    Given the file "Home.qml":
+      """qml
+      import QtQuick
+
+      Item { width: 40; height: 40 }
+      """
+    And the file "ljos-page.json":
+      """json
+      {"title": "Home", "audit": "warn", "routes": [{"document": "Main.qml", "route": "/check"}]}
+      """
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Home.qml", "target": "web"}
+      """
+    Then the answer's "/written" is true
+    And the answer's "/design/checked" is false
+    And the answer's "/design_routes" has an entry with:
+      """json
+      {"route": "/", "document": "Home.qml", "checked": false}
+      """
+    And the answer's "/design_routes" has an entry with:
+      """json
+      {"route": "/check", "document": "Main.qml", "checked": true, "gate": "warn"}
+      """

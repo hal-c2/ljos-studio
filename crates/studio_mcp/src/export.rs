@@ -418,6 +418,12 @@ struct ExportOut {
     /// an error unless `ljos-page.json` says `"audit": "warn"`.
     #[serde(skip_serializing_if = "Option::is_none")]
     design: Option<DesignOut>,
+    /// For a web site of several routes: what the audit found in each
+    /// route's document, the entry's at `/` first. Any route's error stops
+    /// the export as the entry's does.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    design_routes: Vec<DesignOut>,
 }
 
 #[derive(Serialize, JsonSchema, Default)]
@@ -2186,24 +2192,50 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
         .and_then(|p| p.audit)
         .or(saved_gate)
         .unwrap_or_default();
+    let mut manifest = plan(&root, &studio, &a.entry, a.target, page.as_ref())?;
     // Checked before anything is written, a dry run too: it says what the
-    // export would refuse.
-    let design = web.then(|| design_check(&studio, &a.entry, gate));
-    if let Some(design) = &design
-        && design.blocks()
-    {
+    // export would refuse. Every route of a site ships, so each is checked,
+    // and an error in any stops it.
+    let design_routes: Vec<DesignOut> = match (web, &manifest.routes) {
+        (true, Some(routes)) => routes
+            .iter()
+            .map(|r| DesignOut {
+                route: Some(r.route.clone()),
+                document: Some(r.entry.clone()),
+                ..design_check(&studio, &r.entry, gate)
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let design = web.then(|| match design_routes.first() {
+        // The entry is the first route: its audit is not run twice.
+        Some(first) => DesignOut {
+            route: None,
+            document: None,
+            ..first.clone()
+        },
+        None => design_check(&studio, &a.entry, gate),
+    });
+    let blocking = design_routes
+        .iter()
+        .find(|d| d.blocks())
+        .or(design.as_ref().filter(|d| d.blocks()));
+    if let Some(design) = blocking {
+        let route = match &design.route {
+            Some(route) => format!(", the route `{route}`"),
+            None => String::new(),
+        };
         return Err(SurfaceError::new(
             ErrorCode::NotActionable,
             format!(
-                "the design audit {} in `{}`: mend {}, or set `\"audit\": \"warn\"` in `{SITE_PAGE}` to export anyway",
+                "the design audit {} in `{}`{route}: mend {}, or set `\"audit\": \"warn\"` in `{SITE_PAGE}` to export anyway",
                 design.stopped_at(),
-                a.entry,
+                design.document.as_deref().unwrap_or(&a.entry),
                 if design.errors + design.more == 1 { "it" } else { "them" },
             ),
         )
         .with_details(json!({ "kind": "design_errors", "design": design })));
     }
-    let mut manifest = plan(&root, &studio, &a.entry, a.target, page.as_ref())?;
     let out = out_dir(&root, a.out.as_deref(), a.target)?;
     let path = root.join(&out);
     let replaces = holds_bundle(&path);
@@ -2278,6 +2310,7 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
                     ms: studio_core::preview::ms(studio.timer.now().saturating_sub(started)),
                     build: None,
                     design: design.clone(),
+                    design_routes: design_routes.clone(),
                 };
                 return Err(with_export(e, &export));
             }
@@ -2329,6 +2362,7 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
                     ms,
                     build: None,
                     design: design.clone(),
+                    design_routes: design_routes.clone(),
                 };
                 let mut e = with_export(e, &export);
                 // Only the build failed: the export, and the page with it,
@@ -2366,6 +2400,7 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
         ms,
         build,
         design,
+        design_routes,
     })
 }
 
@@ -2409,6 +2444,11 @@ fn design_check(studio: &Studio, entry: &str, gate: Gate) -> DesignOut {
 /// What the design audit found in a web export's entry.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct DesignOut {
+    /// For one route of a site: its address and the document it shows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document: Option<String>,
     /// False when no audit ran: `why` says what is missing.
     pub checked: bool,
     /// `block`: errors stop the export; `warn`, from `ljos-page.json`:
@@ -2440,6 +2480,8 @@ fn is_zero(n: &usize) -> bool {
 impl DesignOut {
     fn of(audit: &quality::Audit, gate: Gate) -> Self {
         Self {
+            route: None,
+            document: None,
             checked: true,
             gate,
             matrix: Some(audit.matrix.clone()),
@@ -2455,6 +2497,8 @@ impl DesignOut {
 
     fn unchecked(gate: Gate, why: String) -> Self {
         Self {
+            route: None,
+            document: None,
             checked: false,
             gate,
             matrix: None,
@@ -2590,6 +2634,7 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
             ms,
             build: None,
             design: None,
+            design_routes: Vec::new(),
         });
     }
 
@@ -2663,6 +2708,7 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
             ms,
             build: None,
             design: None,
+            design_routes: Vec::new(),
         })
     }
 }

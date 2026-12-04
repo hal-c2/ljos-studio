@@ -131,6 +131,9 @@ expression: value
         "type": "integer"
       },
       "design": {},
+      "design_routes": {
+        "type": "array"
+      },
       "files": {
         "type": "integer"
       },
