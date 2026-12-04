@@ -82,6 +82,8 @@ struct Running {
     /// written by a thread of its own, and may have them after that answer.
     echoed: BTreeSet<String>,
     reported: Reported,
+    /// The compiler's warnings, from reload answers and from stderr.
+    compiled: Compiled,
     /// The window's size, as it was started or last resized.
     size: Size,
 }
@@ -126,8 +128,13 @@ impl NativeHost {
     }
 
     fn reported(&mut self, answer: &Value) -> Result<Reload, PreviewError> {
+        let root = self.root.clone();
         let running = self.running()?;
-        since(answer, &mut running.reported)
+        let outcome = since(answer, &mut running.reported)?;
+        if let Some(listed) = listed_warnings(answer, &root) {
+            running.compiled.listed(listed);
+        }
+        Ok(outcome)
     }
 
     fn running(&mut self) -> Result<&mut Running, PreviewError> {
@@ -252,6 +259,7 @@ impl NativeHost {
             start_fault: None,
             echoed: BTreeSet::new(),
             reported: Reported::default(),
+            compiled: Compiled::default(),
             size: spec.size,
         })
     }
@@ -563,16 +571,19 @@ impl PreviewHost for NativeHost {
             .unwrap_or_default();
         let echoes = entries.map(|entries| echoed(entries)).unwrap_or_default();
         let next = answer.structured["next_since"].as_u64().unwrap_or(since);
-        // The compiler's warnings reach only the child's stderr, and before
-        // what running the program then logged: they go first, so a window
-        // that keeps one problem a line keeps the compiler's.
+        // The compiler's warnings come before what running the program then
+        // logged: they go first, so a window that keeps one problem a line
+        // keeps the compiler's.
         let running = self.running()?;
-        if let Some((text, read)) = printed {
-            let apps: BTreeSet<String> = running.echoed.union(&echoes).cloned().collect();
-            running.log_read = read;
-            let said = take_compiled(&mut running.watching, &text, &apps, &root);
-            lines.splice(0..0, said);
-        }
+        let printed = match printed {
+            Some((text, read)) => {
+                let apps: BTreeSet<String> = running.echoed.union(&echoes).cloned().collect();
+                running.log_read = read;
+                take_compiled(&mut running.watching, &text, &apps, &root)
+            }
+            None => Vec::new(),
+        };
+        lines.splice(0..0, running.compiled.take(printed));
         running.echoed = echoes;
         if let Some(fault) = running.start_fault.take() {
             lines.insert(0, fault);
@@ -1276,6 +1287,85 @@ fn number_in(text: &str) -> Option<Value> {
         return Some(whole.into());
     }
     serde_json::Number::from_f64(text.parse().ok()?).map(Value::Number)
+}
+
+/// The compiler's warnings, which Ljós says in two places: a reload's
+/// answer lists all it warns of as the program runs, and stderr says each
+/// once when it is new. A reload is answered in the pass that applied it,
+/// but its warnings reach stderr only once that pass is painted, after
+/// what the new text ran has been logged; the answer's list is read first.
+/// Stderr still says those the list leaves out: past its bounds, or of a
+/// file loaded between reloads.
+#[derive(Default)]
+struct Compiled {
+    /// Those given, or to be, that the last answer listed or stderr said
+    /// since: a copy from the other place is not given again.
+    known: Vec<LogLine>,
+    /// Those the answers listed that `logs` has not given yet.
+    untold: Vec<LogLine>,
+}
+
+impl Compiled {
+    /// A reload's answer listed `now`. One no longer in it was mended, and
+    /// is told again when it is made again.
+    fn listed(&mut self, now: Vec<LogLine>) {
+        self.untold.retain(|w| now.contains(w));
+        for w in &now {
+            if !self.known.iter().any(|k| alike(k, w)) {
+                self.untold.push(w.clone());
+            }
+        }
+        self.known = now;
+    }
+
+    /// What `logs` gives: those listed and not given yet, then those of
+    /// `printed` (said on stderr) that no answer listed.
+    fn take(&mut self, printed: Vec<LogLine>) -> Vec<LogLine> {
+        let mut out = std::mem::take(&mut self.untold);
+        for w in printed {
+            if !self.known.iter().any(|k| alike(k, &w)) {
+                self.known.push(w.clone());
+                out.push(w);
+            }
+        }
+        out
+    }
+}
+
+/// Whether two of the compiler's warnings are one: an answer cuts a long
+/// message (`…`), which stderr prints whole.
+fn alike(a: &LogLine, b: &LogLine) -> bool {
+    let cut_of = |cut: &str, whole: &str| {
+        cut.strip_suffix('…')
+            .is_some_and(|start| whole.starts_with(start))
+    };
+    a.file == b.file
+        && a.line == b.line
+        && (a.message == b.message
+            || cut_of(&a.message, &b.message)
+            || cut_of(&b.message, &a.message))
+}
+
+/// The compiler's warnings a reload's answer lists, named as the project
+/// names them; `None` while Ljós has not said them, which is not saying
+/// there are none.
+fn listed_warnings(answer: &Value, root: &Path) -> Option<Vec<LogLine>> {
+    let listed = answer["warnings"].as_array()?;
+    let said = listed
+        .iter()
+        .filter_map(|w| {
+            let file = w["file"].as_str()?;
+            let line = w["line"].as_u64().and_then(|l| u32::try_from(l).ok())?;
+            Some(LogLine {
+                level: "warning".to_owned(),
+                message: w["message"].as_str()?.to_owned(),
+                file: Some(relative(file, root)),
+                line: Some(line),
+                compiler: true,
+            })
+        })
+        .collect();
+    Some(said)
 }
 
 /// What the last reloads were reported to have done.
@@ -2137,5 +2227,97 @@ mod tests {
         };
         assert!(since(&json!({}), &mut reported).is_err());
         assert!(reported.unasked);
+    }
+
+    fn compiler(line: u32, message: &str) -> LogLine {
+        LogLine {
+            level: "warning".to_owned(),
+            message: message.to_owned(),
+            file: Some("Main.qml".to_owned()),
+            line: Some(line),
+            compiler: true,
+        }
+    }
+
+    // Ljós answers a reload in the pass that applied it and prints that
+    // reload's warnings to stderr only once the pass is painted; what the
+    // new text ran is logged by then. The answer's list is read first.
+    #[test]
+    fn a_reload_answer_tells_the_compilers_warnings_before_stderr_does() {
+        let root = Path::new("/p");
+        let answer = json!({
+            "outcome": "applied",
+            "generation": 2,
+            "warnings": [
+                {"file": "/p/Main.qml", "line": 11, "column": 23, "message": "`transparent` is not a name in sight"},
+            ],
+        });
+        let listed = listed_warnings(&answer, root).unwrap();
+        let said = compiler(11, "`transparent` is not a name in sight");
+        assert_eq!(listed, std::slice::from_ref(&said));
+        let mut compiled = Compiled::default();
+        compiled.listed(listed);
+        assert_eq!(compiled.take(Vec::new()), std::slice::from_ref(&said));
+        // Printed once painted: told already, so not again.
+        assert_eq!(compiled.take(vec![said]), []);
+    }
+
+    #[test]
+    fn a_warning_stderr_said_first_is_not_told_again_by_the_answer() {
+        let said = compiler(4, "`x` is not a name in sight");
+        let mut compiled = Compiled::default();
+        assert_eq!(
+            compiled.take(vec![said.clone()]),
+            std::slice::from_ref(&said)
+        );
+        compiled.listed(vec![said]);
+        assert_eq!(compiled.take(Vec::new()), []);
+    }
+
+    // The answer cuts a long message, which stderr prints whole.
+    #[test]
+    fn a_cut_message_is_the_one_stderr_prints_whole() {
+        let whole = format!("{} in sight", "x".repeat(40));
+        let cut = compiler(4, &format!("{}…", &whole[..20]));
+        let mut compiled = Compiled::default();
+        compiled.listed(vec![cut.clone()]);
+        assert_eq!(compiled.take(vec![compiler(4, &whole)]), [cut]);
+    }
+
+    // The list is all the compiler warns of as the program runs: one mended
+    // leaves it, and the same mistake made again is told again.
+    #[test]
+    fn a_warning_mended_and_made_again_is_told_again() {
+        let said = compiler(4, "`x` is not a name in sight");
+        let mut compiled = Compiled::default();
+        compiled.listed(vec![said.clone()]);
+        assert_eq!(compiled.take(Vec::new()), std::slice::from_ref(&said));
+        compiled.listed(Vec::new());
+        compiled.listed(vec![said.clone()]);
+        assert_eq!(compiled.take(Vec::new()), [said]);
+        // Mended before it was read: nothing is told of it.
+        compiled.listed(Vec::new());
+        compiled.listed(vec![compiler(5, "`y` is not a name in sight")]);
+        compiled.listed(Vec::new());
+        assert_eq!(compiled.take(Vec::new()), []);
+    }
+
+    // A host that compiles nothing has not said, which is not saying none.
+    #[test]
+    fn an_answer_without_warnings_lists_none_and_leaves_what_was_said() {
+        let root = Path::new("/p");
+        for answer in [
+            json!({ "outcome": "applied", "generation": 1 }),
+            json!({ "outcome": "applied", "generation": 1, "warnings": null }),
+        ] {
+            assert_eq!(listed_warnings(&answer, root), None, "{answer}");
+        }
+        let said = compiler(4, "`x` is not a name in sight");
+        let mut compiled = Compiled::default();
+        compiled.listed(vec![said.clone()]);
+        assert_eq!(
+            compiled.take(vec![said]),
+            [compiler(4, "`x` is not a name in sight")]
+        );
     }
 }
