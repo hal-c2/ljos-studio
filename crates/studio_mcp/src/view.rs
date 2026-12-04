@@ -735,9 +735,10 @@ impl Studio {
             .findings
             .iter()
             .map(|f| {
-                let file = f.file.clone().map_or_else(String::new, |file| {
-                    store.resolved(&file).unwrap_or(file)
-                });
+                let file = f
+                    .file
+                    .clone()
+                    .map_or_else(String::new, |file| store.resolved(&file).unwrap_or(file));
                 (file, f.line.unwrap_or(0))
             })
             .collect();

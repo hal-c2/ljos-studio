@@ -2187,7 +2187,9 @@ fn design_check(studio: &Studio, entry: &str, gate: Gate) -> DesignOut {
     if !shows {
         return DesignOut::unchecked(
             gate,
-            format!("no preview of `{entry}` is open: open one to check its design before it ships"),
+            format!(
+                "no preview of `{entry}` is open: open one to check its design before it ships"
+            ),
         );
     }
     match previews.audit(quality::FULL) {

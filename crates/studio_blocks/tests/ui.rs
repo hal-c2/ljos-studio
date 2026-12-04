@@ -256,6 +256,10 @@ impl PreviewHost for SlowPictures {
         self.3.look();
         self.0.extent()
     }
+
+    fn audit(&mut self, matrix: &str) -> Result<Json, PreviewError> {
+        self.0.audit(matrix)
+    }
 }
 
 impl PreviewHost for NoPlaces {
@@ -316,6 +320,10 @@ impl PreviewHost for NoPlaces {
 
     fn alive(&mut self) -> Result<(), PreviewError> {
         self.0.alive()
+    }
+
+    fn audit(&mut self, matrix: &str) -> Result<Json, PreviewError> {
+        self.0.audit(matrix)
     }
 
     fn close(&mut self) {
@@ -4983,7 +4991,12 @@ fn clicks_problem_starting(w: &mut UiWorld, start: String) -> StepResult {
     let tree = window.tree();
     let node = find(&tree, &|n| n.name.starts_with(&start) && n.key.is_some())
         .cloned()
-        .ok_or_else(|| format!("nothing starts {start:?}; the window holds {}", names(&tree)))?;
+        .ok_or_else(|| {
+            format!(
+                "nothing starts {start:?}; the window holds {}",
+                names(&tree)
+            )
+        })?;
     window.click_node(&node)
 }
 
