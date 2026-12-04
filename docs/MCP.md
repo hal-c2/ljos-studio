@@ -565,13 +565,14 @@ writes the file, so a file Ljós cannot read, a `rem` dimension say, is
 refused with Ljós's message (`theme.tokens.json:line:column: …`) and
 nothing is written. An import sets each role whose value differs in one
 undoable edit (`import DTCG tokens`) and keeps every role the file does
-not give; an unmodified export imported again changes nothing. A role is
-taken back to the module with `value: null`, never by leaving it out of
-the file. `fs` is needed as for `DESIGN.md`. `design_md`/`tokens_css`
+not give; an unmodified export imported again changes nothing. Design
+Tokens have no null, so a file cannot reset a role: a null `$value` is
+refused, and a role the file leaves out is kept. `theme_set` with the
+`token` and `value: null` gives a role back to the module. `fs` is needed as for `DESIGN.md`. `design_md`/`tokens_css`
 with `format: "dtcg"`, and `tokens_json` with `format: "design_md"`, are
 refused with `invalid_argument`, as are `format`, `dir` and the inline
-files without `action`. The *Tokens* panel has *Export tokens* and
-*Import tokens* beside the DESIGN.md buttons.
+files without `action`. The *Tokens* panel has *Export Design Tokens*
+and *Import Design Tokens* beside the DESIGN.md buttons.
 
 - DECISION: an import merges rather than replaces: a design tool that
   exports only the roles it knows does not take the others back to the
