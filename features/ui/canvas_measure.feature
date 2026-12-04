@@ -21,6 +21,7 @@ Feature: The canvas measures and spaces objects
           width: 400; height: 300
           color: "white"
 
+          Rectangle { id: d; x: 10; y: 10; width: 20; height: 20; color: "grey" }
           Rectangle { id: a; x: 20; y: 20; width: 50; height: 50; color: "red" }
           Rectangle { id: b; x: 200; y: 20; width: 50; height: 50; color: "blue" }
           Rectangle { id: c; x: 100; y: 150; width: 40; height: 40; color: "green" }
@@ -45,6 +46,26 @@ Feature: The canvas measures and spaces objects
     Given the person has clicked the frame "Desktop" at 40, 40
     When the person holds Alt over the frame "Desktop" at 350, 250
     Then the canvas shows the distances "20, 1210, 20, 730"
+
+  # `d` lies under `a`'s corner: over both, the person points at the
+  # selection, which has no distance to what it overlaps.
+  Scenario: Holding Alt over the selection where it overlaps a sibling measures to the parent
+    Given the person has clicked the frame "Desktop" at 40, 40
+    When the person holds Alt over the frame "Desktop" at 25, 25
+    Then the canvas shows the distances "20, 1210, 20, 730"
+
+  Scenario: Alt pressed with the pointer resting on the canvas measures from there
+    Given the person has clicked the frame "Desktop" at 40, 40
+    And the person has moved the pointer over the frame "Desktop" at 220, 40
+    When the person holds down "Alt"
+    Then the canvas shows the distances "130"
+
+  Scenario: Alt pressed once the pointer has left the canvas measures nothing
+    Given the person has clicked the frame "Desktop" at 40, 40
+    And the person has moved the pointer over the frame "Desktop" at 220, 40
+    And the person has moved the pointer off the canvas
+    When the person holds down "Alt"
+    Then the canvas shows no distances
 
   Scenario: A pointer without Alt measures nothing
     Given the person has clicked the frame "Desktop" at 40, 40

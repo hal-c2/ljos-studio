@@ -2414,11 +2414,40 @@ fn alt_over_frame(w: &mut UiWorld, target: String, x: f64, y: f64) -> StepResult
     pointer_over(window, at, "Alt")
 }
 
+#[given(regex = r#"^the person has moved the pointer over the frame "([^"]+)" at (\d+), (\d+)$"#)]
 #[when(regex = r#"^the person moves the pointer over the frame "([^"]+)" at (\d+), (\d+)$"#)]
 fn pointer_over_frame(w: &mut UiWorld, target: String, x: f64, y: f64) -> StepResult {
     let window = w.window()?;
     let at = frame_point(window, &target, x, y)?;
     pointer_over(window, at, "")
+}
+
+/// The pointer comes to rest just outside the canvas, past its left edge or
+/// above it when it starts at the window's.
+#[given("the person has moved the pointer off the canvas")]
+#[when("the person moves the pointer off the canvas")]
+fn pointer_off_canvas(w: &mut UiWorld) -> StepResult {
+    let window = w.window()?;
+    let canvas = window
+        .bounds(&|_, name| name == "Edit the preview")
+        .ok_or("the window has no canvas to edit in")?;
+    let at = if canvas.x0 >= 4.0 {
+        Point::new(canvas.x0 - 2.0, canvas.center().y)
+    } else if canvas.y0 >= 4.0 {
+        Point::new(canvas.center().x, canvas.y0 - 2.0)
+    } else {
+        return Err(format!("the canvas at {canvas:?} leaves no room beside it"));
+    };
+    pointer_over(window, at, "")
+}
+
+/// A key goes down and stays down, as a person holding it does.
+#[when(regex = r#"^the person holds down "([^"]+)"$"#)]
+fn holds_down(w: &mut UiWorld, chord: String) -> StepResult {
+    let window = w.window()?;
+    let chord = Chord::parse(&chord)?;
+    window.stage.drive().key_down(&chord).map_err(drive_error)?;
+    window.rest()
 }
 
 #[when(regex = r#"^the person clicks the frame "([^"]+)" at (\d+), (\d+) holding Shift$"#)]
