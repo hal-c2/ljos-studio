@@ -198,7 +198,7 @@ pub fn build(dir: &Path, entry: &str) -> Result<Site, String> {
             return Err(format!("`{path}` is in the bundle but not in its manifest"));
         }
     }
-    if !entry.ends_with(".qml") || !listed.contains(entry) {
+    if !is_document(entry) || !listed.contains(entry) {
         return Err(format!("the entry `{entry}` is not a listed document"));
     }
     if let Some(theme) = &m.theme
@@ -276,7 +276,7 @@ pub fn build(dir: &Path, entry: &str) -> Result<Site, String> {
             .lines()
             .filter(|l| !l.starts_with('#'))
             .filter_map(|l| l.split_whitespace().nth(2))
-            .filter(|f| f.ends_with(".qml") || f.ends_with(".js"))
+            .filter(|f| is_document(f) || f.ends_with(".js"))
         {
             let path = if base.is_empty() {
                 file.to_owned()
@@ -304,7 +304,7 @@ pub fn build(dir: &Path, entry: &str) -> Result<Site, String> {
     }
 
     let mut documents = BTreeMap::new();
-    for path in listed.iter().filter(|p| p.ends_with(".qml")) {
+    for path in listed.iter().filter(|p| is_document(p)) {
         let text = fs::read_to_string(dir.join(path)).map_err(|e| e.to_string())?;
         let imports = studio_core::outline::imports(&text)
             .ok_or_else(|| format!("`{path}` does not parse"))?;
@@ -346,6 +346,12 @@ pub fn build(dir: &Path, entry: &str) -> Result<Site, String> {
         theme: m.theme,
         routes,
     })
+}
+
+/// A document a site compiles: QML, or Ljós's dialect of it, which the
+/// same parser reads.
+fn is_document(path: &str) -> bool {
+    path.ends_with(".qml") || path.ends_with(".ljos")
 }
 
 /// A path the contract allows: plain names below the bundle, none of them
