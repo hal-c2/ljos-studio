@@ -1986,14 +1986,13 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
     if let Some(design) = &design
         && design.blocks()
     {
-        let errors = design.errors;
         return Err(SurfaceError::new(
             ErrorCode::NotActionable,
             format!(
-                "the design audit found {errors} error{} in `{}`: mend {}, or set `\"audit\": \"warn\"` in `{SITE_PAGE}` to export anyway",
-                if errors == 1 { "" } else { "s" },
+                "the design audit {} in `{}`: mend {}, or set `\"audit\": \"warn\"` in `{SITE_PAGE}` to export anyway",
+                design.stopped_at(),
                 a.entry,
-                if errors == 1 { "it" } else { "them" },
+                if design.errors + design.more == 1 { "it" } else { "them" },
             ),
         )
         .with_details(json!({ "kind": "design_errors", "design": design })));
@@ -2177,13 +2176,16 @@ fn saved_gate(root: &Path) -> Option<Gate> {
 /// on the preview that shows `entry`; with none open the export goes on and
 /// says it was not checked, as starting an app is `preview_open`'s to do.
 fn design_check(studio: &Studio, entry: &str, gate: Gate) -> DesignOut {
-    let entry = studio
-        .session
-        .store()
-        .resolved(entry)
-        .unwrap_or_else(|_| entry.to_owned());
+    // Both as the store resolves them: `./Main.qml`, or a name through a
+    // link, is the same file and its preview the entry's.
+    let store = studio.session.store();
+    let resolved = |doc: &str| store.resolved(doc).unwrap_or_else(|_| doc.to_owned());
+    let entry = resolved(entry);
     let mut previews = preview::caught_up(&studio.previews);
-    let shows = previews.open.as_ref().is_some_and(|open| open.doc == entry);
+    let shows = previews
+        .open
+        .as_ref()
+        .is_some_and(|open| resolved(&open.doc) == entry);
     if !shows {
         return DesignOut::unchecked(
             gate,
@@ -2260,10 +2262,28 @@ impl DesignOut {
         }
     }
 
-    /// Whether it stops the export. An unlisted error (`more`) is counted
-    /// in none of these, so a gate that sees no error listed lets it go.
+    /// Whether it stops the export. What the audit found and did not list
+    /// (`more`) is counted in none of these and may be errors, so a gate
+    /// that blocks stops at it too.
     fn blocks(&self) -> bool {
-        self.gate == Gate::Block && self.errors > 0
+        self.gate == Gate::Block && (self.errors > 0 || self.more > 0)
+    }
+
+    /// What a refusal says the audit stopped the export at.
+    fn stopped_at(&self) -> String {
+        let s = |n: usize| if n == 1 { "" } else { "s" };
+        match (self.errors, self.more) {
+            (e, 0) => format!("found {e} error{}", s(e)),
+            (0, m) => format!(
+                "listed no error but left {m} finding{} unlisted, which may be errors",
+                s(m)
+            ),
+            (e, m) => format!(
+                "found {e} error{} and left {m} more finding{} unlisted",
+                s(e),
+                s(m)
+            ),
+        }
     }
 }
 
@@ -2568,6 +2588,30 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     use super::*;
+
+    // `app_audit` stops listing at its most in the order it walked, not
+    // errors first: what it left out may be errors.
+    #[test]
+    fn a_blocking_gate_stops_at_findings_the_audit_did_not_list() {
+        let mut design = DesignOut::unchecked(Gate::Block, String::new());
+        design.checked = true;
+        design.more = 3;
+        assert!(design.blocks());
+        assert_eq!(
+            design.stopped_at(),
+            "listed no error but left 3 findings unlisted, which may be errors"
+        );
+        design.errors = 1;
+        assert_eq!(
+            design.stopped_at(),
+            "found 1 error and left 3 more findings unlisted"
+        );
+        design.more = 0;
+        assert_eq!(design.stopped_at(), "found 1 error");
+        design.gate = Gate::Warn;
+        design.more = 3;
+        assert!(!design.blocks());
+    }
 
     #[cfg(feature = "native")]
     #[test]

@@ -237,6 +237,22 @@ Feature: Ljós's design audit finds what a design gets wrong, where it is writte
     Then the answer's "/written" is true
     And the answer's "/design/errors" is 0
 
+  # A link to the entry leads to the same file: its preview is the entry's,
+  # and the export is checked by it.
+  @disk
+  Scenario: A preview opened through a link to the entry checks the export
+    Given the link "Link.qml" leads to "Main.qml"
+    And the agent has called the tool "preview_open" with:
+      """json
+      {"doc": "Link.qml"}
+      """
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "web"}
+      """
+    Then the agent is refused with "not_actionable"
+    And the refusal's "/details/kind" is "design_errors"
+
   @disk
   Scenario: An export with no preview of its entry goes on, saying it was not checked
     Given the file "Other.qml":
