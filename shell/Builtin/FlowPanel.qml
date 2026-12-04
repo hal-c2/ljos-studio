@@ -12,7 +12,8 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Shapes
+// Named, since Ljos.Design has a `Shape` of its own: its corner radii.
+import QtQuick.Shapes as Shapes
 import Ljos.Design
 import Studio
 
@@ -165,17 +166,17 @@ Panel {
 
             Repeater {
                 model: panel.flow.edges !== undefined ? panel.flow.edges : []
-                delegate: Shape {
+                delegate: Shapes.Shape {
                     required property var modelData
                     required property int index
                     anchors.fill: parent
                     Accessible.ignored: true
-                    ShapePath {
+                    Shapes.ShapePath {
                         strokeColor: modelData.kind === "interaction" ? Colors.link : Colors.textMuted
                         strokeWidth: 1.5
                         fillColor: "transparent"
-                        capStyle: ShapePath.RoundCap
-                        joinStyle: ShapePath.RoundJoin
+                        capStyle: Shapes.ShapePath.RoundCap
+                        joinStyle: Shapes.ShapePath.RoundJoin
                         PathSvg {
                             path: panel.arc(modelData, index, graph.nodeWidth + 1)
                         }

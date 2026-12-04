@@ -21,7 +21,8 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Shapes
+// Named, since Ljos.Design has a `Shape` of its own: its corner radii.
+import QtQuick.Shapes as Shapes
 import Ljos.Design
 import Studio
 
@@ -366,7 +367,7 @@ Panel {
 
         // Lines that travel with the canvas and keep a useful spacing as it
         // zooms.
-        Shape {
+        Shapes.Shape {
             id: grid
             readonly property real step: {
                 let at = 48 * panel.zoom
@@ -383,7 +384,7 @@ Panel {
             width: surface.width + 2 * step
             height: surface.height + 2 * step
             Accessible.ignored: true
-            ShapePath {
+            Shapes.ShapePath {
                 strokeColor: Colors.surfacePressed
                 strokeWidth: 1
                 fillColor: "transparent"

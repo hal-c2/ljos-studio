@@ -1,7 +1,8 @@
 // An icon of `icons.js`, stroked in a role of the theme so it follows light,
 // dark and high contrast. Decoration: the control holding it says the name.
 import QtQuick
-import QtQuick.Shapes
+// Named, since Ljos.Design has a `Shape` of its own: its corner radii.
+import QtQuick.Shapes as Shapes
 import Ljos.Design
 import "icons.js" as Icons
 
@@ -15,17 +16,17 @@ Item {
     implicitHeight: size
     Accessible.ignored: true
 
-    Shape {
+    Shapes.Shape {
         width: 16
         height: 16
         transformOrigin: Item.TopLeft
         scale: icon.size / 16
-        ShapePath {
+        Shapes.ShapePath {
             strokeColor: icon.color
             strokeWidth: 1.25
             fillColor: "transparent"
-            capStyle: ShapePath.RoundCap
-            joinStyle: ShapePath.RoundJoin
+            capStyle: Shapes.ShapePath.RoundCap
+            joinStyle: Shapes.ShapePath.RoundJoin
             PathSvg {
                 path: Icons.paths[icon.name] || ""
             }
