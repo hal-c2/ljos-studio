@@ -72,10 +72,19 @@ Feature: The canvas measures and spaces objects
     When the person moves the pointer over the frame "Desktop" at 220, 40
     Then the canvas shows no distances
 
-  Scenario: The distances go when Alt is let go
+  Scenario: The distances go when the pointer moves on without Alt
     Given the person has clicked the frame "Desktop" at 40, 40
     And the person has held Alt over the frame "Desktop" at 220, 40
     When the person moves the pointer over the frame "Desktop" at 220, 40
+    Then the canvas shows no distances
+
+  # The pointer does not move, so only the key going up can say Alt is gone.
+  Scenario: The distances go when Alt is let go with the pointer still
+    Given the person has clicked the frame "Desktop" at 40, 40
+    And the person has moved the pointer over the frame "Desktop" at 220, 40
+    When the person holds down "Alt"
+    Then the canvas shows the distances "130"
+    When the person lets go of "Alt"
     Then the canvas shows no distances
 
   Scenario: Dragging between two siblings snaps to an equal gap and shows both gaps
