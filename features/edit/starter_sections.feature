@@ -46,7 +46,7 @@ Feature: An agent builds a page from starter sections
   Scenario: Placing a starter writes it into the project as its own block
     When the agent calls the tool "node_insert" with:
       """json
-      {"doc": "Page.ljos", "parent": {"path": "root"}, "block": "Sections.Hero"}
+      {"doc": "Page.ljos", "parent": {"id": "page"}, "block": "Sections.Hero"}
       """
     Then the file "Sections/Hero.ljos" contains "import Ljos.Ui"
     And the file "Sections/qmldir" is:
@@ -67,11 +67,11 @@ Feature: An agent builds a page from starter sections
   Scenario: A starter placed twice is written once
     Given the agent has called the tool "node_insert" with:
       """json
-      {"doc": "Page.ljos", "parent": {"path": "root"}, "block": "Sections.Hero"}
+      {"doc": "Page.ljos", "parent": {"id": "page"}, "block": "Sections.Hero"}
       """
     When the agent calls the tool "node_insert" with:
       """json
-      {"doc": "Page.ljos", "parent": {"path": "root"}, "block": "Sections.Hero"}
+      {"doc": "Page.ljos", "parent": {"id": "page"}, "block": "Sections.Hero"}
       """
     Then the file "Sections/qmldir" is:
       """text
@@ -96,7 +96,7 @@ Feature: An agent builds a page from starter sections
       """
     When the agent calls the tool "node_insert" with:
       """json
-      {"doc": "Page.ljos", "parent": {"path": "root"}, "block": "Sections.Hero"}
+      {"doc": "Page.ljos", "parent": {"id": "page"}, "block": "Sections.Hero"}
       """
     Then the file "Sections/Hero.ljos" contains "kept: \"ours\""
     And the file "Page.ljos" contains "Hero {"
@@ -119,7 +119,7 @@ Feature: An agent builds a page from starter sections
       """
     When the agent calls the tool "node_insert" with:
       """json
-      {"doc": "Page.ljos", "parent": {"path": "root"}, "block": "Sections.Hero"}
+      {"doc": "Page.ljos", "parent": {"id": "page"}, "block": "Sections.Hero"}
       """
     Then the agent is refused with "invalid_argument"
     And the refusal's "/details/kind" is "exists"
@@ -133,7 +133,7 @@ Feature: An agent builds a page from starter sections
       """
     When the agent calls the tool "node_insert" with:
       """json
-      {"doc": "Page.ljos", "parent": {"path": "root"}, "block": "Sections.Hero"}
+      {"doc": "Page.ljos", "parent": {"id": "page"}, "block": "Sections.Hero"}
       """
     Then the agent is refused with "invalid_argument"
     And the refusal's "/details/kind" is "starter_module"
@@ -152,7 +152,7 @@ Feature: An agent builds a page from starter sections
   Scenario: Undo takes back the insert, then the starter
     Given the agent has called the tool "node_insert" with:
       """json
-      {"doc": "Page.ljos", "parent": {"path": "root"}, "block": "Sections.Hero"}
+      {"doc": "Page.ljos", "parent": {"id": "page"}, "block": "Sections.Hero"}
       """
     When the agent calls the tool "history" with:
       """json
@@ -170,7 +170,7 @@ Feature: An agent builds a page from starter sections
   Scenario: A dry run writes no starter
     When the agent calls the tool "node_insert" with:
       """json
-      {"doc": "Page.ljos", "parent": {"path": "root"}, "block": "Sections.Hero", "dry_run": true}
+      {"doc": "Page.ljos", "parent": {"id": "page"}, "block": "Sections.Hero", "dry_run": true}
       """
     Then the file "Sections/Hero.ljos" does not exist
     And the file "Sections/qmldir" does not exist
@@ -181,7 +181,7 @@ Feature: An agent builds a page from starter sections
   Scenario Outline: The starter <name> loads and paints with the theme's roles
     When the agent calls the tool "node_insert" with:
       """json
-      {"doc": "Page.ljos", "parent": {"path": "root"}, "block": "Sections.<name>"}
+      {"doc": "Page.ljos", "parent": {"id": "page"}, "block": "Sections.<name>"}
       """
     Then the file "Page.ljos" contains "<name> {"
     And the file "Sections/<name>.ljos" contains "Colors."
