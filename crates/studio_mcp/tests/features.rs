@@ -181,6 +181,10 @@ impl PreviewHost for Watched {
         self.0.extent()
     }
 
+    fn audit(&mut self, matrix: &str) -> Result<Value, PreviewError> {
+        self.0.audit(matrix)
+    }
+
     fn switches_appearance(&self) -> bool {
         self.0.switches_appearance()
     }
@@ -1177,7 +1181,11 @@ fn entry_with(got: &Value, pointer: &str, want: &Value) -> StepResult {
         .as_array()
         .ok_or_else(|| format!("`{pointer}` is not a list: {got}"))?;
     list.iter()
-        .any(|entry| fields.iter().all(|(key, value)| entry.get(key) == Some(value)))
+        .any(|entry| {
+            fields
+                .iter()
+                .all(|(key, value)| entry.get(key) == Some(value))
+        })
         .then_some(())
         .ok_or_else(|| format!("`{pointer}` has no entry with {want}: {got}"))
 }

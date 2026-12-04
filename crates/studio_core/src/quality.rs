@@ -60,7 +60,9 @@ pub struct Audit {
 /// Whether a web export stops at an audit's errors. A project that knows
 /// what it ships turns it off in its `ljos-page.json` (`"audit": "warn"`);
 /// warnings and hints never stop one.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Gate {
     #[default]
@@ -73,7 +75,8 @@ impl Audit {
     /// file named as the project names it (`root`: the project's directory,
     /// which an app may put before a file's name).
     pub fn read(matrix: &str, answer: &serde_json::Value, root: Option<&Path>) -> Self {
-        let text = |v: &serde_json::Value, key: &str| v[key].as_str().unwrap_or_default().to_owned();
+        let text =
+            |v: &serde_json::Value, key: &str| v[key].as_str().unwrap_or_default().to_owned();
         let findings = answer["findings"]
             .as_array()
             .map(Vec::as_slice)
@@ -117,14 +120,21 @@ impl Audit {
     }
 
     pub fn count(&self, severity: &str) -> usize {
-        self.findings.iter().filter(|f| f.severity == severity).count()
+        self.findings
+            .iter()
+            .filter(|f| f.severity == severity)
+            .count()
     }
 
     /// The errors a web export stops at under `gate`; none when it warns.
     pub fn blocking(&self, gate: Gate) -> Vec<&Finding> {
         match gate {
             Gate::Warn => Vec::new(),
-            Gate::Block => self.findings.iter().filter(|f| f.severity == "error").collect(),
+            Gate::Block => self
+                .findings
+                .iter()
+                .filter(|f| f.severity == "error")
+                .collect(),
         }
     }
 }
@@ -147,6 +157,11 @@ pub fn placed(source: &str, root: Option<&Path>) -> (Option<String>, Option<u32>
         }
         _ => (source.to_owned(), None),
     };
+    // The app names a file it loaded by its URL.
+    let file = file
+        .strip_prefix("file://")
+        .map(str::to_owned)
+        .unwrap_or(file);
     let file = match root {
         Some(root) => Path::new(&file)
             .strip_prefix(root)
@@ -164,10 +179,20 @@ mod tests {
 
     #[test]
     fn a_place_is_read_with_or_without_its_column_and_from_the_root() {
-        assert_eq!(placed("Main.qml:12:5", None), (Some("Main.qml".into()), Some(12)));
-        assert_eq!(placed("Main.qml:12", None), (Some("Main.qml".into()), Some(12)));
+        assert_eq!(
+            placed("Main.qml:12:5", None),
+            (Some("Main.qml".into()), Some(12))
+        );
+        assert_eq!(
+            placed("Main.qml:12", None),
+            (Some("Main.qml".into()), Some(12))
+        );
         assert_eq!(
             placed("/p/ui/Card.qml:3:1", Some(Path::new("/p"))),
+            (Some("ui/Card.qml".into()), Some(3))
+        );
+        assert_eq!(
+            placed("file:///p/ui/Card.qml:3:1", Some(Path::new("/p"))),
             (Some("ui/Card.qml".into()), Some(3))
         );
         assert_eq!(placed("Main.qml", None), (Some("Main.qml".into()), None));

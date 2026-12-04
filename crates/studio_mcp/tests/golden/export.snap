@@ -37,6 +37,13 @@ expression: value
       },
       "page": {
         "properties": {
+          "audit": {
+            "enum": [
+              "block",
+              "warn"
+            ],
+            "type": "string"
+          },
           "description": {
             "type": "string"
           },
@@ -91,6 +98,7 @@ expression: value
       "bytes": {
         "type": "integer"
       },
+      "design": {},
       "files": {
         "type": "integer"
       },

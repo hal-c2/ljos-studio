@@ -31,6 +31,7 @@ Feature: Ljós's design audit finds what a design gets wrong, where it is writte
               width: 12; height: 12
               Accessible.role: Accessible.Button
               Accessible.name: "Close"
+              activeFocusOnTab: true
           }
 
           Text {
@@ -41,7 +42,7 @@ Feature: Ljós's design audit finds what a design gets wrong, where it is writte
           }
       }
       """
-    And the studio tools are connected with the capabilities "inspect, mutate, run"
+    And the studio tools are connected with the capabilities "inspect, mutate, run, fs"
     And the agent has called the tool "preview_open" with:
       """json
       {"doc": "Main.qml"}
@@ -83,7 +84,7 @@ Feature: Ljós's design audit finds what a design gets wrong, where it is writte
       """
     Then the answer's "/problems" has an entry with:
       """json
-      {"code": "color-text-contrast", "severity": "error", "file": "Main.qml", "line": 16, "node": "$faint"}
+      {"code": "color-text-contrast", "severity": "error", "file": "Main.qml", "line": 17, "node": "$faint"}
       """
 
   Scenario: A finding says what to write instead

@@ -477,7 +477,10 @@ impl PreviewHost for NativeHost {
     fn audit(&mut self, matrix: &str) -> Result<Value, PreviewError> {
         // As many as an answer lists at all: the panel scrolls, and an
         // export must see every error it stops at.
-        let answer = self.call("app_audit", json!({ "matrix": matrix, "max_findings": 500 }))?;
+        let answer = self.call(
+            "app_audit",
+            json!({ "matrix": matrix, "max_findings": 500 }),
+        )?;
         Ok(answer.structured)
     }
 

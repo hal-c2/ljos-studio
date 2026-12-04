@@ -203,9 +203,11 @@ struct AuditOut {
     hints: usize,
     /// How many more it found than it listed.
     #[serde(skip_serializing_if = "is_zero")]
+    #[schemars(default)]
     more: usize,
     /// Rules not checked here: no finding of one says nothing of it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
     not_checked: Vec<String>,
 }
 
@@ -1433,7 +1435,7 @@ pub(crate) fn add(registry: ToolRegistry, studio: &Arc<Mutex<Studio>>) -> ToolRe
         .with(
             ToolDef::new::<EventsArgs>(
                 "preview_events",
-                "The preview's events since a cursor: opened, reloaded (ms), reload_failed (the last good one stays), log lines, ended. `wait_ms` waits instead for it to rest past `rests`, saying `wake_in_ms`. `audit` (`current`, `full`) runs Ljós's design audit first; its findings join `problems` (with `code`, `fix`) until the next reload.",
+                "The preview's events since a cursor: opened, reloaded (ms), reload_failed (the last good one stays), log lines, ended. `wait_ms` waits instead for it to rest past `rests`, saying `wake_in_ms`. `audit` (`current`, `full`) runs the design audit first; its findings join `problems` until a reload.",
             )
             .answers_typing::<EventsOut>(&["problems"])
             .requires(Cap::Inspect)

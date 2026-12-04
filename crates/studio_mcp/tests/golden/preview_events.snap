@@ -9,9 +9,13 @@ expression: value
     "open_world": false,
     "read_only": true
   },
-  "description": "The preview's events since a cursor: opened, reloaded (ms), reload_failed (the last good one stays), log lines, ended. `wait_ms` waits instead for it to rest past `rests`, saying `wake_in_ms`.",
+  "description": "The preview's events since a cursor: opened, reloaded (ms), reload_failed (the last good one stays), log lines, ended. `wait_ms` waits instead for it to rest past `rests`, saying `wake_in_ms`. `audit` (`current`, `full`) runs the design audit first; its findings join `problems` until a reload.",
   "inputSchema": {
     "properties": {
+      "audit": {
+        "description": "Run Ljós's design audit first, under `current` (as it shows) or `full` (light and dark, both contrasts, larger text, a small window). Its findings join `problems` until the next reload.",
+        "type": "string"
+      },
       "rests": {
         "description": "An earlier answer's `rests`; left out, the answer comes at once.",
         "type": "integer"
@@ -31,6 +35,7 @@ expression: value
   "name": "preview_events",
   "outputSchema": {
     "properties": {
+      "audit": {},
       "events": {
         "type": "array"
       },
