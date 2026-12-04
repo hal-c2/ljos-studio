@@ -779,7 +779,10 @@ impl Session {
         }
         let mut outcomes = Vec::new();
         for (doc, generation, ops) in &edits {
-            outcomes.push(self.edit_many(doc, Some(*generation), ops, &label, false)?.0);
+            outcomes.push(
+                self.edit_many(doc, Some(*generation), ops, &label, false)?
+                    .0,
+            );
         }
         self.store
             .write(preview::BREAKPOINTS_FILE, &after.to_text())?;
