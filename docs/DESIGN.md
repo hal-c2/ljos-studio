@@ -1100,7 +1100,10 @@ Studio's ljos-ui crates move with it to ljos-ui 9c983c1e (the crates'
 renamed names, `ljos_syntax` and `ljos_edit`), since the `ljos` that runs
 previews is built at the Cargo pin. DECISION: a document is parsed, not outlined, to
 know it parses, which also gives its imports: one parse per document for
-both targets.
+both targets. DECISION (2026-12-04): Studio's ljos-ui crates move to
+686301f3, for the theme's Shape roles and `ljos_design::dtcg` (ljos-ui#948)
+and `.ljos` set by the extension alone (ljos-ui#945); ljos-web stays at
+b2e39c4d.
 
 Measured in a release build on the reference desktop:
 
