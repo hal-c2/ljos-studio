@@ -293,6 +293,43 @@ Feature: Objects are placed by the tools a canvas drag drops through
       """
     Then the agent is refused with "invalid_argument"
 
+  # A spacing lets two objects distribute, since the first stays and the
+  # second follows it; one has nothing to space it from.
+  Scenario: One object does not distribute, even with a spacing
+    Given the studio tools are connected
+    When the agent calls the tool "node_arrange" with:
+      """json
+      {"action": "align", "doc": "Main.qml", "nodes": [{"id": "a"}], "align": "distribute_v", "spacing": 10}
+      """
+    Then the agent is refused with "invalid_argument"
+    And the refusal's message matches "distributing takes two objects or more"
+
+  # A negative gap is a design's own: avatars stacked over each other
+  # overlap by it, as a design tool's negative spacing does.
+  @preview
+  Scenario: A negative spacing overlaps the objects by that much
+    Given the file "Three.qml":
+      """qml
+      import QtQuick
+
+      Item {
+          id: root
+          width: 400; height: 300
+          Rectangle { id: a; x: 0; y: 0; width: 10; height: 10 }
+          Rectangle { id: c; x: 100; y: 0; width: 10; height: 10 }
+      }
+      """
+    And the studio tools are connected with the capabilities "inspect, mutate, run"
+    And the agent has called the tool "preview_open" with:
+      """json
+      {"doc": "Three.qml", "size": {"width": 400, "height": 300}}
+      """
+    When the agent calls the tool "node_arrange" with:
+      """json
+      {"action": "align", "doc": "Three.qml", "nodes": [{"id": "a"}, {"id": "c"}], "align": "distribute_h", "spacing": -4}
+      """
+    Then the file "Three.qml" contains "id: c; x: 6;"
+
   Scenario: Duplicating gives the copy new ids and a place beside the original
     Given the studio tools are connected
     When the agent calls the tool "node_arrange" with:
