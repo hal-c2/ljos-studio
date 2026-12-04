@@ -118,6 +118,27 @@ Feature: The canvas is a surface without edges that pans and zooms
     Then the canvas labels the frames "Desktop · 1280 × 800, Tablet · 820 × 1180, Phone · 390 × 844" from left to right
     And the frames do not overlap
 
+  # At 17 % the live frame is narrower than its name, state and layout
+  # button side by side: they take more lines rather than run on over the
+  # next frame's name, and each name has the room up to the next frame.
+  Scenario: Zoomed out side by side, the live frame's header covers no other frame's name
+    Given the person has clicked the button "Side by side"
+    When the person enters "17" in the zoom field
+    And the canvas has finished moving
+    Then no frame's header covers another frame's name
+    And every frame's name reads whole
+    And the frame "Desktop"'s name, state and layout button show whole in the canvas
+
+  Scenario: Zoomed out side by side, a live frame in the middle covers no other frame's name
+    Given the person has clicked the button "Side by side"
+    When the person clicks the button "Show Tablet"
+    And the person enters "17" in the zoom field
+    And the canvas has finished moving
+    Then the canvas has a frame "Tablet" of 820 by 1180
+    And no frame's header covers another frame's name
+    And every frame's name reads whole
+    And the frame "Tablet"'s name, state and layout button show whole in the canvas
+
   Scenario: Clicking a frame beside the one shown shows the document there
     Given the person has clicked the button "Side by side"
     When the person clicks the button "Show Tablet"
