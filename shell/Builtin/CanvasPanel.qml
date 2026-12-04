@@ -172,6 +172,16 @@ Panel {
         return i < 0 || i + 1 >= frames.length ? Infinity
             : (frames[i + 1].x - frames[i].x) * zoom - Spacing.xs
     }
+    // How wide a frame's name is drawn: whole where its room lets it, else
+    // cut to the room, but never to less than a letter or so.
+    function nameWidth(full, room) {
+        return Math.min(full, Math.max(Typography.captionSize, room))
+    }
+    // The frame to the left of the one called `name`, if there is one.
+    function frameBefore(name) {
+        const i = frames.findIndex(f => f.name === name)
+        return i > 0 ? frames[i - 1] : null
+    }
 
     // ------------------------------------------------------------- motion
 
@@ -534,7 +544,7 @@ Panel {
                     Label {
                         objectName: "frameLabel"
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, Math.max(Typography.captionSize, beside.room))
+                        width: panel.nameWidth(implicitWidth, beside.room)
                         elide: Text.ElideRight
                         text: beside.modelData.name + " · " + beside.modelData.width + " × " + beside.modelData.height
                         color: Colors.textMuted
@@ -618,7 +628,19 @@ Panel {
                 readonly property var modelData: panel.preview !== null ? panel.preview
                     : ({target: "", width: 0, height: 0, variant: ""})
                 readonly property string name: panel.liveName
-                readonly property real room: panel.headerRoom(name)
+                // Where on the canvas the header may start at the furthest
+                // left it slides: a space after the name of the frame
+                // before, or after the canvas's left edge.
+                readonly property var before: panel.frameBefore(name)
+                readonly property real leftmost: Math.max(Spacing.xs, before === null ? 0
+                    : (before.x - panel.viewX) * panel.zoom
+                      + panel.nameWidth(beforeName.implicitWidth, panel.headerRoom(before.name)) + Spacing.xs)
+                // Up to the next frame's name, and no further than the canvas
+                // takes from where the header may slide to, so sliding in
+                // from the canvas's right edge never takes it over the name
+                // before.
+                readonly property real room: Math.min(panel.headerRoom(name),
+                                                      Math.max(0, surface.width - Spacing.xs - leftmost))
                 objectName: "frame " + name
                 x: (panel.liveFrame.x - panel.viewX) * panel.zoom
                 y: -panel.viewY * panel.zoom
@@ -637,14 +659,26 @@ Panel {
                 onHeaderLinesChanged: panel.frameHeaderLines = headerLines
                 Component.onCompleted: panel.frameHeaderLines = headerLines
 
+                // The name the frame before draws, measured as it is drawn.
+                Label {
+                    id: beforeName
+                    visible: false
+                    text: frame.before === null ? ""
+                        : frame.before.name + " · " + frame.before.width + " × " + frame.before.height
+                    font.pixelSize: Typography.captionSize
+                    font.weight: Typography.bodyStrongWeight
+                    Accessible.ignored: true
+                }
+
                 // Above the frame at their own size, whatever the zoom. A
                 // canvas, or a room before the next frame, too narrow for
                 // them side by side takes them in more lines, and they slide
-                // in from the canvas's right edge rather than go past it.
+                // in from the canvas's right edge rather than go past it, no
+                // further than the name of the frame before.
                 Column {
                     id: header
                     x: Math.max(Math.min(0, surface.width - Spacing.xs - frame.x - width),
-                                Math.min(0, Spacing.xs - frame.x))
+                                Math.min(0, frame.leftmost - frame.x))
                     anchors.bottom: body.top
                     anchors.bottomMargin: Spacing.xxs
                     spacing: Spacing.xxs
@@ -673,7 +707,7 @@ Panel {
                             verticalAlignment: Text.AlignVCenter
                             // A frame zoomed out to a sliver names itself in
                             // as much room as it has, not over its neighbour's.
-                            width: Math.min(implicitWidth, Math.max(Typography.captionSize, frame.room))
+                            width: panel.nameWidth(implicitWidth, frame.room)
                             elide: Text.ElideRight
                             text: frame.name + " · " + frame.modelData.width + " × " + frame.modelData.height
                             color: Colors.text

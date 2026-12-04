@@ -139,6 +139,20 @@ Feature: The canvas is a surface without edges that pans and zooms
     And every frame's name reads whole
     And the frame "Tablet"'s name, state and layout button show whole in the canvas
 
+  # The live last frame has no next frame's name to stop at, so its name
+  # runs on past a frame zoomed out to a sliver. At the canvas's right edge
+  # it slides in from there: no further than a space after the name of the
+  # frame before it, taking what room is left.
+  Scenario: Zoomed out side by side, the live last frame at the canvas's edge covers no other frame's name
+    Given the person has clicked the button "Side by side"
+    When the person clicks the button "Show Phone"
+    And the person enters "5" in the zoom field
+    And the canvas has finished moving
+    And the person pans the frame "Phone" to the canvas's right edge with the middle button
+    Then the canvas has a frame "Phone" of 390 by 844
+    And no frame's header covers another frame's name
+    And the frame "Phone"'s name shows in the canvas
+
   Scenario: Clicking a frame beside the one shown shows the document there
     Given the person has clicked the button "Side by side"
     When the person clicks the button "Show Tablet"

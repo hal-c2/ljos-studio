@@ -6183,6 +6183,25 @@ fn headers_apart(w: &mut UiWorld) -> StepResult {
         })
 }
 
+#[then(regex = r#"^the frame "([^"]+)"'s name shows in the canvas$"#)]
+fn frame_name_in_canvas(w: &mut UiWorld, target: String) -> StepResult {
+    let window = w.window()?;
+    let pane = canvas_pane(window)?;
+    let named = format!("{target} · ");
+    let (_, name, rect) = drawn_nodes(window)
+        .into_iter()
+        .find(|(role, name, _)| role == "label" && name.starts_with(&named))
+        .ok_or_else(|| format!("the canvas draws no name for the frame {target:?}"))?;
+    (inside(rect, pane) && rect.width() > 0.0)
+        .then_some(())
+        .ok_or_else(|| {
+            format!(
+                "{name:?} is at {rect:?} in a canvas at {pane:?}; {}",
+                canvas_view(window)
+            )
+        })
+}
+
 #[then("every frame's name reads whole")]
 fn names_whole(w: &mut UiWorld) -> StepResult {
     let window = w.window()?;
@@ -6665,6 +6684,45 @@ fn pans_with_middle(w: &mut UiWorld) -> StepResult {
     window.rest()?;
     w.frame_before = Some(before);
     Ok(())
+}
+
+/// A pan straight across that brings the frame's right edge onto the
+/// canvas's.
+#[when(
+    regex = r#"^the person pans the frame "([^"]+)" to the canvas's right edge with the middle button$"#
+)]
+fn pans_frame_to_right_edge(w: &mut UiWorld, target: String) -> StepResult {
+    let window = w.window()?;
+    let pane = canvas_pane(window)?;
+    let before = frame_bounds(window, &target)?;
+    let from = Point::new(
+        before.center().x.clamp(pane.x0 + 1.0, pane.x1 - 1.0),
+        before.center().y.clamp(pane.y0 + 1.0, pane.y1 - 1.0),
+    );
+    let to = Point::new(from.x + pane.x1 - before.x1, from.y);
+    window
+        .stage
+        .drive()
+        .press(from, MouseButtons::MIDDLE)
+        .map_err(drive_error)?;
+    window.rest()?;
+    window.stage.drive().move_to(to).map_err(drive_error)?;
+    window
+        .stage
+        .drive()
+        .release(to, MouseButtons::MIDDLE)
+        .map_err(drive_error)?;
+    window.rest()?;
+    let now = frame_bounds(window, &target)?;
+    ((now.x1 - pane.x1).abs() <= 1.0)
+        .then_some(())
+        .ok_or_else(|| {
+            format!(
+                "the frame went from {before:?} to {now:?}, not to the right edge of a canvas \
+                 at {pane:?}; {}",
+                canvas_view(window)
+            )
+        })
 }
 
 #[then(regex = r#"^the frame "([^"]+)" is back where it was$"#)]
