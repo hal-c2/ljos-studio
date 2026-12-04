@@ -102,8 +102,12 @@ MouseArea {
             return told
         if (nodes.length > 0 && nodes.every(n => n.window === undefined))
             return "This object has no box on the canvas"
+        // Only the root is held still and still sized by its own width and
+        // height (place::drag_of): the layout-or-anchors reason is not its.
         if (nodes.length > 1 && hasBoxes && !groupResizable)
-            return "Resized one at a time: a layout or anchors place some of these"
+            return nodes.some(n => n.window !== undefined && n.drag.move === "none" && n.drag.resize === "size")
+                ? "Resized one at a time: the root fills the window"
+                : "Resized one at a time: a layout or anchors place some of these"
         return nodes.length === 1 ? nodes[0].drag.says : ""
     }
 
