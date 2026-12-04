@@ -46,11 +46,11 @@ const EVENTS_SPARE: usize = 256;
 struct OpenArgs {
     /// The document, usually `Shell.qml`.
     doc: String,
-    /// One of the project's targets (`project_open` lists them; `desktop`, `tablet`, `phone` unless it says otherwise). Default: the open preview's, else `desktop`.
+    /// A `project_open` target; default the open preview's, else `desktop`, else the widest.
     target: Option<String>,
     /// Logical pixels, instead of a target's.
     size: Option<Size>,
-    /// `live` runs the app's blocks; `mocked` the mock modules (`mocks/`) in their place. Default: the open preview's, else `live`.
+    /// `live` runs the app's blocks, `mocked` the mock modules (`mocks/`) instead. Default: the open preview's, else `live`.
     state: Option<State>,
     /// `content`: as tall as the page.
     fit: Option<Fit>,
@@ -1416,7 +1416,7 @@ pub(crate) fn add(registry: ToolRegistry, studio: &Arc<Mutex<Studio>>) -> ToolRe
         .with(
             ToolDef::new::<OpenArgs>(
                 "preview_open",
-                "Run a document in a preview for a target, live or mocked (`state`). On the open preview it changes size, fit or state in place; `state_kept`: whether the app's state survived.",
+                "Run a document in a preview for a target, live or mocked (`state`); on the open one, change size, fit or state in place (`state_kept`: whether the app's state survived).",
             )
             .answers::<OpenOut>()
             .requires(Cap::Run)
