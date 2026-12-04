@@ -628,23 +628,7 @@ impl Previews {
             .filter(|(p, _)| !(p.compiler && p.level == "error"))
             .collect();
         self.unplaced.clear();
-        // Two lines can read alike, and each is told once: those whose own
-        // line is unchanged keep it first, then one whose line went takes the
-        // nearest alike that none holds, or none.
-        let mut placed: Vec<Option<LogLine>> = vec![None; held.len()];
-        let mut taken: Vec<LogLine> = Vec::new();
-        for unchanged in [true, false] {
-            for ((p, text), at) in held.iter().zip(placed.iter_mut()) {
-                if at.is_some() || sources.stays(p, text.as_deref()) != unchanged {
-                    continue;
-                }
-                let mut p = p.clone();
-                if sources.follow(&mut p, text.as_deref(), &taken) {
-                    taken.push(p.clone());
-                    *at = Some(p);
-                }
-            }
-        }
+        let placed = sources.place(&held);
         for ((p, text), at) in held.into_iter().zip(placed) {
             if let Some(at) = at {
                 self.held.push((at, text));
@@ -663,8 +647,20 @@ impl Previews {
     /// What was logged: the compiler's words win over what running the same
     /// line logged, whichever came first. Past [`LINES_KEPT`] the first
     /// problems stay and only the compiler's are added.
+    ///
+    /// The preview watches the files too and may apply a save before the
+    /// reload asked for it, which then answers `unchanged`: what the new text
+    /// ran is read here with no reload to move what was held. Those whose
+    /// line moved follow it first; one whose line went stays as it was told
+    /// until a reload says what the text now does.
     fn add_problems(&mut self, lines: &[LogLine]) {
         let mut sources = Sources::new(self.root.as_deref());
+        let placed = sources.place(&self.held);
+        for ((p, _), at) in self.held.iter_mut().zip(placed) {
+            if let Some(at) = at {
+                *p = at;
+            }
+        }
         self.add_problems_in(&mut sources, lines);
     }
 
@@ -940,6 +936,28 @@ impl Sources {
         };
         let line = line.checked_sub(1)?;
         text.lines().nth(line as usize).map(|l| l.trim().to_owned())
+    }
+
+    /// Where each of `held` is now, or none where its text went. Two lines
+    /// can read alike, and each is told once: those whose own line is
+    /// unchanged keep it first, then one whose line went takes the nearest
+    /// alike that none holds.
+    fn place(&mut self, held: &[(LogLine, Option<String>)]) -> Vec<Option<LogLine>> {
+        let mut placed: Vec<Option<LogLine>> = vec![None; held.len()];
+        let mut taken: Vec<LogLine> = Vec::new();
+        for unchanged in [true, false] {
+            for ((p, text), at) in held.iter().zip(placed.iter_mut()) {
+                if at.is_some() || self.stays(p, text.as_deref()) != unchanged {
+                    continue;
+                }
+                let mut p = p.clone();
+                if self.follow(&mut p, text.as_deref(), &taken) {
+                    taken.push(p.clone());
+                    *at = Some(p);
+                }
+            }
+        }
+        placed
     }
 
     /// Whether the line `p` is on still reads `told`, the text it was told on.
@@ -1258,6 +1276,33 @@ mod tests {
         p.start_problems(None, &[]);
         assert_eq!(p.problems, [held_warning(4)]);
         assert!(p.unplaced.is_empty());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    // The preview watches the files too and may apply a save before the
+    // reload asked for it: that reload then answers `unchanged`, and what the
+    // new text ran logs is read on its own. The cause told before still
+    // follows its line, and what running that line logged joins it.
+    #[test]
+    fn a_cause_follows_its_line_when_the_preview_applied_the_save_itself() {
+        let (mut p, _) = previews(VecDeque::new(), false);
+        let root = rooted(&mut p, "Item {\n    color: transparent\n}\n");
+        let said = warning("Main.qml", 2, "`transparent` is not a name in sight", true);
+        p.start_problems(None, std::slice::from_ref(&said));
+        std::fs::write(
+            root.join("Main.qml"),
+            "Item {\n    opacity: 1\n    color: transparent\n}\n",
+        )
+        .unwrap();
+        let ran = warning(
+            "Main.qml",
+            3,
+            "ReferenceError: transparent is not defined",
+            false,
+        );
+        p.add_problems(std::slice::from_ref(&ran));
+        let moved = warning("Main.qml", 3, "`transparent` is not a name in sight", true);
+        assert_eq!(p.problems, [moved]);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
