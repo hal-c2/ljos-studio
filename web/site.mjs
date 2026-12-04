@@ -35,7 +35,9 @@ function designText() {
   const colors = readFileSync(join(process.env.LJOS_DESIGN, "Ljos/Design/Colors.qml"), "utf8");
   const seed = Number(/property real seedHue: (\d+)/.exec(colors)[1]);
   const light = [...colors.matchAll(/"light": \[([^\]]*)\]/g)].map((m) => JSON.parse(`[${m[1]}]`));
-  const hex = light[Math.round((((seed % 360) + 360) % 360) / 30) % 12][13];
+  // The role's place in the table, by its name: a new role moves the rest.
+  const role = Number(/property color text: roles\[(\d+)\]/.exec(colors)[1]);
+  const hex = light[Math.round((((seed % 360) + 360) % 360) / 30) % 12][role];
   const n = (at) => parseInt(hex.slice(at, at + 2), 16);
   return `rgb(${n(1)}, ${n(3)}, ${n(5)})`;
 }
