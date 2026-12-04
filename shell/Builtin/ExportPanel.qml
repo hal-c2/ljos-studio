@@ -229,6 +229,17 @@ Popup {
         check()
     }
 
+    // The tool writes its refusals for an agent, each name in backticks.
+    // On screen those are code and the rest is its words as written, never
+    // markup; a screen reader hears the words.
+    function marked(message) {
+        return message.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+            .replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\n/g, "<br>")
+    }
+    function unmarked(message) {
+        return message.replace(/`([^`\n]+)`/g, "$1")
+    }
+
     function size(bytes) {
         if (bytes < 1024)
             return bytes + " bytes"
@@ -838,21 +849,27 @@ Popup {
             Layout.fillWidth: true
         }
 
-        // The tool's own message for a refusal.
-        Label {
-            objectName: "exportRefusal"
-            text: panel.refusal
-            visible: text !== ""
-            color: Colors.textOnDanger
-            wrapMode: Text.Wrap
-            padding: Spacing.xs
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
-            background: Rectangle {
-                radius: 6
-                color: Colors.danger
-            }
+        // The tool's own message for a refusal. The box pads it: rich text
+        // is drawn without a Label's own padding (hal-c2/ljos-ui#949).
+        Rectangle {
+            visible: panel.refusal !== ""
+            radius: 6
+            color: Colors.danger
+            implicitHeight: exportRefusalText.implicitHeight + 2 * Spacing.xs
             Layout.fillWidth: true
+
+            Label {
+                id: exportRefusalText
+                objectName: "exportRefusal"
+                anchors.fill: parent
+                anchors.margins: Spacing.xs
+                text: panel.marked(panel.refusal)
+                textFormat: Text.RichText
+                color: Colors.textOnDanger
+                wrapMode: Text.Wrap
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: panel.unmarked(panel.refusal)
+            }
         }
 
         Label {
@@ -868,20 +885,25 @@ Popup {
         }
 
         // Why the build stopped, in the builder's words.
-        Label {
-            objectName: "exportBuildRefusal"
-            text: panel.buildRefusal
-            visible: text !== ""
-            color: Colors.textOnDanger
-            wrapMode: Text.Wrap
-            padding: Spacing.xs
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: text
-            background: Rectangle {
-                radius: 6
-                color: Colors.danger
-            }
+        Rectangle {
+            visible: panel.buildRefusal !== ""
+            radius: 6
+            color: Colors.danger
+            implicitHeight: exportBuildRefusalText.implicitHeight + 2 * Spacing.xs
             Layout.fillWidth: true
+
+            Label {
+                id: exportBuildRefusalText
+                objectName: "exportBuildRefusal"
+                anchors.fill: parent
+                anchors.margins: Spacing.xs
+                text: panel.marked(panel.buildRefusal)
+                textFormat: Text.RichText
+                color: Colors.textOnDanger
+                wrapMode: Text.Wrap
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: panel.unmarked(panel.buildRefusal)
+            }
         }
 
         Label {
@@ -993,8 +1015,10 @@ Popup {
             TextButton {
                 text: panel.isDeck ? "Write deck" : "Write bundle"
                 Accessible.name: text
-                // A build reads the bundle this would replace.
-                enabled: panel.entry !== "" && !panel.busy && !panel.building
+                // A build reads the bundle this would replace, and a write
+                // the last check refused would be refused too: it waits, as
+                // "Build and open" does, until a check no longer refuses.
+                enabled: panel.entry !== "" && !panel.busy && !panel.building && panel.refusal === ""
                 accent: true
                 icon_: "export"
                 onClicked: panel.run(false)

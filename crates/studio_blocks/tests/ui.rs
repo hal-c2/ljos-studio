@@ -4375,6 +4375,29 @@ fn export_button(w: &mut UiWorld, name: String, state: String) -> StepResult {
         .ok_or_else(|| format!("{name:?} is {:?}", button.states))
 }
 
+/// The refusal is rich text whose `code` spans are the names the tool put
+/// in backticks: read as the label holds it, since its accessible name is
+/// the words without the markup.
+#[then(regex = r#"^the export panel's refusal shows "([^"]+)" as code$"#)]
+fn export_refusal_code(w: &mut UiWorld, name: String) -> StepResult {
+    let window = w.window()?;
+    let label = ljos_drive::find_below(window.engine(), window.root, "exportRefusal")
+        .ok_or("the export panel has no place for a refusal")?;
+    let read = |property: &str| {
+        window
+            .engine()
+            .read_by_name(label, property)
+            .to_js_string()
+            .to_string()
+    };
+    let (text, format) = (read("text"), read("textFormat"));
+    let want = format!("<code>{name}</code>");
+    // Text.RichText.
+    (format == "1" && text.contains(&want) && !text.contains('`'))
+        .then_some(())
+        .ok_or_else(|| format!("the refusal reads {text:?} in the text format {format}"))
+}
+
 fn export_panel(window: &Window) -> Result<ObjectId, String> {
     ljos_drive::find_below(window.engine(), window.root, "exportPanel")
         .ok_or_else(|| "the window has no export panel".to_owned())
