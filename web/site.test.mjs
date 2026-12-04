@@ -115,7 +115,10 @@ test("a site of one page that says where it is served names that address", (t) =
   assert.equal(readFileSync(join(site, "robots.txt"), "utf8"), "Sitemap: https://example.org/media/sitemap.xml\n");
 });
 
-test("a site of routes lists each route's address in its sitemap", (t) => {
+// A sitemap names only addresses on its own host and scheme
+// (sitemaps.org): a route whose own canonical address is elsewhere is
+// listed by that host's sitemap, not this one.
+test("a site of routes lists each route served on its host in its sitemap", (t) => {
   const routes = [
     { route: "/", entry: "Main.qml", title: "Media", canonical: "https://example.org/media/" },
     { route: "/about", entry: "About.qml", title: "About" },
@@ -128,9 +131,21 @@ test("a site of routes lists each route's address in its sitemap", (t) => {
   const sitemap = readFileSync(join(site, "sitemap.xml"), "utf8");
   assert.deepEqual(
     [...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]),
-    ["https://example.org/media/", "https://example.org/media/about/", "https://press.example.org/"],
+    ["https://example.org/media/", "https://example.org/media/about/"],
   );
   assert.equal(readFileSync(join(site, "robots.txt"), "utf8"), "Sitemap: https://example.org/media/sitemap.xml\n");
+});
+
+test("a site none of whose routes is served on its host writes no sitemap", (t) => {
+  const routes = [
+    { route: "/", entry: "Main.qml", title: "Media", canonical: "http://example.org/media/" },
+    { route: "/press", entry: "Press.qml", title: "Press", canonical: "https://press.example.org/" },
+  ];
+  const { site } = built(t, { url: SERVED }, routes);
+  const html = readFileSync(join(site, "index.html"), "utf8");
+  assert.ok(html.includes('<link rel="canonical" href="http://example.org/media/" />'), html);
+  assert.ok(!existsSync(join(site, "sitemap.xml")));
+  assert.ok(!existsSync(join(site, "robots.txt")));
 });
 
 test("a site that does not say where it is served names no address", (t) => {

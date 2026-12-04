@@ -780,7 +780,8 @@ lowercase letters, digits, `-` and `_` between `/`s), with its own
 the site. The entry is the site's `/` and needs no route; a route of its
 own names its head. `page.url` (`https://example.org/media/`) is where the
 site is served: each route's `canonical` is that and the route unless the
-route names its own, and the builder writes `sitemap.xml` and a
+route names its own, and the builder writes `sitemap.xml` of the
+addresses on the `url`'s host (another host's sitemap lists the rest) and a
 `robots.txt` that points at it. Refused (`invalid_argument`) before
 anything is written: a route that is not one, an entry anywhere but `/`, a
 routed document without a route (`route`); a route or document named

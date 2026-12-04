@@ -1177,7 +1177,8 @@ terminal. `features/ui/export.feature`, `features/project/export-web.feature`,
   which page that is and each routed document's route, so `main.js` makes
   a link that names a routed document (`href: "About.qml"`, matched by
   the end of its path) go to that page, relative to the one it is on.
-  With a `url`, the site gets `sitemap.xml` and a `robots.txt` naming it.
+  With a `url`, the site gets `sitemap.xml` and a `robots.txt` naming it;
+  the sitemap lists only the addresses on that host, as sitemaps.org asks.
   The inspector's "Page on the web" section, on a document's root, edits
   that document's route and head in `ljos-page.json` through
   `project_open`'s files, so it needs no tool of its own.

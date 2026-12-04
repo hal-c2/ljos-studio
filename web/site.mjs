@@ -252,6 +252,22 @@ const back = await page.evaluate(() =>
 );
 check('the page has a link "Home" to "../"', back.some((a) => a.text === "Home" && a.href === "../"), back);
 
+// Then the site's sitemap lists only "https://example.org/media/"
+const sitemap = files.includes("sitemap.xml") ? readFileSync(join(site, "sitemap.xml"), "utf8") : "";
+const listed = [...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
+check(
+  'the site\'s sitemap lists only "https://example.org/media/"',
+  listed.length === 1 && listed[0] === "https://example.org/media/",
+  { listed, files },
+);
+// And the site's robots.txt names "https://example.org/media/sitemap.xml"
+const robots = files.includes("robots.txt") ? readFileSync(join(site, "robots.txt"), "utf8") : "";
+check(
+  'the site\'s robots.txt names "https://example.org/media/sitemap.xml"',
+  robots === "Sitemap: https://example.org/media/sitemap.xml\n",
+  robots,
+);
+
 await browser.close();
 
 const bytes = files.reduce((n, f) => n + statSync(join(site, f)).size, 0);
