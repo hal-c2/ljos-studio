@@ -362,7 +362,9 @@ MouseArea {
         if (s === null)
             return []
         let t = null
-        for (const sib of sibs) {
+        // Over the selection the person points at it, whatever it overlaps:
+        // what holds it is what it is measured to.
+        for (const sib of holds(s, at) ? [] : sibs) {
             // The smallest under the pointer is the one the person sees.
             if (holds(sib.window, at) && (t === null || sib.window.width * sib.window.height < t.width * t.height))
                 t = sib.window
@@ -1294,10 +1296,12 @@ MouseArea {
             event.accepted = event.key !== Qt.Key_Escape && playKey(event)
             return
         }
-        // Alt alone measures from where the pointer rests; it is not
-        // taken, so whatever else Alt is for still has it.
+        // Alt alone measures from where the pointer rests, when it rests
+        // on the canvas: where it was before it left is not where it is.
+        // It is not taken, so whatever else Alt is for still has it.
         if (event.key === Qt.Key_Alt) {
-            measure(true)
+            if (containsMouse)
+                measure(true)
             event.accepted = false
             return
         }
