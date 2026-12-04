@@ -176,8 +176,9 @@ Feature: An agent builds a page from starter sections
     And the file "Sections/qmldir" does not exist
     And the file "Page.ljos" does not contain "Hero"
 
-  # Each one loads where it is placed, and paints with no colour of its own:
-  # a literal would stay the same in light and dark.
+  # Each one paints with no colour of its own: a literal would stay the same
+  # in light and dark. That each one loads where it is placed is
+  # features/preview/starter_sections.feature, where a preview compiles it.
   Scenario Outline: The starter <name> loads and paints with the theme's roles
     When the agent calls the tool "node_insert" with:
       """json

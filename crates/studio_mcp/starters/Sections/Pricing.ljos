@@ -10,7 +10,7 @@ Rectangle {
     property int columns: compact ? 1 : 3
     property real gutter: compact ? Spacing.lg : Spacing.xxl
 
-    width: parent ? parent.width : 960
+    width: parent?.width ?? 960
     height: body.height + 2 * Spacing.xxl
     fill: Colors.surface
 
