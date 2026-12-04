@@ -129,6 +129,39 @@ Feature: The canvas tools place the children of Ljós's own layouts by Ljós's r
     Then the agent is refused with "not_actionable"
     And the refusal's "/details/kind" is "arranged"
 
+  # Box and Pages are Ljos.Layout's alone, and its Arrangement is the base
+  # they share: in a file without the import each is the project's own
+  # type, and what it holds is placed by its own x and y.
+  Scenario Outline: A project's own <type> places nothing
+    Given the file "<type>.qml":
+      """qml
+      import QtQuick
+      Item {}
+      """
+    And the file "Own.qml":
+      """qml
+      import QtQuick
+
+      Rectangle {
+          id: root
+          <type> {
+              Rectangle { id: inner; width: 20; height: 20 }
+          }
+      }
+      """
+    When the agent calls the tool "node_arrange" with:
+      """json
+      {"action": "place", "doc": "Own.qml", "places": [{"node": {"id": "inner"}, "x": 5, "width": 33}]}
+      """
+    Then the file "Own.qml" contains "x: 5"
+    And the file "Own.qml" contains "width: 33"
+
+    Examples:
+      | type        |
+      | Pages       |
+      | Box         |
+      | Arrangement |
+
   Scenario: Qt's Row in a file that imports only QtQuick stays a positioner
     Given the file "Qt.qml":
       """qml

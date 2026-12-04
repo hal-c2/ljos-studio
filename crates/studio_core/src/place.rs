@@ -150,10 +150,14 @@ pub fn qualified(ty: &str, imports: &[crate::outline::Import]) -> String {
 /// How the parent's type places its children, by the first of its types
 /// that says. A type qualified by `Ljos.Layout` ([`qualified`]) is Ljós's;
 /// a bare `Row` is Qt's positioner, as a file importing only `QtQuick`
-/// means it. A running preview names a Ljós arrangement by its base,
-/// `Arrangement`, and `Pages` by its own name.
+/// means it. A bare `Box` or `Pages` is the project's own type: those names
+/// are Ljós's only through `Ljos.Layout`. A running preview names types
+/// bare, its object's type and then those it is made from; one of Ljós's
+/// arrangements is made from `Arrangement` and that from `Layout`, which is
+/// how a component of the project whose root is a `Box` is known by its
+/// preview, and a project's own `Arrangement` is not.
 fn arranger<'a>(parent_types: &[&'a str]) -> Option<(Arranger, &'a str)> {
-    parent_types.iter().find_map(|ty| {
+    parent_types.iter().enumerate().find_map(|(i, ty)| {
         let short = ty.rsplit(['.', '/']).next().unwrap_or(ty);
         let module = ty
             .strip_suffix(short)
@@ -173,8 +177,9 @@ fn arranger<'a>(parent_types: &[&'a str]) -> Option<(Arranger, &'a str)> {
                 Some((Arranger::Layout, short))
             }
             "Row" | "Column" | "Grid" | "Flow" => Some((Arranger::Positioner, short)),
-            "Arrangement" => Some((Arranger::Arrangement, short)),
-            "Pages" => Some((Arranger::Pages, short)),
+            "Arrangement" if parent_types.get(i + 1) == Some(&"Layout") => {
+                Some((Arranger::Arrangement, short))
+            }
             _ => None,
         }
     })
@@ -1374,6 +1379,20 @@ mod tests {
             Some(Arranger::Positioner)
         );
         assert_eq!(arranger(&["Box"]), None);
+        // Pages is Ljós's only by the file's imports: bare, it is the
+        // project's own, and so is an `Arrangement` not made from `Layout`.
+        assert_eq!(arranger(&["Pages"]), None);
+        assert_eq!(arranger(&["Arrangement"]), None);
+        assert_eq!(arranger(&["Arrangement", "Item"]), None);
+        // A preview's chain for a component whose root is Ljós's Box.
+        assert_eq!(
+            arranger(&["Card", "Box", "Arrangement", "Layout", "Item"]).map(|(a, _)| a),
+            Some(Arranger::Arrangement)
+        );
+        assert_eq!(
+            arranger(&["Ljos.Layout.Pages"]).map(|(a, _)| a),
+            Some(Arranger::Pages)
+        );
         assert!(reads_layout(&["Ljos.Layout.Box"]));
         assert!(!reads_layout(&["QtQuick.Column"]));
     }
