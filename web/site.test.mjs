@@ -32,17 +32,18 @@ function put(at, text) {
 }
 
 // A project with an export in `build/web`, and a build of it.
-function project(t, page = {}, imports = []) {
+function project(t, page = {}, imports = [], routes) {
   const root = mkdtempSync(join(tmpdir(), "ljos-site-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const bundle = join(root, "build", "web");
   const contents = { "Main.qml": "Item {}\n" };
-  for (const at of [page.icon, page.image]) if (at) contents[at] = "<svg/>\n";
+  for (const r of routes ?? []) contents[r.entry] ??= "Item {}\n";
+  for (const at of [page.icon, page.image, ...(routes ?? []).map((r) => r.image)]) if (at) contents[at] = "<svg/>\n";
   const files = Object.entries(contents).map(([path, text]) => {
     put(join(bundle, path), text);
     return { path, bytes: Buffer.byteLength(text) };
   });
-  const manifest = { format: "ljos-site", version: 1, target: "web", entry: "Main.qml", files, imports, modules: [], page, ljos_web: "0".repeat(40) };
+  const manifest = { format: "ljos-site", version: 1, target: "web", entry: "Main.qml", files, imports, modules: [], page, ...(routes && { routes }), ljos_web: "0".repeat(40) };
   put(join(bundle, "ljos-site.json"), JSON.stringify(manifest));
   const site = join(root, "build", "web-site");
   const build = (env = {}, node = []) => {
@@ -60,8 +61,8 @@ function project(t, page = {}, imports = []) {
   return { root, site, build };
 }
 
-function built(t, page) {
-  const made = project(t, page);
+function built(t, page, routes) {
+  const made = project(t, page, [], routes);
   const first = made.build();
   assert.equal(first.status, 0, first.stdout + first.stderr);
   return made;
@@ -95,6 +96,51 @@ test("a page with an icon names only its own", (t) => {
   const { site } = built(t, { icon: "images/logo.svg" });
   const html = readFileSync(join(site, "index.html"), "utf8");
   assert.deepEqual(html.match(/<link rel="icon"[^>]*>/g), ['<link rel="icon" href="./images/logo.svg" />']);
+});
+
+// A site that says where it is served: its address is what a search result
+// and a shared link name, and a crawler finds its pages from there.
+const SERVED = "https://example.org/media";
+
+test("a site of one page that says where it is served names that address", (t) => {
+  const { site } = built(t, { title: "Media", url: SERVED, image: "images/card.svg" });
+  const html = readFileSync(join(site, "index.html"), "utf8");
+  assert.ok(html.includes('<link rel="canonical" href="https://example.org/media/" />'), html);
+  assert.ok(html.includes('<meta property="og:url" content="https://example.org/media/" />'), html);
+  assert.ok(html.includes('<meta property="og:image" content="https://example.org/media/images/card.svg" />'), html);
+  assert.equal(
+    readFileSync(join(site, "sitemap.xml"), "utf8"),
+    '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>https://example.org/media/</loc></url>\n</urlset>\n',
+  );
+  assert.equal(readFileSync(join(site, "robots.txt"), "utf8"), "Sitemap: https://example.org/media/sitemap.xml\n");
+});
+
+test("a site of routes lists each route's address in its sitemap", (t) => {
+  const routes = [
+    { route: "/", entry: "Main.qml", title: "Media", canonical: "https://example.org/media/" },
+    { route: "/about", entry: "About.qml", title: "About" },
+    { route: "/press", entry: "Press.qml", title: "Press", canonical: "https://press.example.org/" },
+  ];
+  const { site } = built(t, { url: `${SERVED}/`, image: "images/card.svg" }, routes);
+  const html = readFileSync(join(site, "index.html"), "utf8");
+  assert.ok(html.includes('<link rel="canonical" href="https://example.org/media/" />'), html);
+  assert.ok(html.includes('<meta property="og:image" content="https://example.org/media/images/card.svg" />'), html);
+  const sitemap = readFileSync(join(site, "sitemap.xml"), "utf8");
+  assert.deepEqual(
+    [...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]),
+    ["https://example.org/media/", "https://example.org/media/about/", "https://press.example.org/"],
+  );
+  assert.equal(readFileSync(join(site, "robots.txt"), "utf8"), "Sitemap: https://example.org/media/sitemap.xml\n");
+});
+
+test("a site that does not say where it is served names no address", (t) => {
+  const { site } = built(t, { image: "images/card.svg" });
+  const html = readFileSync(join(site, "index.html"), "utf8");
+  assert.ok(!html.includes('rel="canonical"'), html);
+  assert.ok(!html.includes("og:url"), html);
+  assert.ok(html.includes('<meta property="og:image" content="./images/card.svg" />'), html);
+  assert.ok(!existsSync(join(site, "sitemap.xml")));
+  assert.ok(!existsSync(join(site, "robots.txt")));
 });
 
 test("a site Studio built is replaced, and nothing is left beside it", (t) => {

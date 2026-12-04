@@ -119,7 +119,14 @@ const listed = new Set(files.map((f) => f.path));
 if (!listed.has(entry)) fail(`its entry ${entry} is not one of its files`);
 for (const m of modules) if (!listed.has(m.qmldir)) fail(`${m.module}'s ${m.qmldir} is not one of its files`);
 for (const at of [page.icon, page.image]) if (at && !listed.has(at)) fail(`the page's picture ${at} is not one of its files`);
-const routes = given?.length ? given : [{ route: "/", entry, title: page.title, description: page.description, image: page.image }];
+// Where the site is served, when the project says: a shared link's picture
+// is fetched by a crawler that has only its address, so it is absolute.
+const served = page.url ? (page.url.endsWith("/") ? page.url : `${page.url}/`) : null;
+// A site of one page has no routes in its export: its page is the entry at
+// `/`, whose address is where the site is served, as an export's own `/`.
+const routes = given?.length
+  ? given
+  : [{ route: "/", entry, title: page.title, description: page.description, image: page.image, canonical: served ?? undefined }];
 const ROUTE = /^\/([a-z0-9][a-z0-9_-]*(\/[a-z0-9][a-z0-9_-]*)*)?$/;
 if (routes[0].route !== "/" || routes[0].entry !== entry) fail(`its first route is ${routes[0].entry} at ${routes[0].route}, not its entry at /: export again`);
 for (const r of routes) {
@@ -174,9 +181,6 @@ copyFileSync(join(bundle, "ljos-site.json"), join(site, "ljos-site.json"));
 // Each page's head: what a browser's tab, a search result and a shared
 // link show of it.
 const html = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-// Where the site is served, when the project says: a shared link's picture
-// is fetched by a crawler that has only its address, so it is absolute.
-const served = page.url ? (page.url.endsWith("/") ? page.url : `${page.url}/`) : null;
 const headOf = (r) => {
   const up = upFrom(r.route);
   const head = [];
