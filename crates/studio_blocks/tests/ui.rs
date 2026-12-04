@@ -6059,21 +6059,28 @@ fn frame_fits(w: &mut UiWorld, target: String) -> StepResult {
 
 /// Where each target's frame is drawn, the one shown and those beside it.
 fn frames_drawn(window: &Window) -> Vec<(String, ljos::item::kurbo::Rect)> {
+    // The targets are the project's: a name is a frame's when the canvas
+    // holds a frame of that name, live or beside.
+    let is_frame = |target: &str| {
+        window.frame(target).is_ok()
+            || ljos_drive::find(window.engine(), &[window.root], &format!("beside {target}"))
+                .is_ok()
+    };
     let mut found = Vec::new();
     window.stage.scene.accessibility_tree().walk(|_, _, d| {
         let role = ljos_a11y::role_word(d.role);
         let b = d.bounds;
         let rect = ljos::item::kurbo::Rect::new(b.x0, b.y0, b.x1, b.y1);
         let name = d.name.to_string();
-        if role == "image" && ["Desktop", "Tablet", "Phone"].contains(&name.as_str()) {
+        if role == "image" && !name.is_empty() {
             found.push((name, rect));
         } else if role == "button"
             && let Some(target) = name.strip_prefix("Show ")
-            && ["Desktop", "Tablet", "Phone"].contains(&target)
         {
             found.push((target.to_owned(), rect));
         }
     });
+    found.retain(|(name, _)| is_frame(name));
     found
 }
 
