@@ -333,7 +333,12 @@ fn open(studio: &Mutex<Studio>, a: OpenArgs) -> Result<OpenOut, SurfaceError> {
     // with its targets listed, before anything starts or resizes.
     let targets = studio.session.breakpoints().map_err(error)?;
     let asked = match &a.target {
-        Some(name) => Some(studio.session.target(name).map_err(error)?),
+        Some(name) => Some(targets.get(name).ok_or_else(|| {
+            error(studio_core::Error::NoTarget {
+                name: name.clone(),
+                names: targets.names(),
+            })
+        })?),
         None => None,
     };
     // A project that has no `desktop` starts on its widest.
@@ -345,19 +350,19 @@ fn open(studio: &Mutex<Studio>, a: OpenArgs) -> Result<OpenOut, SurfaceError> {
     let mocks = preview::mocks(studio.session.store());
     let mut previews = preview::lock(&studio.previews);
     let previous = previews.open.as_ref();
-    let target = a.target.clone().or_else(|| {
-        if a.size.is_some() {
-            None
-        } else {
-            // A target the project no longer has is a size of its own now.
-            previous
-                .and_then(|o| o.target.clone())
-                .filter(|t| targets.get(t).is_some())
-        }
-    });
+    // The target the preview is on, as the project defines it now: one it
+    // no longer has leaves a size of its own.
+    let kept = match (&a.target, a.size) {
+        (None, None) => previous
+            .and_then(|o| o.target.as_deref())
+            .and_then(|t| targets.get(t)),
+        _ => None,
+    };
+    let target = a.target.clone().or_else(|| kept.map(|t| t.name.clone()));
     let size = a
         .size
-        .or_else(|| asked.as_ref().map(|t| t.size()))
+        .or_else(|| asked.map(|t| t.size()))
+        .or_else(|| kept.map(|t| t.size()))
         .or_else(|| previous.map(|o| o.screen))
         .unwrap_or_else(|| first.size());
     let fit = a
