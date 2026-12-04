@@ -114,7 +114,7 @@ struct ArrangeArgs {
     /// For `wrap`.
     #[serde(rename = "in")]
     wrap_in: Option<Wrap>,
-    /// For `wrap`; for `align` `distribute_h`/`distribute_v`, the gap to leave: the first stays and the rest follow.
+    /// For `wrap`; for `align` `distribute_h`/`distribute_v`, optional: the gap to leave, in the preview's pixels as the canvas measures them. Without it the outer two stay and those between are evened out; with it the leftmost (`distribute_h`) or topmost (`distribute_v`) stays, wherever it is in `nodes`, and the rest follow it in their order along that axis.
     spacing: Option<f64>,
     /// For `wrap` in a Grid.
     columns: Option<u32>,
@@ -207,6 +207,11 @@ struct NodeGeometry {
     /// An object of a 3D scene has no box: its axes on the view instead.
     #[serde(skip_serializing_if = "Option::is_none")]
     scene: Option<Spatial>,
+    /// How many of the window's pixels one of the parent's is, across and
+    /// down: a move worked out on the window is divided by it before it is
+    /// written. 1 where the parent has no size to tell it by.
+    #[serde(skip)]
+    scale: (f64, f64),
 }
 
 /// A model, a light or a camera on the picture of its view, for the canvas to
@@ -388,6 +393,14 @@ fn as_written(node: &Node, drag: &Drag, mut local: Rect) -> Rect {
     local
 }
 
+/// How many window pixels one of an object's own is, from its box on the
+/// window and its own size; a turned object's box is its bounds, so this
+/// is only near. 1 when either is not a size.
+fn ratio(window: f64, own: f64) -> f64 {
+    let r = window / own;
+    if r.is_finite() && r > 0.0 { r } else { 1.0 }
+}
+
 fn geometry(studio: &mut Studio, a: &GeometryArgs) -> Result<GeometryOut, SurfaceError> {
     let (tree, generation) = studio.session.tree(&a.doc).map_err(error)?;
     if let Some(given) = a.generation
@@ -468,6 +481,12 @@ fn geometry(studio: &mut Studio, a: &GeometryArgs) -> Result<GeometryOut, Surfac
             window: here.map(|p| p.window),
             drag,
             scene,
+            scale: parent_placed.map_or((1.0, 1.0), |p| {
+                (
+                    ratio(p.window.width, p.local.width),
+                    ratio(p.window.height, p.local.height),
+                )
+            }),
         });
     }
     Ok(GeometryOut {
@@ -650,6 +669,19 @@ fn align(studio: &mut Studio, a: &AlignArgs) -> Result<ManyOut, SurfaceError> {
             "distributing takes two objects or more",
         ));
     }
+    // One object named twice would make up the two a spacing needs and be
+    // moved twice in one edit.
+    let mut named: Vec<String> = Vec::new();
+    for address in &a.nodes {
+        let (handle, node) = studio.session.resolve(&a.doc, address).map_err(error)?;
+        if named.contains(&handle) {
+            return Err(SurfaceError::invalid_argument(format!(
+                "`{}` is named twice in `nodes`: each object is named once",
+                node.id.as_deref().unwrap_or(&handle)
+            )));
+        }
+        named.push(handle);
+    }
     let found = geometry(
         studio,
         &GeometryArgs {
@@ -672,6 +704,8 @@ fn align(studio: &mut Studio, a: &AlignArgs) -> Result<ManyOut, SurfaceError> {
         boxes.push(window);
         locals.push(local);
     }
+    // The boxes, the parent's and the spacing are the window's, as the
+    // canvas draws and measures them; `x` and `y` are each parent's own.
     let moves = match a.spacing {
         Some(gap) => place::spaced(&boxes, a.align == Align::DistributeH, gap),
         None => place::aligned(&boxes, a.align, found.parent),
@@ -682,11 +716,12 @@ fn align(studio: &mut Studio, a: &AlignArgs) -> Result<ManyOut, SurfaceError> {
         .zip(locals)
         .zip(moves)
         .map(|((node, local), (dx, dy))| {
+            let (sx, sy) = node.scale;
             (
                 Address::Node(node.node.clone()),
                 Wanted {
-                    x: (dx != 0.0).then_some(local.x + dx),
-                    y: (dy != 0.0).then_some(local.y + dy),
+                    x: (dx != 0.0).then_some(local.x + dx / sx),
+                    y: (dy != 0.0).then_some(local.y + dy / sy),
                     ..Wanted::default()
                 },
             )

@@ -675,7 +675,8 @@ fn around(boxes: &[Rect]) -> Rect {
 }
 
 /// How far each of `boxes` moves to stand `gap` apart along one axis, in
-/// their order on it: the first stays, and the rest follow it.
+/// their order on it: the first along the axis stays, wherever it is in
+/// `boxes`, and the rest follow it.
 pub fn spaced(boxes: &[Rect], horizontal: bool, gap: f64) -> Vec<(f64, f64)> {
     let span = |b: &Rect| {
         if horizontal {
