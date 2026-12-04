@@ -221,6 +221,15 @@ function dedent(text) {
 
 const fileText = (step) => `${docstring(step)}\n`;
 
+function entryWith(got, pointer, want) {
+  if (want === null || typeof want !== "object" || Array.isArray(want))
+    throw new Error(`the docstring is no object: ${JSON.stringify(want)}`);
+  if (!Array.isArray(got)) throw new Error(`\`${pointer}\` is not a list: ${JSON.stringify(got)}`);
+  const fields = Object.entries(want);
+  if (!got.some((entry) => entry !== null && typeof entry === "object" && fields.every(([key, value]) => key in entry && equal(entry[key], value))))
+    throw new Error(`\`${pointer}\` has no entry with ${JSON.stringify(want)}: ${JSON.stringify(got)}`);
+}
+
 function at(value, pointer) {
   let here = value;
   for (const raw of pointer.split("/").slice(1)) {
@@ -399,6 +408,15 @@ const STEPS = [
     const want = json(docstring(s));
     if (!got.some((entry) => equal(entry, want)))
       throw new Error(`\`${pointer}\` has no entry ${JSON.stringify(want)}: ${JSON.stringify(got)}`);
+  }),
+  // One entry of a list holds the docstring's fields with those values,
+  // whatever else it holds: a finding of Ljós's audit names its rule and
+  // its place, and says more in words that are Ljós's to choose.
+  step("then", /^the answer's "(\/[^"]*)" has an entry with:$/, (w, s, pointer) => {
+    entryWith(must(w.ok(), pointer), pointer, w.substitute(json(docstring(s))));
+  }),
+  step("then", /^the refusal's "(\/[^"]*)" has an entry with:$/, (w, s, pointer) => {
+    entryWith(must(w.refusal(), pointer), pointer, w.substitute(json(docstring(s))));
   }),
   step("then", /^the answer's "(\/[^"]*)" is absent$/, (w, s, pointer) => {
     const got = at(w.ok(), pointer);
