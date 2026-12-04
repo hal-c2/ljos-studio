@@ -86,7 +86,10 @@ pub fn placer<'a>(types: &[&'a str]) -> Option<&'a str> {
 pub fn reads_layout(types: &[&str]) -> bool {
     matches!(
         arranger(types),
-        Some((Arranger::Layout | Arranger::Arrangement | Arranger::Pages, _))
+        Some((
+            Arranger::Layout | Arranger::Arrangement | Arranger::Pages,
+            _
+        ))
     )
 }
 
@@ -97,7 +100,10 @@ pub const LJOS_LAYOUT: &str = "Ljos.Layout";
 /// The names a module gives a type that places children, so that a name a
 /// file writes is read as the one its imports mean.
 const PLACERS: [(&str, &[&str]); 3] = [
-    (LJOS_LAYOUT, &["Row", "Column", "Box", "Grid", "Flow", "Pages"]),
+    (
+        LJOS_LAYOUT,
+        &["Row", "Column", "Box", "Grid", "Flow", "Pages"],
+    ),
     ("QtQuick", &["Row", "Column", "Grid", "Flow"]),
     (
         "QtQuick.Layouts",
@@ -1359,7 +1365,10 @@ mod tests {
             arranger(&["QtQuick.Row"]).map(|(a, _)| a),
             Some(Arranger::Positioner)
         );
-        assert_eq!(arranger(&["Row"]).map(|(a, _)| a), Some(Arranger::Positioner));
+        assert_eq!(
+            arranger(&["Row"]).map(|(a, _)| a),
+            Some(Arranger::Positioner)
+        );
         assert_eq!(
             arranger(&["Ljos.Layout.Flow"]).map(|(a, _)| a),
             Some(Arranger::Positioner)
