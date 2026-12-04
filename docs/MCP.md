@@ -288,11 +288,15 @@ writes the file: a name the project lacks is added at `bound`, as wide as
 that and as tall as the target it splits. Every document's root states
 whose `when` is a target's bound as Studio wrote it get the new bound, one
 history entry per document; any other `when` is the app's own and stays.
-The answer is the call's document's edit. Refusals for targets:
+The documents and the file move together: a write that fails takes back
+the documents written before it. The answer is the call's document's
+edit. Refusals for targets:
 `invalid_argument` with `details.kind` `no_target` and the project's
 `targets` for a name it lacks, `invalid` for a bound that would leave the
 targets out of order; `not_actionable` (`breakpoints_unreadable`) while the
-file does not read, saying to mend it or delete it. Refusals:
+file does not read, saying to mend it or delete it; `syntax` (`broken`)
+naming a document that does not parse, whose `when`s could not be kept on
+their targets. Refusals:
 `not_found` with `details.kind` `no_state`, `no_transition` or
 `no_change`; `invalid_argument` for a state or transition that exists
 already (`exists`), `when` and `breakpoint` together, a

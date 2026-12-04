@@ -262,6 +262,27 @@ Feature: A breakpoint is a state the root's width turns on
     And the file "Main.qml" contains "when: root.width < 600"
     And the file ".studio/breakpoints.json" does not exist
 
+  Scenario: A bound is not moved while a document does not parse
+    Given the file "Other.qml":
+      """qml
+      import QtQuick
+
+      Item {
+          id: page
+      """
+    And the agent has called the tool "state_edit" with:
+      """json
+      {"doc": "Main.qml", "action": "add", "state": "compact", "breakpoint": "phone"}
+      """
+    When the agent calls the tool "state_edit" with:
+      """json
+      {"doc": "Main.qml", "action": "bound", "breakpoint": "tablet", "bound": 700}
+      """
+    Then the agent is refused with "syntax"
+    And the refusal's message matches "Other.qml"
+    And the file "Main.qml" contains "when: root.width < 600"
+    And the file ".studio/breakpoints.json" does not exist
+
   Scenario: A target the project lacks is refused with the project's listed
     When the agent calls the tool "state_edit" with:
       """json

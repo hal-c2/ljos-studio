@@ -925,6 +925,96 @@ fn moving_a_bound_rewrites_only_the_whens_studio_wrote() {
     assert_eq!(s.breakpoints().unwrap(), targets);
 }
 
+const COMPACT: &str = "Item {\n    id: root\n    states: [\n        State { name: \"compact\"; when: root.width < 600 }\n    ]\n}\n";
+
+// Its `when` could not be read, so after the move it would no longer be a
+// target's bound as Studio wrote it, and stay at 600 for good.
+#[test]
+fn a_bound_is_not_moved_while_a_document_does_not_parse() {
+    use crate::preview::BREAKPOINTS_FILE;
+    let mut s = Session::open(Box::new(MemStore::new([
+        ("Main.qml".to_owned(), COMPACT.to_owned()),
+        ("Other.qml".to_owned(), "Item {\n    id: page\n".to_owned()),
+    ])));
+    for dry_run in [true, false] {
+        match s.set_bound("tablet", 700, dry_run) {
+            Err(Error::Broken { doc, .. }) => assert_eq!(doc, "Other.qml"),
+            other => panic!("not refused: {other:?}"),
+        }
+    }
+    let (text, _) = s.text("Main.qml").unwrap();
+    assert!(text.contains("when: root.width < 600"), "{text}");
+    assert!(!s.store().exists(BREAKPOINTS_FILE));
+}
+
+/// A store whose writes to `path` fail while `refuse` is set.
+struct RefusingPath {
+    inner: MemStore,
+    path: &'static str,
+    refuse: Arc<AtomicBool>,
+}
+
+impl Store for RefusingPath {
+    fn list(&self, extension: &str) -> Vec<String> {
+        self.inner.list(extension)
+    }
+    fn read(&self, path: &str) -> Result<String, StoreError> {
+        self.inner.read(path)
+    }
+    fn write(&self, path: &str, text: &str) -> Result<(), StoreError> {
+        if path == self.path && self.refuse.load(Ordering::SeqCst) {
+            return Err(StoreError::Io {
+                path: path.to_owned(),
+                message: "no space left on device".to_owned(),
+            });
+        }
+        self.inner.write(path, text)
+    }
+    fn remove(&self, path: &str) -> Result<(), StoreError> {
+        self.inner.remove(path)
+    }
+    fn exists(&self, path: &str) -> bool {
+        self.inner.exists(path)
+    }
+    fn describe(&self) -> String {
+        self.inner.describe()
+    }
+}
+
+// The documents' `when`s and the sidecar's bounds move together, or the
+// next move cannot tell Studio's `when`s from the app's.
+#[test]
+fn a_bound_whose_writes_fail_leaves_every_document_as_it_was() {
+    use crate::preview::BREAKPOINTS_FILE;
+    let other = "Item {\n    id: page\n    states: [\n        State { name: \"two\"; when: page.width >= 600 && page.width < 1024 }\n    ]\n}\n";
+    // The sidecar, written last; and a document after the first.
+    for refused in [BREAKPOINTS_FILE, "Other.qml"] {
+        let refuse = Arc::new(AtomicBool::new(true));
+        let mut s = Session::open(Box::new(RefusingPath {
+            inner: MemStore::new([
+                ("Main.qml".to_owned(), COMPACT.to_owned()),
+                ("Other.qml".to_owned(), other.to_owned()),
+            ]),
+            path: refused,
+            refuse: refuse.clone(),
+        }));
+        assert!(s.set_bound("tablet", 700, false).is_err(), "{refused}");
+        for (doc, was) in [("Main.qml", COMPACT), ("Other.qml", other)] {
+            assert_eq!(s.store().read(doc).unwrap(), was, "{refused}: {doc}");
+            assert_eq!(s.text(doc).unwrap().0, was, "{refused}: {doc}");
+        }
+        assert!(!s.store().exists(BREAKPOINTS_FILE), "{refused}");
+        assert_eq!(s.history().0, [], "{refused}");
+        // Once the disk takes it, the move is whole.
+        refuse.store(false, Ordering::SeqCst);
+        let (_, outcomes) = s.set_bound("tablet", 700, false).unwrap();
+        assert_eq!(outcomes.len(), 2, "{refused}");
+        assert!(s.text("Main.qml").unwrap().0.contains("root.width < 700"));
+        assert!(s.text("Other.qml").unwrap().0.contains("page.width >= 700"));
+        assert!(s.store().exists(BREAKPOINTS_FILE));
+    }
+}
+
 #[test]
 fn a_state_in_a_list_is_edited_inside_its_own_text() {
     let mut s = session_of(
