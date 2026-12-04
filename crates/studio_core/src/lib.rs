@@ -722,8 +722,10 @@ impl Session {
     ///
     /// # Errors
     /// As [`breakpoints`](Self::breakpoints); [`Error::Invalid`] for
-    /// targets that would not read; any document's edit refused. Nothing
-    /// is written then.
+    /// targets that would not read; [`Error::Broken`] for a document that
+    /// does not parse; any document's edit refused. Nothing is written
+    /// then. A write that fails takes back the documents written before
+    /// it, with their history entries.
     pub fn set_bound(
         &mut self,
         name: &str,
@@ -736,11 +738,13 @@ impl Session {
         let mut edits = Vec::new();
         for doc in self.documents() {
             let root = Address::Path("root".to_owned());
-            // A document that does not parse holds no state to keep on
-            // its target; it is mended by hand and its `when` by the next
-            // call.
-            let Ok((_, node)) = self.resolve(&doc, &root) else {
-                continue;
+            // One that does not parse may hold a `when` Studio wrote: moved
+            // past it, that `when` would no longer be any target's bound,
+            // and no later move would know it for Studio's.
+            let node = match self.resolve(&doc, &root) {
+                Ok((_, node)) => node,
+                Err(e @ Error::Broken { .. }) => return Err(e),
+                Err(_) => continue,
             };
             let Some(id) = node.id else {
                 continue;
@@ -778,15 +782,40 @@ impl Session {
             return Ok((after, tried));
         }
         let mut outcomes = Vec::new();
-        for (doc, generation, ops) in &edits {
-            outcomes.push(
-                self.edit_many(doc, Some(*generation), ops, &label, false)?
-                    .0,
-            );
+        let written = edits
+            .iter()
+            .try_for_each(|(doc, generation, ops)| {
+                let outcome = self.edit_many(doc, Some(*generation), ops, &label, false)?;
+                outcomes.push(outcome.0);
+                Ok(())
+            })
+            .and_then(|()| {
+                self.store
+                    .write(preview::BREAKPOINTS_FILE, &after.to_text())
+                    .map_err(Error::from)
+            });
+        if let Err(e) = written {
+            // The `when`s and the sidecar's bounds move together: a `when`
+            // moved past the sidecar's bound is no target's to the next
+            // move.
+            self.take_back(&outcomes)?;
+            return Err(e);
         }
-        self.store
-            .write(preview::BREAKPOINTS_FILE, &after.to_text())?;
         Ok((after, outcomes))
+    }
+
+    /// Takes back `outcomes`, edits just made whose entries are on top of
+    /// the history, newest last, and their entries with them.
+    fn take_back(&mut self, outcomes: &[Outcome]) -> Result<(), Error> {
+        for id in outcomes.iter().rev().filter_map(|o| o.history) {
+            let entry = self.history.peek_undo(None).filter(|e| e.id == id).cloned();
+            if let Some(entry) = entry {
+                self.replay(&entry, false)?;
+                self.history.pop_and_top();
+                self.wrote(&entry.doc);
+            }
+        }
+        Ok(())
     }
 
     /// Whether the project holds no file at all that a walk would list.
