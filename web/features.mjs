@@ -381,10 +381,13 @@ const STEPS = [
     const got = must(w.ok(), pointer);
     if (!equal(got, wanted)) throw new Error(`\`${pointer}\` is ${JSON.stringify(got)}, not ${JSON.stringify(wanted)}`);
   }),
-  step("then", /^the answer's "(\/[^"]*)" is above (-?[0-9.]+)$/, (w, s, pointer, floor) => {
+  // The floor is a number, or a value kept as `$name`.
+  step("then", /^the answer's "(\/[^"]*)" is above (-?[0-9.]+|\$[A-Za-z_]+)$/, (w, s, pointer, floor) => {
+    const bound = floor.startsWith("$") ? w.substitute(floor) : Number(floor);
+    if (typeof bound !== "number") throw new Error(`\`${floor.slice(1)}\` was kept as no number`);
     const got = must(w.ok(), pointer);
     if (typeof got !== "number") throw new Error(`\`${pointer}\` is ${JSON.stringify(got)}, not a number`);
-    if (!(got > Number(floor))) throw new Error(`\`${pointer}\` is ${got}, not above ${floor}`);
+    if (!(got > bound)) throw new Error(`\`${pointer}\` is ${got}, not above ${bound}`);
   }),
   step("then", /^the answer's "(\/[^"]*)" is:$/, (w, s, pointer) => {
     const want = fileText(s);
