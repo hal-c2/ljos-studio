@@ -1093,8 +1093,22 @@ fn answer_is(w: &mut StudioWorld, pointer: String, want: String) -> StepResult {
         .ok_or_else(|| format!("`{pointer}` is {got}, not {want}"))
 }
 
-#[then(regex = r#"^the answer's "(/[^"]*)" is above (-?[0-9.]+)$"#)]
-fn answer_is_above(w: &mut StudioWorld, pointer: String, floor: f64) -> StepResult {
+// The floor is a number, or a value kept as `$name`: where a layout puts
+// one object is told against where it put another, not against a size the
+// theme's tokens could move.
+#[then(regex = r#"^the answer's "(/[^"]*)" is above (-?[0-9.]+|\$[A-Za-z_]+)$"#)]
+fn answer_is_above(w: &mut StudioWorld, pointer: String, floor: String) -> StepResult {
+    let floor = match floor.strip_prefix('$') {
+        Some(name) => w
+            .kept
+            .get(name)
+            .ok_or_else(|| format!("nothing was kept as `{name}`"))?
+            .as_f64()
+            .ok_or_else(|| format!("`{name}` was kept as no number"))?,
+        None => floor
+            .parse::<f64>()
+            .map_err(|e| format!("`{floor}` is no number: {e}"))?,
+    };
     let got = at(w.answer()?, &pointer)?;
     let number = got
         .as_f64()
