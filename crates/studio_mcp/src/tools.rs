@@ -1478,32 +1478,38 @@ fn starter_to_bring(studio: &Mutex<Studio>, a: &InsertArgs) -> Option<crate::sta
 }
 
 /// Writes `starter` into the project: its file and its `qmldir` line, an
-/// undo step of its own.
+/// undo step of its own. Returns that step's history entry, which
+/// [`take_back_starter`] takes back by.
 fn bring_starter(
     studio: &Mutex<Studio>,
     starter: &crate::starters::Starter,
-) -> Result<(), SurfaceError> {
+) -> Result<Option<u64>, SurfaceError> {
     let mut s = lock(studio);
-    crate::starters::bring(&mut s.session, starter, false).map_err(|e| match e {
+    let outcome = crate::starters::bring(&mut s.session, starter, false).map_err(|e| match e {
         crate::starters::Refused::Module(message) => SurfaceError::invalid_argument(message)
             .with_details(json!({ "kind": "starter_module" })),
         crate::starters::Refused::Core(e) => error(e),
     })?;
-    Ok(())
+    Ok(outcome.history)
 }
 
-/// Takes back a starter [`bring_starter`] wrote, when the insert it was
-/// written for was refused: a refused insert leaves the project as it was.
-/// Only while its entry is still the newest, so another writer's edit in
-/// between is never what goes.
-fn take_back_starter(studio: &Mutex<Studio>, starter: &crate::starters::Starter) {
+/// Takes back the starter [`bring_starter`] wrote as the history entry
+/// `created`, when the insert it was written for was refused: a refused
+/// insert leaves the project as it was. Only while that entry is still the
+/// newest: the lock is let go between the two, so another writer may have
+/// undone it and made a block of their own at the same path, and theirs is
+/// never what goes. Whether it was taken back.
+fn take_back_starter(studio: &Mutex<Studio>, created: Option<u64>) -> bool {
+    let Some(created) = created else {
+        return false;
+    };
     let mut s = lock(studio);
-    let newest = s.session.history().0.pop();
-    if newest.is_some_and(|e| e.doc == starter.path() && e.label == "create block") {
-        // The insert's refusal is what the caller hears; a failed take-back
-        // leaves the file, which undo can still take.
-        let _ = s.session.undo_newest();
+    if s.session.history().0.last().map(|e| e.id) != Some(created) {
+        return false;
     }
+    // The insert's refusal is what the caller hears; a failed take-back
+    // leaves the file, which undo can still take.
+    s.session.undo_newest().is_ok()
 }
 
 fn literal(value: LiteralArg) -> Literal {
@@ -2882,13 +2888,12 @@ fn edits(studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
                     }
                     let (text, mut imports) = insert_text(&studio, &mut a)?;
                     let starter = starter_to_bring(&studio, &a);
-                    if let Some(starter) = starter.as_ref().filter(|_| !a.dry_run) {
-                        bring_starter(&studio, starter)?;
-                    }
+                    let brought = match starter.as_ref().filter(|_| !a.dry_run) {
+                        Some(starter) => bring_starter(&studio, starter)?,
+                        None => None,
+                    };
                     let refused = |e: SurfaceError| {
-                        if let Some(starter) = starter.as_ref().filter(|_| !a.dry_run) {
-                            take_back_starter(&studio, starter);
-                        }
+                        take_back_starter(&studio, brought);
                         e
                     };
                     // A dry run writes no starter, so the project has no
@@ -3220,5 +3225,48 @@ mod tests {
             .read("Main.qml")
             .unwrap();
         assert!(text.contains("when: root.width < 500"), "{text}");
+    }
+
+    fn sections_project() -> std::sync::Mutex<Studio> {
+        let main = "import QtQuick\n\nItem {}\n";
+        let store = MemStore::new([("Main.qml".to_owned(), main.to_owned())]);
+        let timer = Arc::new(crate::timer::ThreadTimer::default());
+        std::sync::Mutex::new(Studio::with_store(Box::new(store), timer))
+    }
+
+    // The take-back of a refused insert's starter is what the insert wrote,
+    // and nothing else: with no other writer between, the starter goes.
+    #[test]
+    fn a_refused_inserts_starter_is_taken_back() {
+        let studio = sections_project();
+        let hero = crate::starters::find("Sections.Hero").unwrap();
+        let brought = super::bring_starter(&studio, &hero).unwrap();
+        assert!(super::take_back_starter(&studio, brought));
+        assert!(!studio.lock().unwrap().session.store().exists(&hero.path()));
+    }
+
+    // The lock is let go between the starter's write and its take-back. A
+    // writer who undoes the starter in that gap and places a block of their
+    // own at its path keeps it: the take-back is of one history entry, not of
+    // whatever is at the path.
+    #[test]
+    fn a_take_back_leaves_another_writers_block_at_the_starters_path() {
+        let studio = sections_project();
+        let hero = crate::starters::find("Sections.Hero").unwrap();
+        let brought = super::bring_starter(&studio, &hero).unwrap();
+        let theirs = "import QtQuick\n\nRectangle { objectName: \"theirs\" }\n";
+        {
+            let mut s = studio.lock().unwrap();
+            s.session.act_as("other", 1);
+            s.session.undo_newest().unwrap();
+            s.session
+                .create_block_described(&hero.path(), theirs, "", false)
+                .unwrap();
+        }
+        assert!(!super::take_back_starter(&studio, brought));
+        let s = studio.lock().unwrap();
+        assert_eq!(s.session.store().read(&hero.path()).unwrap(), theirs);
+        let qmldir = s.session.store().read("Sections/qmldir").unwrap();
+        assert!(qmldir.contains(&hero.decl.file), "{qmldir}");
     }
 }
