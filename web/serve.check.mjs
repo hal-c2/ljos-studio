@@ -143,7 +143,33 @@ check("the page logged no errors", said.length === 0, said);
 {
   const inFrame = page.frames().find((f) => f !== page.mainFrame());
   const asked = () => inFrame.evaluate(() => window.resizes);
+  // The project switched to above reloaded the page, and its first open
+  // began at whatever size the frame had then: once it is drawn the page
+  // tells the frame the size it has now (main.js `refresh`, then `place`).
+  // That is a real resize, and on a loaded runner it arrived among the
+  // thirty frames below (#44: one ask, for the frame's own 854 × 592). So
+  // they start once the preview is drawn and the last size it was told is
+  // the frame's; a failure says what was asked, at what size, and when.
+  const frameSize = () =>
+    page.evaluate(() => {
+      const box = document.getElementById("frame").getBoundingClientRect();
+      return { width: Math.round(box.width), height: Math.round(box.height) };
+    });
+  const told = () => inFrame.evaluate(() => window.sizes.at(-1) ?? null);
+  const calm = await page
+    .waitForFunction(
+      () => {
+        const box = document.getElementById("frame").getBoundingClientRect();
+        const last = document.getElementById("frame").contentWindow.sizes?.at(-1);
+        return document.getElementById("state").textContent.startsWith("Up to date") && last?.width === Math.round(box.width) && last?.height === Math.round(box.height);
+      },
+      null,
+      { timeout: 10000 },
+    )
+    .then(() => true, () => false);
+  check("the preview is told the frame's size before the style changes", calm, { state: await state(), frame: await frameSize(), told: await told() });
   const before = (await asked()).length;
+  const frameBefore = await frameSize();
   await page.evaluate(async () => {
     const app = document.getElementById("app");
     for (let i = 0; i < 30; i++) {
@@ -151,7 +177,11 @@ check("the page logged no errors", said.length === 0, said);
       await new Promise(requestAnimationFrame);
     }
   });
-  check("thirty style changes that move nothing ask for no resize", (await asked()).length === before, (await asked()).slice(before));
+  check("thirty style changes that move nothing ask for no resize", (await asked()).length === before, {
+    asked: (await asked()).slice(before),
+    frame: { before: frameBefore, after: await frameSize() },
+    state: await state(),
+  });
   await page.setViewportSize({ width: 1200, height: 800 });
   // Once the shell has laid out again and the frame has been told, however
   // long a loaded machine takes; what it was asked by then says why if not.
