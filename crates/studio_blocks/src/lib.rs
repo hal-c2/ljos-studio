@@ -1464,14 +1464,17 @@ fn publish(engine: &Engine, ws: ObjectId, view: View, seen: u64) {
         }),
         _ => Json::Null,
     };
-    let size = view
-        .preview
-        .as_ref()
-        .map_or((0, 0), |p| (p.width, p.height));
+    // Only a preview of the document shown is what the frame's picture is
+    // of. One an agent moved to another document is not taken as seen: had
+    // its size and document been, the person opening that document later
+    // would find nothing changed, and the other document's picture of the
+    // same generation would be drawn as its own (ljos-studio#73).
+    let shown = view.preview.as_ref().filter(|p| p.doc == view.doc);
+    let size = shown.map_or((0, 0), |p| (p.width, p.height));
     let resized = queue_of(engine, ws)
         .is_some_and(|q| std::mem::replace(&mut q.borrow_mut().size, size) != size);
     let other_doc = queue_of(engine, ws).is_some_and(|q| {
-        let doc = view.preview.as_ref().map_or("", |p| p.doc.as_str());
+        let doc = shown.map_or("", |p| p.doc.as_str());
         let mut q = q.borrow_mut();
         let other = q.previewed != doc;
         if other {
@@ -1483,10 +1486,7 @@ fn publish(engine: &Engine, ws: ObjectId, view: View, seen: u64) {
     if let Some(fields) = preview.as_object_mut() {
         fields.insert("kept".to_owned(), kept_of(&queue.borrow()));
     }
-    let wanted = view
-        .preview
-        .as_ref()
-        .filter(|p| p.doc == view.doc)
+    let wanted = shown
         .map(|p| p.generation)
         .filter(|&g| resized || other_doc || (g != picture && g != fetched));
     // Before the documents: setting them runs the documents panel's first
