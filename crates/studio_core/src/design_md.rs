@@ -1426,27 +1426,37 @@ fn parse_css(
     parse_css_block(&cleaned, VariantSlot::Light, &mut decls);
     let aliases = Aliases::new(&decls);
     for decl in &decls {
-        let value = match aliases.resolve(&decl.value, decl.ctx, &mut Vec::new()) {
+        let value = match aliases.resolve(&decl.value, decl.ctx, &mut Vec::new(), 0) {
             Err(cycle) => {
                 return Err(ImportError::AliasCycle {
                     file: source.to_owned(),
                     tokens: cycle,
                 });
             }
-            Ok(Substituted::Missing(name)) => {
+            Ok(unresolved @ (Substituted::Missing(_) | Substituted::TooDeep)) => {
                 // Only a property Studio would store is worth the reason;
                 // an unmapped one is reported as unmapped below either way.
                 if role_index()
                     .by_css
                     .contains_key(&decl.prop.to_ascii_lowercase())
                 {
+                    // Named by its variant: a `var()` in `:root` that only
+                    // a dark block sets has no light value, yet is still
+                    // imported for dark below.
+                    let variant = decl.ctx.key();
+                    let reason = match unresolved {
+                        Substituted::Missing(name) => format!(
+                            "`var({name})` names a custom property {source} does not set in {variant}"
+                        ),
+                        _ => {
+                            format!("its `var()`s nest more than {MAX_VAR_DEPTH} deep in {variant}")
+                        }
+                    };
                     unmapped.push(Unmapped {
                         source: source.to_owned(),
                         name: decl.prop.clone(),
                         value: Some(decl.value.clone()),
-                        reason: format!(
-                            "`var({name})` names a custom property {source} does not set"
-                        ),
+                        reason,
                     });
                     continue;
                 }
@@ -1485,9 +1495,12 @@ fn parse_css(
             if aliases.declared(&decl.prop, ctx) {
                 continue;
             }
-            if let Ok(Substituted::Value(value, true)) =
-                aliases.resolve(&decl.value, ctx, &mut vec![decl.prop.to_ascii_lowercase()])
-            {
+            if let Ok(Substituted::Value(value, true)) = aliases.resolve(
+                &decl.value,
+                ctx,
+                &mut vec![decl.prop.to_ascii_lowercase()],
+                0,
+            ) {
                 parse_css_decl(
                     &decl.prop,
                     &decl.value,
@@ -1518,7 +1531,15 @@ enum Substituted {
     Value(String, bool),
     /// The first `var()` that names nothing and has no fallback.
     Missing(String),
+    /// `var()`s, through aliases or fallbacks, nested past
+    /// [`MAX_VAR_DEPTH`].
+    TooDeep,
 }
+
+/// How deep `var()`s may nest, through aliases and fallbacks, before a
+/// value is given up on: a file of a few thousand nested fallbacks would
+/// otherwise take the stack.
+const MAX_VAR_DEPTH: usize = 32;
 
 /// The custom properties of one `tokens.css`, for `var()` to look up.
 struct Aliases<'a> {
@@ -1558,13 +1579,18 @@ impl<'a> Aliases<'a> {
     /// `value` with each `var(--name[, fallback])` replaced by what
     /// `--name` is in `ctx`, following chains. `seen` holds the
     /// properties being looked up, so a chain back into one is a cycle,
-    /// returned as its names from where it closes.
+    /// returned as its names from where it closes. `depth` counts the
+    /// `var()`s this one is inside.
     fn resolve(
         &self,
         value: &str,
         ctx: VariantSlot,
         seen: &mut Vec<String>,
+        depth: usize,
     ) -> Result<Substituted, Vec<String>> {
+        if depth > MAX_VAR_DEPTH {
+            return Ok(Substituted::TooDeep);
+        }
         let mut out = String::with_capacity(value.len());
         let mut own = false;
         let mut rest = value;
@@ -1595,11 +1621,11 @@ impl<'a> Aliases<'a> {
                 (Some((slot, target)), _) => {
                     own |= slot == ctx;
                     seen.push(key);
-                    let inner = self.resolve(target, ctx, seen);
+                    let inner = self.resolve(target, ctx, seen, depth + 1);
                     seen.pop();
                     inner?
                 }
-                (None, Some(fallback)) => self.resolve(fallback, ctx, seen)?,
+                (None, Some(fallback)) => self.resolve(fallback, ctx, seen, depth + 1)?,
                 (None, None) => return Ok(Substituted::Missing(name.to_owned())),
             };
             match replaced {
@@ -1607,7 +1633,9 @@ impl<'a> Aliases<'a> {
                     own |= inner_own;
                     out.push_str(&text);
                 }
-                missing @ Substituted::Missing(_) => return Ok(missing),
+                unresolved @ (Substituted::Missing(_) | Substituted::TooDeep) => {
+                    return Ok(unresolved);
+                }
             }
         }
         out.push_str(rest);
@@ -2771,7 +2799,65 @@ mod tests {
         assert_eq!(plan.unmapped[0].value.as_deref(), Some("var(--nowhere)"));
         assert_eq!(
             plan.unmapped[0].reason,
-            "`var(--nowhere)` names a custom property tokens.css does not set"
+            "`var(--nowhere)` names a custom property tokens.css does not set in light"
+        );
+    }
+
+    #[test]
+    fn an_alias_only_a_dark_block_sets_is_imported_for_dark_and_said_missing_in_light() {
+        let css = r#"
+:root { --color-accent: var(--brand); }
+@media (prefers-color-scheme: dark) {
+  :root { --brand: #9c4dc4; }
+}
+"#;
+        let plan = plan_import("theme.json", "", None, Some(css)).unwrap();
+        assert_eq!(plan.imported, vec!["Colors.accent".to_owned()]);
+        let accent: Vec<&str> = plan
+            .unmapped
+            .iter()
+            .filter(|u| u.name == "--color-accent")
+            .map(|u| u.reason.as_str())
+            .collect();
+        assert_eq!(
+            accent,
+            vec!["`var(--brand)` names a custom property tokens.css does not set in light"]
+        );
+    }
+
+    #[test]
+    fn fallbacks_nested_past_the_limit_are_given_up_on_not_followed() {
+        let mut value = "8px".to_owned();
+        for n in 0..10_000 {
+            value = format!("var(--none-{n}, {value})");
+        }
+        let css =
+            format!(":root {{ --spacing-md: {value}; --spacing-lg: var(--a, var(--b, 28px)); }}");
+        let plan = plan_import("theme.json", "", None, Some(&css)).unwrap();
+        assert_eq!(plan.imported, vec!["Spacing.lg".to_owned()]);
+        assert_eq!(plan.unmapped.len(), 1, "{:?}", plan.unmapped);
+        assert_eq!(plan.unmapped[0].name, "--spacing-md");
+        assert_eq!(
+            plan.unmapped[0].reason,
+            "its `var()`s nest more than 32 deep in light"
+        );
+    }
+
+    #[test]
+    fn a_design_md_css_fence_follows_aliases_and_refuses_a_cycle() {
+        let md =
+            "## Tokens\n\n```css\n:root {\n  --gap: 20px;\n  --spacing-md: var(--gap);\n}\n```\n";
+        let plan = plan_import("theme.json", "", Some(md), None).unwrap();
+        assert_eq!(plan.imported, vec!["Spacing.md".to_owned()]);
+        let checked = theme::check("theme.json", &plan.text).unwrap();
+        let tokens = theme::tokens(Some(&checked), Some("Spacing.md"));
+        assert_eq!(tokens[0].theme, Some(json!(20)));
+
+        let md = "```css\n:root { --spacing-md: var(--a); --a: var(--b); --b: var(--a); }\n```\n";
+        let err = plan_import("theme.json", "", Some(md), None).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "DESIGN.md: `--a` → `--b` → `--a` point at each other through var(), so none of them has a value: give one of them a value"
         );
     }
 
