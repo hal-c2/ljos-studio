@@ -64,9 +64,6 @@ export const WAITING = new Map([
   ["The outline lists every item, with its box and where it is written", { request: 26, cause: said(/`\/outline` is .*without "Rectangle#card 10,20/s) }],
   // So a comment has no place to be pinned at on the page's picture.
   ["A pin's box is where the preview draws its object", { request: 26, cause: said(/\/comments\/0\/box/) }],
-  // A plain item's palette in a page is Qt's platform one, not the style's
-  // the canvas draws with (#60, hal-c2/ljos-web#306).
-  ["The card's highlight and its highlighted text are the style's colours", { request: 38, cause: said(/\b0 pixels of #(0066ff|090909)\b/) }],
 ]);
 
 // Every event of the preview's, and the reloads among them, as the native
