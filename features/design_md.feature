@@ -187,6 +187,34 @@ Feature: Export and import DESIGN.md and tokens.css
     And the answer's "/unmapped" has 1 entry
     And the file "theme.json" contains "\"lg\": 28"
 
+  Scenario: A token written as var() of another takes the value it points to, in each variant
+    When the agent calls the tool "theme_set" with:
+      """json
+      {
+        "doc": "app/Main.qml",
+        "action": "import",
+        "tokens_css": ":root { --brand: #6a1b9a; --color-accent: var(--brand); --gap: 20px; --spacing-md: var(--gap); } @media (prefers-color-scheme: dark) { :root { --brand: #9c4dc4; } }"
+      }
+      """
+    Then the answer's "/imported" lists "Colors.accent, Spacing.md"
+    And the file "theme.json" contains "\"#6a1b9a\""
+    And the file "theme.json" contains "\"#9c4dc4\""
+    And the file "theme.json" contains "\"md\": 20"
+    And the file "theme.json" does not contain "var("
+
+  Scenario: Tokens whose var()s point at each other are refused, naming them, and nothing is written
+    When the agent calls the tool "theme_set" with:
+      """json
+      {
+        "doc": "app/Main.qml",
+        "action": "import",
+        "tokens_css": ":root { --spacing-md: var(--a); --a: var(--b); --b: var(--a); }"
+      }
+      """
+    Then the agent is refused with "invalid_argument"
+    And the refusal's message matches "tokens.css: `--a` → `--b` → `--a` point at each other through var\(\)"
+    And the file "theme.json" does not exist
+
   Scenario: Importing a colour pair that fails contrast is refused and writes nothing
     When the agent calls the tool "theme_set" with:
       """json
