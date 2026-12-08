@@ -49,6 +49,34 @@ Feature: The canvas shows the document running on a target
     When the person chooses the target "Phone"
     Then the frame "Phone" has drawn a different picture since
 
+  # An agent's preview at a size no target has: the frame was labelled for
+  # it, but stayed white while `preview_screenshot` drew the document.
+  @preview
+  Scenario: A preview an agent opened at a size of its own is drawn in its frame
+    Given the file "Card.ljos":
+      """qml
+      import Ljos.Ui
+
+      Rectangle {
+          width: 240
+          height: 120
+          fill: palette.highlight
+
+          Text {
+              anchors.centerIn: parent
+              text: "HH"
+              color: palette.highlightedText
+          }
+      }
+      """
+    And an agent that may run the preview has called the tool "preview_open" with:
+      """json
+      {"doc": "Card.ljos", "size": {"width": 240, "height": 120}}
+      """
+    When the person opens "Card.ljos" in the documents list
+    Then the canvas has a frame "Custom" of 240 by 120
+    And the frame "Custom"'s picture is "#0066ff" at 10, 10
+
   @preview
   Scenario: Clicking an object in the frame selects it everywhere
     Given the person has opened "Main.qml" in the documents list

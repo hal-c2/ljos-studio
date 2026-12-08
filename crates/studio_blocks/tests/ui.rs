@@ -2312,6 +2312,20 @@ fn agent_calls(w: &mut UiWorld, tool: String, step: &Step) -> StepResult {
     call_as(w, None, &tool, step)
 }
 
+/// `preview_open` and the like need `run`, which an agent is given only
+/// when the person lets it run the preview.
+#[given(regex = r#"^an agent that may run the preview has called the tool "([^"]+)" with:$"#)]
+#[when(regex = r#"^an agent that may run the preview calls the tool "([^"]+)" with:$"#)]
+fn running_agent_calls(w: &mut UiWorld, tool: String, step: &Step) -> StepResult {
+    call_with(
+        w,
+        None,
+        CapSet::of([Cap::Inspect, Cap::Mutate, Cap::Run]),
+        &tool,
+        step,
+    )
+}
+
 #[given(regex = r#"^an agent named "([^"]+)" has called the tool "([^"]+)" with:$"#)]
 #[when(regex = r#"^an agent named "([^"]+)" calls the tool "([^"]+)" with:$"#)]
 fn named_agent_calls(w: &mut UiWorld, name: String, tool: String, step: &Step) -> StepResult {
@@ -2321,11 +2335,27 @@ fn named_agent_calls(w: &mut UiWorld, name: String, tool: String, step: &Step) -
 /// An agent's call beside the window's: `client` is the name it gave
 /// itself, none for one that gave none.
 fn call_as(w: &mut UiWorld, client: Option<String>, tool: &str, step: &Step) -> StepResult {
+    call_with(
+        w,
+        client,
+        CapSet::of([Cap::Inspect, Cap::Mutate]),
+        tool,
+        step,
+    )
+}
+
+fn call_with(
+    w: &mut UiWorld,
+    client: Option<String>,
+    caps: CapSet,
+    tool: &str,
+    step: &Step,
+) -> StepResult {
     let args: Json = serde_json::from_str(&docstring(step)?).map_err(|e| e.to_string())?;
     let window = w.window()?;
     let ctx = CallCtx {
         client,
-        ..CallCtx::new(CapSet::of([Cap::Inspect, Cap::Mutate]))
+        ..CallCtx::new(caps)
     };
     window
         .server
@@ -4775,8 +4805,32 @@ fn picture_drawn(window: &Window, target: &str) -> Result<u64, String> {
 
 #[then(regex = r#"^the frame "([^"]+)"'s picture is red at (\d+), (\d+)$"#)]
 fn frame_red_at(w: &mut UiWorld, target: String, x: u32, y: u32) -> StepResult {
+    let [r, g, b, _] = frame_pixel(w.window()?, &target, x, y)?;
+    (r > 200 && g < 80 && b < 80)
+        .then_some(())
+        .ok_or_else(|| format!("the picture is rgb({r},{g},{b}) there"))
+}
+
+/// A colour the document fills, read back from the frame's picture: a
+/// frame can draw an image that is all page, with nothing of the
+/// document in it.
+#[then(regex = r##"^the frame "([^"]+)"'s picture is "#([0-9a-f]{6})" at (\d+), (\d+)$"##)]
+fn frame_colour_at(w: &mut UiWorld, target: String, hex: String, x: u32, y: u32) -> StepResult {
+    let want = u32::from_str_radix(&hex, 16).map_err(|e| e.to_string())?;
+    let want = [(want >> 16) as u8, (want >> 8) as u8, want as u8];
     let window = w.window()?;
-    let frame = window.frame(&target)?;
+    let [r, g, b, _] = frame_pixel(window, &target, x, y)?;
+    ([r, g, b] == want).then_some(()).ok_or_else(|| {
+        format!(
+            "the picture is #{r:02x}{g:02x}{b:02x} at {x}, {y}, not #{hex}; the preview is {}",
+            window.read_json("preview")
+        )
+    })
+}
+
+fn frame_pixel(window: &Window, target: &str, x: u32, y: u32) -> Result<[u8; 4], String> {
+    picture_drawn(window, target)?;
+    let frame = window.frame(target)?;
     let picture = ljos_drive::find_below(window.engine(), frame, "picture")
         .ok_or("the frame has no picture")?;
     let node = window
@@ -4795,10 +4849,7 @@ fn frame_red_at(w: &mut UiWorld, target: String, x: u32, y: u32) -> StepResult {
             })
         })
         .ok_or("the frame draws no picture")?;
-    let [r, g, b, _] = image.pixel(x, y);
-    (r > 200 && g < 80 && b < 80)
-        .then_some(())
-        .ok_or_else(|| format!("the picture is rgb({r},{g},{b}) there"))
+    Ok(image.pixel(x, y))
 }
 
 #[then(regex = r#"^the frame "([^"]+)" shows a picture of the preview$"#)]
