@@ -1103,7 +1103,10 @@ know it parses, which also gives its imports: one parse per document for
 both targets. DECISION (2026-12-04): Studio's ljos-ui crates move to
 686301f3, for the theme's Shape roles and `ljos_design::dtcg` (ljos-ui#948)
 and `.ljos` set by the extension alone (ljos-ui#945); ljos-web stays at
-b2e39c4d.
+b2e39c4d. DECISION (2026-12-08): the ljos-web pin moves to dadb4983, the
+first main commit with request 38's answer (a plain item's palette is the
+style's, hal-c2/ljos-web#331), so the canvas and the web preview draw a
+`.ljos` card in the same colours (#60).
 
 Measured in a release build on the reference desktop:
 
@@ -1284,8 +1287,9 @@ studio_blocks --test ui` for the panel):
     plain item the style's colours (`ljos_quick` `palette.rs`,
     `features/controls/item-palette.feature`); ljos-web's `QtQuick/Palette.ts`
     answers with Fusion's light palette, so a `.ljos` card read in a page
-    differs from the canvas (#60, `features/preview/ljos_palette.feature`,
-    in `WAITING`; hal-c2/ljos-web#306). The dark scheme already agrees.
+    differs from the canvas (#60, `features/preview/ljos_palette.feature`;
+    hal-c2/ljos-web#306). The dark scheme already agrees. Answered in
+    ljos-web dadb4983 (hal-c2/ljos-web#331).
 
 **Request to ljos-ui:** a way for `Ljos.Design` to take a `theme.json`
 without Rust (its palette's seed and overrides as QML can be given them),
