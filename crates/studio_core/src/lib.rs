@@ -2551,7 +2551,8 @@ impl Session {
     ///
     /// # Errors
     /// Same as [`Self::set_token`]: bad path, stale generation, lease
-    /// conflict, or a theme Ljós refuses.
+    /// conflict, or a theme Ljós refuses; and `tokens.css` custom
+    /// properties whose `var()`s point at each other.
     pub fn import_design(
         &mut self,
         file: &str,
@@ -2562,7 +2563,12 @@ impl Session {
     ) -> Result<DesignImport, Error> {
         let (file, exists, before) = self.theme_before(file, generation)?;
         let plan = design_md::plan_import(&file, &before, design_md_text, tokens_css_text)
-            .map_err(|e| theme_edit_error(&file, &before, e))?;
+            .map_err(|e| match e {
+                design_md::ImportError::Set(e) => theme_edit_error(&file, &before, e),
+                cycle @ design_md::ImportError::AliasCycle { .. } => {
+                    Error::Invalid(cycle.to_string())
+                }
+            })?;
         self.write_import(
             ThemeImport {
                 file,

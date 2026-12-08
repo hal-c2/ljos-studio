@@ -66,6 +66,20 @@ pub struct Unmapped {
     pub reason: String,
 }
 
+/// Why `DESIGN.md` and/or `tokens.css` could not be imported.
+#[derive(Debug, thiserror::Error)]
+pub enum ImportError {
+    #[error(transparent)]
+    Set(#[from] theme::SetError),
+    /// Custom properties whose `var()`s lead back to themselves, in the
+    /// order followed, the first one again at the end.
+    #[error(
+        "{file}: {} point at each other through var(), so none of them has a value: give one of them a value",
+        .tokens.iter().map(|t| format!("`{t}`")).collect::<Vec<_>>().join(" → ")
+    )]
+    AliasCycle { file: String, tokens: Vec<String> },
+}
+
 /// Planned result of importing `DESIGN.md` and/or `tokens.css` onto an
 /// existing `theme.json`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,7 +112,7 @@ struct RoleMeta {
     kind: RoleKind,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum VariantSlot {
     Light,
     Dark,
@@ -1177,22 +1191,24 @@ fn merge_design_md(existing: &str, theme_file: &str, tokens: &[Token]) -> String
 /// file exists) from `design_md` and/or `tokens_css`.
 ///
 /// # Errors
-/// Returns `theme::SetError` if `before` is malformed JSON Studio cannot splice.
+/// Returns [`ImportError::Set`] if `before` is malformed JSON Studio cannot
+/// splice, and [`ImportError::AliasCycle`] if `tokens.css`'s `var()`s go
+/// round in a circle.
 pub fn plan_import(
     theme_file: &str,
     before: &str,
     design_md: Option<&str>,
     tokens_css: Option<&str>,
-) -> Result<ImportPlan, theme::SetError> {
+) -> Result<ImportPlan, ImportError> {
     let mut parsed = ParsedTokens::default();
     let mut unmapped = Vec::new();
 
     if let Some(css) = tokens_css {
-        parse_css(css, TOKENS_CSS, false, &mut parsed, &mut unmapped);
+        parse_css(css, TOKENS_CSS, false, &mut parsed, &mut unmapped)?;
     }
     if let Some(md) = design_md {
         let fill_only = tokens_css.is_some();
-        parse_design_md(md, fill_only, &mut parsed, &mut unmapped);
+        parse_design_md(md, fill_only, &mut parsed, &mut unmapped)?;
     }
 
     let current_theme = if before.trim().is_empty() {
@@ -1404,16 +1420,233 @@ fn parse_css(
     fill_only: bool,
     out: &mut ParsedTokens,
     unmapped: &mut Vec<Unmapped>,
-) {
+) -> Result<(), ImportError> {
     let cleaned = strip_css_comments(input);
-    parse_css_block(
-        &cleaned,
-        VariantSlot::Light,
-        source,
-        fill_only,
-        out,
-        unmapped,
-    );
+    let mut decls = Vec::new();
+    parse_css_block(&cleaned, VariantSlot::Light, &mut decls);
+    let aliases = Aliases::new(&decls);
+    for decl in &decls {
+        let value = match aliases.resolve(&decl.value, decl.ctx, &mut Vec::new()) {
+            Err(cycle) => {
+                return Err(ImportError::AliasCycle {
+                    file: source.to_owned(),
+                    tokens: cycle,
+                });
+            }
+            Ok(Substituted::Missing(name)) => {
+                // Only a property Studio would store is worth the reason;
+                // an unmapped one is reported as unmapped below either way.
+                if role_index()
+                    .by_css
+                    .contains_key(&decl.prop.to_ascii_lowercase())
+                {
+                    unmapped.push(Unmapped {
+                        source: source.to_owned(),
+                        name: decl.prop.clone(),
+                        value: Some(decl.value.clone()),
+                        reason: format!(
+                            "`var({name})` names a custom property {source} does not set"
+                        ),
+                    });
+                    continue;
+                }
+                decl.value.clone()
+            }
+            Ok(Substituted::Value(value, _)) => value,
+        };
+        parse_css_decl(
+            &decl.prop,
+            &decl.value,
+            &value,
+            decl.ctx,
+            source,
+            fill_only,
+            out,
+            unmapped,
+        );
+    }
+    // A property set once in `:root` as `var(--x)` follows `--x` into
+    // every variant that sets `--x` again, as a browser computes it.
+    for decl in decls
+        .iter()
+        .filter(|d| d.ctx == VariantSlot::Light && d.value.contains("var("))
+    {
+        if !role_index()
+            .by_css
+            .contains_key(&decl.prop.to_ascii_lowercase())
+        {
+            continue;
+        }
+        for ctx in [
+            VariantSlot::Dark,
+            VariantSlot::LightHigh,
+            VariantSlot::DarkHigh,
+        ] {
+            if aliases.declared(&decl.prop, ctx) {
+                continue;
+            }
+            if let Ok(Substituted::Value(value, true)) =
+                aliases.resolve(&decl.value, ctx, &mut vec![decl.prop.to_ascii_lowercase()])
+            {
+                parse_css_decl(
+                    &decl.prop,
+                    &decl.value,
+                    &value,
+                    ctx,
+                    source,
+                    fill_only,
+                    out,
+                    &mut Vec::new(),
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One custom property as `tokens.css` sets it, in the variant whose
+/// block it is in.
+struct CssDecl {
+    prop: String,
+    value: String,
+    ctx: VariantSlot,
+}
+
+enum Substituted {
+    /// The value with every `var()` replaced; `true` when one of them was
+    /// set in the very variant asked about rather than one it falls back to.
+    Value(String, bool),
+    /// The first `var()` that names nothing and has no fallback.
+    Missing(String),
+}
+
+/// The custom properties of one `tokens.css`, for `var()` to look up.
+struct Aliases<'a> {
+    /// The last value each lower-cased property is set to in each variant.
+    by_name: HashMap<(String, VariantSlot), &'a str>,
+}
+
+impl<'a> Aliases<'a> {
+    fn new(decls: &'a [CssDecl]) -> Self {
+        let by_name = decls
+            .iter()
+            .map(|d| ((d.prop.to_ascii_lowercase(), d.ctx), d.value.as_str()))
+            .collect();
+        Self { by_name }
+    }
+
+    fn declared(&self, prop: &str, ctx: VariantSlot) -> bool {
+        self.by_name.contains_key(&(prop.to_ascii_lowercase(), ctx))
+    }
+
+    /// Where a variant's property comes from when its own block does not
+    /// set it: the blocks whose conditions it also meets, `:root` last.
+    fn cascade(ctx: VariantSlot) -> &'static [VariantSlot] {
+        match ctx {
+            VariantSlot::Light => &[VariantSlot::Light],
+            VariantSlot::Dark => &[VariantSlot::Dark, VariantSlot::Light],
+            VariantSlot::LightHigh => &[VariantSlot::LightHigh, VariantSlot::Light],
+            VariantSlot::DarkHigh => &[
+                VariantSlot::DarkHigh,
+                VariantSlot::Dark,
+                VariantSlot::LightHigh,
+                VariantSlot::Light,
+            ],
+        }
+    }
+
+    /// `value` with each `var(--name[, fallback])` replaced by what
+    /// `--name` is in `ctx`, following chains. `seen` holds the
+    /// properties being looked up, so a chain back into one is a cycle,
+    /// returned as its names from where it closes.
+    fn resolve(
+        &self,
+        value: &str,
+        ctx: VariantSlot,
+        seen: &mut Vec<String>,
+    ) -> Result<Substituted, Vec<String>> {
+        let mut out = String::with_capacity(value.len());
+        let mut own = false;
+        let mut rest = value;
+        while let Some(at) = find_var(rest) {
+            out.push_str(&rest[..at]);
+            let args_start = at + 4;
+            let Some(len) = closing_paren(&rest[args_start..]) else {
+                // Unbalanced: leave it as written for the value's parser to refuse.
+                out.push_str(&rest[at..]);
+                return Ok(Substituted::Value(out, own));
+            };
+            let args = &rest[args_start..args_start + len];
+            rest = &rest[args_start + len + 1..];
+            let (name, fallback) = match top_level_comma(args) {
+                Some(comma) => (args[..comma].trim(), Some(args[comma + 1..].trim())),
+                None => (args.trim(), None),
+            };
+            let key = name.to_ascii_lowercase();
+            if let Some(from) = seen.iter().position(|s| *s == key) {
+                let mut cycle: Vec<String> = seen[from..].to_vec();
+                cycle.push(key);
+                return Err(cycle);
+            }
+            let found = Self::cascade(ctx)
+                .iter()
+                .find_map(|slot| self.by_name.get(&(key.clone(), *slot)).map(|v| (*slot, *v)));
+            let replaced = match (found, fallback) {
+                (Some((slot, target)), _) => {
+                    own |= slot == ctx;
+                    seen.push(key);
+                    let inner = self.resolve(target, ctx, seen);
+                    seen.pop();
+                    inner?
+                }
+                (None, Some(fallback)) => self.resolve(fallback, ctx, seen)?,
+                (None, None) => return Ok(Substituted::Missing(name.to_owned())),
+            };
+            match replaced {
+                Substituted::Value(text, inner_own) => {
+                    own |= inner_own;
+                    out.push_str(&text);
+                }
+                missing @ Substituted::Missing(_) => return Ok(missing),
+            }
+        }
+        out.push_str(rest);
+        Ok(Substituted::Value(out, own))
+    }
+}
+
+/// Where the first `var(` in `text` starts, in any case.
+fn find_var(text: &str) -> Option<usize> {
+    text.as_bytes()
+        .windows(4)
+        .position(|w| w.eq_ignore_ascii_case(b"var("))
+}
+
+/// The length of what is inside the parenthesis `text` follows.
+fn closing_paren(text: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, b) in text.bytes().enumerate() {
+        match b {
+            b'(' => depth += 1,
+            b')' if depth == 0 => return Some(i),
+            b')' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn top_level_comma(text: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, b) in text.bytes().enumerate() {
+        match b {
+            b'(' => depth += 1,
+            b')' => depth = depth.saturating_sub(1),
+            b',' if depth == 0 => return Some(i),
+            _ => {}
+        }
+    }
+    None
 }
 
 fn strip_css_comments(input: &str) -> String {
@@ -1437,14 +1670,7 @@ fn strip_css_comments(input: &str) -> String {
     out
 }
 
-fn parse_css_block(
-    block: &str,
-    ctx: VariantSlot,
-    source: &str,
-    fill_only: bool,
-    out: &mut ParsedTokens,
-    unmapped: &mut Vec<Unmapped>,
-) {
+fn parse_css_block(block: &str, ctx: VariantSlot, decls: &mut Vec<CssDecl>) {
     let bytes = block.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
@@ -1522,10 +1748,10 @@ fn parse_css_block(
             let body_end = if brace_depth == 0 { i - 1 } else { i };
             let body = &block[body_start..body_end];
             let next_ctx = variant_for_prelude(head, ctx);
-            parse_css_block(body, next_ctx, source, fill_only, out, unmapped);
+            parse_css_block(body, next_ctx, decls);
         } else {
-            if !head.is_empty() {
-                parse_css_decl(head, ctx, source, fill_only, out, unmapped);
+            if let Some(decl) = css_decl(head, ctx) {
+                decls.push(decl);
             }
             if i < bytes.len() && bytes[i] == b';' {
                 i += 1;
@@ -1567,32 +1793,43 @@ fn variant_for_prelude(prelude: &str, current: VariantSlot) -> VariantSlot {
     }
 }
 
-fn parse_css_decl(
-    decl: &str,
-    ctx: VariantSlot,
-    source: &str,
-    fill_only: bool,
-    out: &mut ParsedTokens,
-    unmapped: &mut Vec<Unmapped>,
-) {
-    let Some((prop, raw_val)) = decl.split_once(':') else {
-        return;
-    };
+fn css_decl(decl: &str, ctx: VariantSlot) -> Option<CssDecl> {
+    let (prop, raw_val) = decl.split_once(':')?;
     let prop = prop.trim();
     if !prop.starts_with("--") {
-        return;
+        return None;
     }
     let val = raw_val
         .trim()
         .strip_suffix("!important")
         .map(str::trim)
         .unwrap_or_else(|| raw_val.trim());
+    Some(CssDecl {
+        prop: prop.to_owned(),
+        value: val.to_owned(),
+        ctx,
+    })
+}
+
+/// Stores `prop`, written `written` and `val` once its `var()`s are
+/// replaced, or says why it cannot be stored.
+#[allow(clippy::too_many_arguments)]
+fn parse_css_decl(
+    prop: &str,
+    written: &str,
+    val: &str,
+    ctx: VariantSlot,
+    source: &str,
+    fill_only: bool,
+    out: &mut ParsedTokens,
+    unmapped: &mut Vec<Unmapped>,
+) {
     let idx = role_index();
     let Some(&meta_i) = idx.by_css.get(&prop.to_ascii_lowercase()) else {
         unmapped.push(Unmapped {
             source: source.to_owned(),
             name: prop.to_owned(),
-            value: Some(val.to_owned()),
+            value: Some(written.to_owned()),
             reason: "no Ljos.Design role maps to this CSS custom property".to_owned(),
         });
         return;
@@ -1604,7 +1841,7 @@ fn parse_css_decl(
             Err(reason) => unmapped.push(Unmapped {
                 source: source.to_owned(),
                 name: prop.to_owned(),
-                value: Some(val.to_owned()),
+                value: Some(written.to_owned()),
                 reason,
             }),
         }
@@ -1614,7 +1851,7 @@ fn parse_css_decl(
             Err(reason) => unmapped.push(Unmapped {
                 source: source.to_owned(),
                 name: prop.to_owned(),
-                value: Some(val.to_owned()),
+                value: Some(written.to_owned()),
                 reason,
             }),
         }
@@ -1628,7 +1865,7 @@ fn parse_design_md(
     fill_only: bool,
     out: &mut ParsedTokens,
     unmapped: &mut Vec<Unmapped>,
-) {
+) -> Result<(), ImportError> {
     let mut section: Option<String> = None;
     let mut in_code_fence = false;
     let mut fence_is_css = false;
@@ -1653,7 +1890,7 @@ fn parse_design_md(
             flush_table(&mut table_lines, out, unmapped);
             if in_code_fence {
                 if fence_is_css {
-                    parse_css(&fence_buf, DESIGN_MD, fill_only, out, unmapped);
+                    parse_css(&fence_buf, DESIGN_MD, fill_only, out, unmapped)?;
                 } else if let Some(sec) = &section
                     && !fence_buf.trim().is_empty()
                 {
@@ -1749,6 +1986,7 @@ fn parse_design_md(
             reason: "prose guidance is kept in DESIGN.md and not stored in theme.json".to_owned(),
         });
     }
+    Ok(())
 }
 
 fn parse_bold_bullet(rest: &str) -> Option<(&str, &str)> {
@@ -2483,6 +2721,67 @@ mod tests {
         assert_eq!(
             unmapped_names,
             vec!["--radius-md", "--font-family-sans", "--spacing-lg"]
+        );
+    }
+
+    #[test]
+    fn a_token_written_as_var_of_another_takes_the_value_it_points_to() {
+        let css = r#"
+:root {
+  --brand-purple: #6a1b9a;
+  --brand: var(--brand-purple);
+  --color-accent: var(--brand);
+  --gap: 20px;
+  --spacing-md: var(--gap);
+  --spacing-lg: var(--undefined-gap, 28px);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --brand-purple: #9c4dc4;
+  }
+}
+"#;
+        let plan = plan_import("theme.json", "", None, Some(css)).unwrap();
+        let checked = theme::check("theme.json", &plan.text).unwrap();
+        let tokens = theme::tokens(Some(&checked), None);
+        let find = |name: &str| tokens.iter().find(|t| t.token == name).unwrap();
+
+        // As a browser computes it: the dark block changes what the alias
+        // in :root points to, so the accent is dark's purple there.
+        assert_eq!(
+            find("Colors.accent").theme,
+            Some(json!({ "light": "#6a1b9a", "dark": "#9c4dc4" }))
+        );
+        assert_eq!(find("Spacing.md").theme, Some(json!(20)));
+        assert_eq!(find("Spacing.lg").theme, Some(json!(28)));
+        let unmapped: Vec<&str> = plan.unmapped.iter().map(|u| u.name.as_str()).collect();
+        assert_eq!(
+            unmapped,
+            vec!["--brand-purple", "--brand", "--gap", "--brand-purple"]
+        );
+    }
+
+    #[test]
+    fn a_var_naming_nothing_the_file_sets_is_reported_as_unmapped() {
+        let css = ":root { --spacing-md: var(--nowhere); }";
+        let plan = plan_import("theme.json", "", None, Some(css)).unwrap();
+        assert!(plan.imported.is_empty(), "{:?}", plan.imported);
+        assert_eq!(plan.unmapped.len(), 1);
+        assert_eq!(plan.unmapped[0].name, "--spacing-md");
+        assert_eq!(plan.unmapped[0].value.as_deref(), Some("var(--nowhere)"));
+        assert_eq!(
+            plan.unmapped[0].reason,
+            "`var(--nowhere)` names a custom property tokens.css does not set"
+        );
+    }
+
+    #[test]
+    fn aliases_that_point_at_each_other_are_refused_naming_them() {
+        let css = ":root { --spacing-md: var(--a); --a: var(--b); --b: var(--a); }";
+        let err = plan_import("theme.json", "", None, Some(css)).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "tokens.css: `--a` → `--b` → `--a` point at each other through var(), so none of them has a value: give one of them a value"
         );
     }
 
