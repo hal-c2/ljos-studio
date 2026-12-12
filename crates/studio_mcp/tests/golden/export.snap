@@ -119,6 +119,7 @@ expression: value
       "replaces": {
         "type": "boolean"
       },
+      "screens": {},
       "slides": {},
       "writes": {
         "type": "integer"
