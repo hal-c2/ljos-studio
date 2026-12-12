@@ -118,7 +118,7 @@ for f in $(find mise-tasks -type f | sort); do
   # The findings go in the message: CI's shellcheck can be newer than a
   # person's, so the run that fails may be the only one that sees them.
   if command -v shellcheck >/dev/null 2>&1 && ! found="$(shellcheck -x -S warning -f gcc "$f" 2>&1)"; then
-    problems="$problems shellcheck -S warning fails: $(printf '%s\n' "$found" | head -n 3 | tr '\n' ' ');"
+    problems="$problems shellcheck -S warning fails: $(printf '%s\n' "$found" | sed -n '1,3p' | tr '\n' ' ');"
   fi
   [ -z "$problems" ] || problem "$f" "$problems"
 done
