@@ -4,6 +4,7 @@
 #   MP4 walkthrough encoding tracked upstream in hal-c2/ljos-ui#922)
 #   hal-c2/ljos-studio#49 (a PDF handout: each slide smaller, its notes
 #   beside it)
+#   hal-c2/ljos-studio#48 (the answer lists the plan's screens to pick from)
 
 @disk
 Feature: Exporting a design's screens and states as a deterministic PDF or PPTX deck
@@ -103,6 +104,9 @@ Feature: Exporting a design's screens and states as a deterministic PDF or PPTX 
     And the answer's "/manifest/slides/1/doc" is "Main.qml"
     And the answer's "/manifest/slides/1/state" is "alert"
     And the answer's "/manifest/slides/2/doc" is "Detail.qml"
+    And the answer's "/screens" has 2 entries
+    And the answer's "/screens/0" is "Main.qml"
+    And the answer's "/screens/1" is "Detail.qml"
     And the answer's "/manifest/left_out" has the entry:
       """json
       {"path": "Store.qml", "why": "non-visual component (not a screen)"}
@@ -168,6 +172,8 @@ Feature: Exporting a design's screens and states as a deterministic PDF or PPTX 
     And the answer's "/manifest/slides" has 2 entries
     And the answer's "/manifest/slides/0/doc" is "Detail.qml"
     And the answer's "/manifest/slides/1/doc" is "Main.qml"
+    And the answer's "/screens/0" is "Detail.qml"
+    And the answer's "/screens/1" is "Main.qml"
     And the answer's "/manifest/slides/0/notes" is absent
     And the PDF "build/pdf/deck.pdf" has 2 pages
 

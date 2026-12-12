@@ -1051,10 +1051,12 @@ which replacing the bundle would remove, in a dry run too.
   `ljos-deck.json` records a PDF's `layout`.
   `dry_run: true` plans the slides without running `ljos` (needs only `fs`);
   writing a deck requires `run`. The answer's `slides` counts them however
-  short `manifest.slides` is cut. A deck holds its `out` as every export
-  does (below), so decks to other places are written together. Outputs are
-  byte-for-byte deterministic for identical inputs, and `manifest.sha256`
-  records the SHA-256 of the written deck.
+  short `manifest.slides` is cut, and its `screens` lists the documents they
+  are of, in the deck's order and whole: what the Export panel's screen
+  picker lists, from a check that names no `screens`. A deck holds its `out`
+  as every export does (below), so decks to other places are written
+  together. Outputs are byte-for-byte deterministic for identical inputs, and
+  `manifest.sha256` records the SHA-256 of the written deck.
 - **MP4 walkthrough export:** video encoding must go through Ljós itself rather
   than calling FFmpeg directly; the required offscreen scripted capture and
   pure-Rust MP4 encoder are tracked upstream in `hal-c2/ljos-ui#922`.
