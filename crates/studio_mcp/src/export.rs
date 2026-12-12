@@ -409,6 +409,10 @@ struct ExportOut {
     /// manifest's `slides` is cut short in this answer.
     #[serde(skip_serializing_if = "Option::is_none")]
     slides: Option<usize>,
+    // For a deck, the documents its slides are of in order, whole however
+    // short `manifest.slides` is cut: what a picker of screens lists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    screens: Option<Vec<String>>,
     /// What a real export writes: the files and the manifest.
     writes: usize,
     /// For a dry run with links: what it writes where the system makes no
@@ -2308,6 +2312,7 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
                     files: manifest.files.len() + copied.files,
                     bytes: manifest.files.iter().map(|f| f.bytes).sum::<u64>() + copied.bytes,
                     slides: None,
+                    screens: None,
                     writes: manifest.files.len() + copied.files + 1,
                     writes_unlinked: None,
                     manifest: manifest.clone(),
@@ -2359,6 +2364,7 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
                     files: manifest.files.len() + copied.files,
                     bytes: manifest.files.iter().map(|f| f.bytes).sum::<u64>() + copied.bytes,
                     slides: None,
+                    screens: None,
                     writes: manifest.files.len() + copied.files + 1,
                     writes_unlinked: None,
                     manifest: manifest.clone(),
@@ -2396,6 +2402,7 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
         files: manifest.files.len() + copied.files,
         bytes: manifest.files.iter().map(|f| f.bytes).sum::<u64>() + copied.bytes,
         slides: None,
+        screens: None,
         writes: manifest.files.len() + copied.files + 1,
         writes_unlinked,
         manifest,
@@ -2577,6 +2584,7 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
     let deck_filename = a.target.deck_file().expect("deck target");
     let viewport = format!("{}x{}", deck_plan.width, deck_plan.height);
     let slides = deck_plan.slides.len();
+    let screens = deck_plan.screens.clone();
 
     may_replace(&root, &bundle)?;
     if !a.dry_run && BeingBuilt::holds(&bundle) {
@@ -2636,6 +2644,7 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
             files: 1,
             bytes: 0,
             slides: Some(slides),
+            screens: Some(screens),
             writes: 2,
             writes_unlinked: None,
             manifest,
@@ -2709,6 +2718,7 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
             files: 1,
             bytes,
             slides: Some(slides),
+            screens: Some(screens),
             writes: 2,
             writes_unlinked: None,
             manifest,

@@ -1012,7 +1012,9 @@ which replacing the bundle would remove, in a dry run too.
   previews them and a note annotation on the page holds them whole.
   `dry_run: true` plans the slides without running `ljos` (needs only `fs`);
   writing a deck requires `run`. The answer's `slides` counts them however
-  short `manifest.slides` is cut. One deck is written at a time in a project,
+  short `manifest.slides` is cut, and its `screens` lists the documents they
+  are of, in the deck's order and whole: what the Export panel's screen
+  picker lists, from a check that names no `screens`. One deck is written at a time in a project,
   by any Studio on it (`.studio/deck.lock`): another deck, or an export
   where one is written, is refused `busy` (`export_running`). Outputs are
   byte-for-byte deterministic for identical inputs, and `manifest.sha256`
