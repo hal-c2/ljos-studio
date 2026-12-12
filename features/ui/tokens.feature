@@ -2,6 +2,7 @@
 #   docs/DESIGN.md (S4: tokens, shells and the self-reskin)
 #   features/theme.feature (the same edits over MCP; the file text is the
 #   oracle for both)
+#   hal-c2/ljos-studio#41 (the folder DESIGN.md goes to, per project)
 
 @ui
 Feature: A person reads and sets tokens in Studio's window
@@ -124,6 +125,29 @@ Feature: A person reads and sets tokens in Studio's window
     When the person clicks the button "Import Design Tokens"
     Then the tokens panel says "Tokens already match theme.tokens.json"
     And the history does not list "import DTCG tokens"
+
+  Scenario: The folder DESIGN.md is exported to is typed once and remembered
+    Given the person has opened the "Tokens tab"
+    Then the tokens panel's folder is "."
+    When the person types the folder "docs" in the tokens panel
+    And the person clicks the button "Export DESIGN.md"
+    Then the file "docs/DESIGN.md" exists
+    And the file "docs/tokens.css" exists
+    And the file "DESIGN.md" does not exist
+    And the tokens panel says "Exported docs/DESIGN.md, docs/tokens.css"
+    And the file ".studio/design.json" says "docs"
+    When the person clicks the button "Export Design Tokens"
+    Then the file "docs/theme.tokens.json" exists
+
+  Scenario: The command palette exports DESIGN.md into the folder the project remembers
+    Given the person has opened the "Tokens tab"
+    And the person has typed the folder "docs" in the tokens panel
+    And the person has clicked the button "Export Design Tokens"
+    And the person has pressed "Ctrl+K"
+    And the person has typed "export design" into the command palette
+    When the person presses "Return"
+    Then the file "docs/DESIGN.md" exists
+    And the file "DESIGN.md" does not exist
 
   Scenario: Exporting DESIGN.md from the command palette
     Given the person has pressed "Ctrl+K"

@@ -847,6 +847,10 @@ struct ThemeOut {
     tokens_json: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     files: Option<Vec<String>>,
+    // Export, and import from files: the folder they are in, `.` for the
+    // project's top.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dir: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     written: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -940,6 +944,64 @@ fn design_dir(file: &str, dir: Option<&str>) -> Result<String, SurfaceError> {
     Ok(raw.to_owned())
 }
 
+/// Where a project keeps the folder its DESIGN.md and Design Tokens are
+/// written to and read from, once a written export or an import from files
+/// named one: what the window's *Tokens* panel and command palette use.
+const DESIGN_SETTINGS: &str = ".studio/design.json";
+
+fn remembered_dir(store: &dyn studio_core::Store) -> Option<String> {
+    let text = store.read(DESIGN_SETTINGS).ok()?;
+    let settings: serde_json::Value = serde_json::from_str(&text).ok()?;
+    settings.get("dir")?.as_str().map(str::to_owned)
+}
+
+/// The folder of the files: `dir` as given, else the one the project
+/// remembers, else the theme file's.
+fn files_dir(
+    store: &dyn studio_core::Store,
+    file: &str,
+    given: Option<&str>,
+) -> Result<String, SurfaceError> {
+    match given {
+        Some(dir) => design_dir(file, Some(dir)),
+        // A remembered folder no longer inside the project (the file was
+        // edited by hand) is forgotten rather than refused: the person did
+        // not name it in this call.
+        None => match remembered_dir(store) {
+            Some(dir) => design_dir(file, Some(&dir)).or_else(|_| design_dir(file, None)),
+            None => design_dir(file, None),
+        },
+    }
+}
+
+/// The project remembers a folder a call named, once its files were
+/// written or read; one it already remembers is not written again.
+fn remember_dir(
+    store: &dyn studio_core::Store,
+    given: Option<&str>,
+    dir: &str,
+) -> Result<(), SurfaceError> {
+    if given.is_none() {
+        return Ok(());
+    }
+    let shown = shown_dir(dir);
+    if remembered_dir(store).as_deref() == Some(shown.as_str()) {
+        return Ok(());
+    }
+    let text = format!("{}\n", serde_json::json!({ "dir": shown }));
+    store
+        .write(DESIGN_SETTINGS, &text)
+        .map_err(|e| error(studio_core::Error::Store(e)))
+}
+
+fn shown_dir(dir: &str) -> String {
+    if dir.is_empty() {
+        ".".to_owned()
+    } else {
+        dir.to_owned()
+    }
+}
+
 fn join_rel(dir: &str, name: &str) -> String {
     if dir.is_empty() {
         name.to_owned()
@@ -962,7 +1024,7 @@ fn theme_export(
     if !a.dry_run && !ctx.caps.contains(Cap::Fs) {
         return Err(denied("theme_set", Cap::Fs, ctx));
     }
-    let dir = design_dir(file, a.dir.as_deref())?;
+    let dir = files_dir(studio.session.store(), file, a.dir.as_deref())?;
     let (read, parsed) = current_theme(studio, file)?;
     let md_path = join_rel(&dir, studio_core::design_md::DESIGN_MD);
     let css_path = join_rel(&dir, studio_core::design_md::TOKENS_CSS);
@@ -984,6 +1046,7 @@ fn theme_export(
             .store()
             .write(&css_path, &exported.tokens_css)
             .map_err(|e| error(studio_core::Error::Store(e)))?;
+        remember_dir(studio.session.store(), a.dir.as_deref(), &dir)?;
     }
     Ok(ThemeOut {
         file: read.file,
@@ -1001,6 +1064,7 @@ fn theme_export(
         tokens_css: Some(exported.tokens_css),
         tokens_json: None,
         files: Some(vec![md_path, css_path]),
+        dir: Some(shown_dir(&dir)),
         written: Some(!a.dry_run),
         imported: None,
         unmapped: None,
@@ -1039,7 +1103,7 @@ fn theme_export_tokens(
     if !a.dry_run && !ctx.caps.contains(Cap::Fs) {
         return Err(denied("theme_set", Cap::Fs, ctx));
     }
-    let dir = design_dir(file, a.dir.as_deref())?;
+    let dir = files_dir(studio.session.store(), file, a.dir.as_deref())?;
     let (read, parsed) = current_theme(studio, file)?;
     let path = join_rel(&dir, studio_core::theme::TOKENS_FILE);
     let tokens_json = studio_core::theme::to_tokens(&read.file, parsed.as_ref());
@@ -1049,6 +1113,7 @@ fn theme_export_tokens(
             .store()
             .write(&path, &tokens_json)
             .map_err(|e| error(studio_core::Error::Store(e)))?;
+        remember_dir(studio.session.store(), a.dir.as_deref(), &dir)?;
     }
     Ok(ThemeOut {
         file: read.file,
@@ -1066,6 +1131,7 @@ fn theme_export_tokens(
         tokens_css: None,
         tokens_json: Some(tokens_json),
         files: Some(vec![path]),
+        dir: Some(shown_dir(&dir)),
         written: Some(!a.dry_run),
         imported: None,
         unmapped: None,
@@ -1089,11 +1155,12 @@ fn theme_import_tokens(
     if !inline && !ctx.caps.contains(Cap::Fs) {
         return Err(denied("theme_set", Cap::Fs, ctx));
     }
+    let mut read_from = None;
     let (source, text, files) = match a.tokens_json {
         // Inline tokens are named in errors as the file they would be.
         Some(text) => (studio_core::theme::TOKENS_FILE.to_owned(), text, Vec::new()),
         None => {
-            let dir = design_dir(file, a.dir.as_deref())?;
+            let dir = files_dir(studio.session.store(), file, a.dir.as_deref())?;
             let path = join_rel(&dir, studio_core::theme::TOKENS_FILE);
             let Some(text) = read_optional_file(studio.session.store(), &path)? else {
                 return Err(SurfaceError::new(
@@ -1101,6 +1168,7 @@ fn theme_import_tokens(
                     format!("{path} does not exist"),
                 ));
             };
+            read_from = Some(dir);
             (path.clone(), text, vec![path])
         }
     };
@@ -1108,7 +1176,12 @@ fn theme_import_tokens(
         .session
         .import_tokens(file, a.generation, &source, &text, a.dry_run)
         .map_err(error)?;
-    Ok(import_out(result, files))
+    if let Some(dir) = &read_from
+        && !a.dry_run
+    {
+        remember_dir(studio.session.store(), a.dir.as_deref(), dir)?;
+    }
+    Ok(import_out(result, files, read_from.as_deref().map(shown_dir)))
 }
 
 fn read_optional_file(
@@ -1137,10 +1210,11 @@ fn theme_import(
     if !inline && !ctx.caps.contains(Cap::Fs) {
         return Err(denied("theme_set", Cap::Fs, ctx));
     }
+    let mut read_from = None;
     let (md, css, files) = if inline {
         (a.design_md, a.tokens_css, Vec::new())
     } else {
-        let dir = design_dir(file, a.dir.as_deref())?;
+        let dir = files_dir(studio.session.store(), file, a.dir.as_deref())?;
         let md_path = join_rel(&dir, studio_core::design_md::DESIGN_MD);
         let css_path = join_rel(&dir, studio_core::design_md::TOKENS_CSS);
         let md = read_optional_file(studio.session.store(), &md_path)?;
@@ -1158,18 +1232,28 @@ fn theme_import(
                 format!("neither {md_path} nor {css_path} exists"),
             ));
         }
+        read_from = Some(dir);
         (md, css, files)
     };
     let result = studio
         .session
         .import_design(file, a.generation, md.as_deref(), css.as_deref(), a.dry_run)
         .map_err(error)?;
-    Ok(import_out(result, files))
+    if let Some(dir) = &read_from
+        && !a.dry_run
+    {
+        remember_dir(studio.session.store(), a.dir.as_deref(), dir)?;
+    }
+    Ok(import_out(result, files, read_from.as_deref().map(shown_dir)))
 }
 
 /// An import's answer: the edit to the theme file, the files read, what
-/// was taken and what was not.
-fn import_out(result: studio_core::DesignImport, files: Vec<String>) -> ThemeOut {
+/// was taken and what was not, and the folder the files were read from.
+fn import_out(
+    result: studio_core::DesignImport,
+    files: Vec<String>,
+    dir: Option<String>,
+) -> ThemeOut {
     let edit = EditOut::from(result.outcome);
     ThemeOut {
         file: edit.doc.clone(),
@@ -1187,6 +1271,7 @@ fn import_out(result: studio_core::DesignImport, files: Vec<String>) -> ThemeOut
         tokens_css: None,
         tokens_json: None,
         files: Some(files),
+        dir,
         written: None,
         imported: Some(result.imported),
         unmapped: Some(
@@ -1305,6 +1390,7 @@ fn theme_set(
             tokens_css: None,
             tokens_json: None,
             files: None,
+            dir: None,
             written: None,
             imported: None,
             unmapped: None,
@@ -1344,6 +1430,7 @@ fn theme_set(
         tokens_css: None,
         tokens_json: None,
         files: None,
+        dir: None,
         written: None,
         imported: None,
         unmapped: None,

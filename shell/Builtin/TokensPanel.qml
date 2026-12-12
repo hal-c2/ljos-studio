@@ -58,10 +58,26 @@ Panel {
         if (format)
             args.format = format
         importedFrom = format === "dtcg" ? "theme.tokens.json" : "DESIGN.md"
+        // A folder typed is the one the project remembers from then on;
+        // none leaves the files where the project keeps them.
+        const dir = folder.text.trim()
+        if (dir !== "")
+            args.dir = dir
         if (workspace.doc !== "")
             args.doc = workspace.doc
         workspace.dispatch("theme_set", args)
     }
+
+    // Asks where the files go now, so the folder field shows the one the
+    // project remembers before anything is exported. A dry run writes
+    // nothing.
+    function lookUpFolder() {
+        const args = {action: "export", dry_run: true}
+        if (workspace.doc !== "")
+            args.doc = workspace.doc
+        workspace.dispatch("theme_set", args)
+    }
+    Component.onCompleted: if (workspace.theme !== "") lookUpFolder()
 
     function unitOf(token) {
         return /^(Spacing|Shape|Radius)\.|Size$/.test(token) ? "px"
@@ -70,8 +86,15 @@ Panel {
 
     Connections {
         target: panel.workspace
-        function onAnswered(tool, answer) {
+        function onThemeChanged() {
+            panel.lookUpFolder()
+        }
+        function onAnswered(tool, answer, asked) {
             if (tool !== "theme_set")
+                return
+            if (answer && answer.dir !== undefined)
+                folder.text = answer.dir
+            if (asked && asked.dry_run === true)
                 return
             if (answer && answer.written !== undefined) {
                 panel.noticeIsError = false
@@ -94,8 +117,10 @@ Panel {
                 refusal.text = ""
             }
         }
-        function onRefused(tool, error) {
-            if (tool === "theme_set") {
+        // The folder's look-up is the panel's own; a theme it could not
+        // read is said by the panel already.
+        function onRefused(tool, error, asked) {
+            if (tool === "theme_set" && !(asked && asked.dry_run === true)) {
                 panel.noticeIsError = true
                 refusal.text = error.message
             }
@@ -306,6 +331,25 @@ Panel {
                         }
                     }
                 }
+            }
+        }
+
+        // The project's folder for DESIGN.md, tokens.css and the Design
+        // Tokens: typed, the next export or import uses it and the project
+        // remembers it.
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Spacing.xs
+            Label {
+                text: "Folder"
+                color: Colors.textMuted
+                font.pixelSize: Typography.captionSize
+            }
+            Field {
+                id: folder
+                placeholderText: "beside theme.json"
+                Accessible.name: "DESIGN.md folder"
+                Layout.fillWidth: true
             }
         }
 
