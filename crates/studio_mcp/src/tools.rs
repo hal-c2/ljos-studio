@@ -1181,7 +1181,11 @@ fn theme_import_tokens(
     {
         remember_dir(studio.session.store(), a.dir.as_deref(), dir)?;
     }
-    Ok(import_out(result, files, read_from.as_deref().map(shown_dir)))
+    Ok(import_out(
+        result,
+        files,
+        read_from.as_deref().map(shown_dir),
+    ))
 }
 
 fn read_optional_file(
@@ -1244,7 +1248,11 @@ fn theme_import(
     {
         remember_dir(studio.session.store(), a.dir.as_deref(), dir)?;
     }
-    Ok(import_out(result, files, read_from.as_deref().map(shown_dir)))
+    Ok(import_out(
+        result,
+        files,
+        read_from.as_deref().map(shown_dir),
+    ))
 }
 
 /// An import's answer: the edit to the theme file, the files read, what
