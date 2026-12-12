@@ -64,6 +64,8 @@ pub struct SlideEntry {
 #[derive(Clone, Debug)]
 pub(crate) struct DeckPlan {
     pub slides: Vec<SlideEntry>,
+    /// The screens the slides are of, in the deck's order.
+    pub screens: Vec<String>,
     pub width: u32,
     pub height: u32,
     pub left_out: Vec<LeftOut>,
@@ -480,6 +482,7 @@ pub(crate) fn plan_deck(
 
     Ok(DeckPlan {
         slides,
+        screens: ordered_screens,
         width,
         height,
         left_out,
@@ -2371,6 +2374,7 @@ Rectangle {
                     notes: None,
                 })
                 .collect(),
+            screens: vec!["Main.qml".to_owned()],
             width: 4,
             height: 4,
             left_out: Vec::new(),

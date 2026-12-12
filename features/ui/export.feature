@@ -4,6 +4,7 @@
 #   features/project/export.feature, features/project/export-web.feature
 #   (the same `export` call over MCP; the files on disk are the oracle for
 #   both)
+#   hal-c2/ljos-studio#48 (a deck's screens picked in the panel)
 
 @ui
 Feature: A person exports a native app or a web site from Studio's window
@@ -347,6 +348,27 @@ Feature: A person exports a native app or a web site from Studio's window
       When a PDF deck write that was on its way is refused
       Then the export panel says "^Would write \d+ files to build/native"
       And the export panel does not say "could not draw"
+
+    Scenario: Unticking a screen leaves it out of the deck the panel writes
+      When the file "Detail.qml" is written outside Studio:
+        """qml
+        import QtQuick
+
+        Rectangle {
+            width: 480
+            height: 300
+            color: "#1e293b"
+        }
+        """
+      And the person clicks the button "Export"
+      And the person chooses "PDF deck" in the export panel
+      Then the export panel says "^Would write deck\.pdf \(2 pages\) and ljos-deck\.json to build/pdf$"
+      When the person unticks "Detail.qml" in the export panel
+      Then the export panel says "^Would write deck\.pdf \(1 page\) and ljos-deck\.json to build/pdf$"
+      And the export panel does not say "^Slide 2"
+      When the person clicks the button "Write deck"
+      Then the file "build/pdf/ljos-deck.json" exists
+      And the file "build/pdf/ljos-deck.json" does not say "Detail.qml"
 
     Scenario: A deck the answer's size cuts short still counts every slide
       Given the screen "Main.qml" declares 400 states
