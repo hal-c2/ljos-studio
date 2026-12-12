@@ -4463,6 +4463,7 @@ fn chooses_export_kind(w: &mut UiWorld, kind: String) -> StepResult {
 }
 
 #[given(regex = r#"^the person has unticked "([^"]+)" in the export panel$"#)]
+#[when(regex = r#"^the person unticks "([^"]+)" in the export panel$"#)]
 fn unticks_export_option(w: &mut UiWorld, name: String) -> StepResult {
     let window = w.window()?;
     let checkbox = window.node("Export panel", Some("checkbox"), &name)?;

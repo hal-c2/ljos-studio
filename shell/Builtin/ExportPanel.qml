@@ -54,6 +54,16 @@ Popup {
     // Where the site's links are made: a block a page uses as any other.
     readonly property string linkBlock: "Site/Link.qml"
 
+    // The screens a deck's plan lists, in its order, as the last check that
+    // picked none answered; and those the person left out. Each is a new
+    // list when it changes, so what is bound to it hears.
+    property var deckScreens: []
+    property var unpicked: []
+    readonly property var pickedScreens: deckScreens.filter(d => unpicked.indexOf(d) < 0)
+    // Whether the person left a screen of the plan out: until then the
+    // deck is the plan's, and a check sends no `screens`.
+    readonly property bool screensPicked: pickedScreens.length < deckScreens.length
+
     property string target: "native"
     readonly property bool isDeck: target === "pdf" || target === "pptx"
     readonly property string entry: workspace.documents.indexOf(chosen) >= 0 ? chosen : ""
@@ -104,6 +114,8 @@ Popup {
                 a.size = deckSize.text.trim()
             a.states = includeStates.checked
             a.notes = includeNotes.checked
+            if (screensPicked)
+                a.screens = pickedScreens
         }
         // A PPTX has notes pages of its own: only a PDF is laid out.
         if (target === "pdf")
@@ -200,7 +212,13 @@ Popup {
             && (!isDeck || ((asked.size || "") === deckSize.text.trim()
                 && asked.states === includeStates.checked
                 && asked.notes === includeNotes.checked
-                && (target !== "pdf" || asked.layout === (handout.checked ? "handout" : "slides"))))
+                && (target !== "pdf" || asked.layout === (handout.checked ? "handout" : "slides"))
+                && screensKey(asked.screens) === screensKey(screensPicked ? pickedScreens : undefined)))
+    }
+
+    // A list of screens as one string to compare, none apart from an empty one.
+    function screensKey(list) {
+        return list === undefined ? "" : "\n" + list.join("\n")
     }
 
     function check() {
@@ -228,6 +246,8 @@ Popup {
         builtAsked = null
         buildRefusal = ""
         buildReady = false
+        deckScreens = []
+        unpicked = []
         chosen = defaultEntry()
         open()
         check()
@@ -434,6 +454,10 @@ Popup {
             }
             panel.refusal = ""
             panel.answer = answer
+            // The list to pick from is the whole plan's, which only a check
+            // that picked nothing answers.
+            if (asked.dry_run === true && panel.isDeck && asked.screens === undefined && answer.screens)
+                panel.deckScreens = answer.screens
             if (asked.dry_run === true)
                 panel.buildReady = answer.build !== undefined && answer.build.ready === true
             panel.showPage(answer, asked)
@@ -638,6 +662,8 @@ Popup {
                 Layout.fillWidth: true
                 onActivated: (index) => {
                     panel.chosen = panel.workspace.documents[index]
+                    // Another entry starts another plan, every screen in.
+                    panel.unpicked = []
                     panel.check()
                 }
             }
@@ -668,7 +694,8 @@ Popup {
         }
 
         // Deck options: viewport size, declared states, speaker notes, and
-        // for a PDF, whether each page is a handout with its notes beside it.
+        // which of the plan's screens go in, and for a PDF, whether each page
+        // is a handout with its notes beside it.
         ColumnLayout {
             visible: panel.isDeck
             spacing: Spacing.xxs
@@ -721,6 +748,43 @@ Popup {
                     visible: panel.target === "pdf"
                     Accessible.name: text
                     onClicked: panel.check()
+                }
+            }
+
+            RowLayout {
+                visible: panel.deckScreens.length > 0
+                spacing: Spacing.xs
+                Layout.fillWidth: true
+                Label {
+                    text: "Screens"
+                    color: Colors.textMuted
+                    font.pixelSize: Typography.captionSize
+                    Layout.preferredWidth: widest.implicitWidth
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: Spacing.xxs
+                }
+                // Every screen of the plan, ticked until the person leaves
+                // it out; the deck keeps the plan's order.
+                Flow {
+                    spacing: Spacing.xs
+                    Layout.fillWidth: true
+                    Accessible.role: Accessible.Grouping
+                    Accessible.name: "Screens in the deck"
+                    Repeater {
+                        model: panel.deckScreens
+                        delegate: CheckBox {
+                            required property string modelData
+                            text: modelData
+                            checked: panel.unpicked.indexOf(modelData) < 0
+                            Accessible.name: text
+                            onClicked: {
+                                panel.unpicked = checked
+                                    ? panel.unpicked.filter(d => d !== modelData)
+                                    : panel.unpicked.concat([modelData])
+                                panel.check()
+                            }
+                        }
+                    }
                 }
             }
         }
