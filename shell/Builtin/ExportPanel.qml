@@ -105,6 +105,9 @@ Popup {
             a.states = includeStates.checked
             a.notes = includeNotes.checked
         }
+        // A PPTX has notes pages of its own: only a PDF is laid out.
+        if (target === "pdf")
+            a.layout = handout.checked ? "handout" : "slides"
         return a
     }
 
@@ -196,7 +199,8 @@ Popup {
             && (asked.out || "") === out.text.trim()
             && (!isDeck || ((asked.size || "") === deckSize.text.trim()
                 && asked.states === includeStates.checked
-                && asked.notes === includeNotes.checked))
+                && asked.notes === includeNotes.checked
+                && (target !== "pdf" || asked.layout === (handout.checked ? "handout" : "slides"))))
     }
 
     function check() {
@@ -265,6 +269,8 @@ Popup {
         }
         if (m.viewport)
             rows.push("Viewport " + m.viewport)
+        if (m.layout)
+            rows.push("Layout " + m.layout)
         for (const s of (m.slides || []))
             rows.push("Slide " + s.index + " " + s.title + " (" + s.doc + (s.state ? ", state " + s.state : "") + ")")
         for (const f of m.files)
@@ -290,7 +296,7 @@ Popup {
         ["Left out", "close"], ["Picture for shared links", "image"], ["Entry", "play"],
         ["Manifest", "data"], ["Page", "window"], ["Icon", "image"], ["File", "document"],
         ["Block", "component"], ["Theme", "sun"], ["Link", "link"], ["Import", "down"],
-        ["Viewport", "window"], ["Slide", "image"], ["SHA-256", "check"]
+        ["Viewport", "window"], ["Layout", "document"], ["Slide", "image"], ["SHA-256", "check"]
     ]
     function lineKind(row) {
         for (const k of kinds_)
@@ -653,7 +659,8 @@ Popup {
             }
         }
 
-        // Deck options: viewport size, declared states, and speaker notes.
+        // Deck options: viewport size, declared states, speaker notes, and
+        // for a PDF, whether each page is a handout with its notes beside it.
         ColumnLayout {
             visible: panel.isDeck
             spacing: Spacing.xxs
@@ -696,6 +703,13 @@ Popup {
                     id: includeNotes
                     text: "Include notes"
                     checked: true
+                    Accessible.name: text
+                    onClicked: panel.check()
+                }
+                CheckBox {
+                    id: handout
+                    text: "Handout with notes"
+                    visible: panel.target === "pdf"
                     Accessible.name: text
                     onClicked: panel.check()
                 }

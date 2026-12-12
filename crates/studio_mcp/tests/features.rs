@@ -1944,6 +1944,75 @@ fn pdf_page_mostly(w: &mut StudioWorld, path: String, page: usize, hex: String) 
     }
 }
 
+/// What page `page` of a PDF draws: its content stream, inflated. The
+/// writer puts each page's stream after its image, as the only stream whose
+/// dictionary starts with its filter.
+fn pdf_page_stream(bytes: &[u8], path: &str, page: usize) -> Result<String, String> {
+    use std::io::Read;
+    let head = b"<< /Filter /FlateDecode /Length ";
+    let mut at = 0;
+    let mut seen = 0;
+    while let Some(rel) = bytes[at..].windows(head.len()).position(|w| w == head) {
+        let start = at + rel;
+        let open = bytes[start..]
+            .windows(7)
+            .position(|w| w == b"stream\n")
+            .ok_or_else(|| format!("{path}: a page's stream does not open"))?
+            + start
+            + 7;
+        let end = bytes[open..]
+            .windows(10)
+            .position(|w| w == b"\nendstream")
+            .ok_or_else(|| format!("{path}: a page's stream does not end"))?
+            + open;
+        seen += 1;
+        if seen == page {
+            let mut drawn = String::new();
+            flate2::read::ZlibDecoder::new(&bytes[open..end])
+                .read_to_string(&mut drawn)
+                .map_err(|e| format!("{path}: page {page}'s stream: {e}"))?;
+            return Ok(drawn);
+        }
+        at = end;
+    }
+    Err(format!("{path}: no page {page} of {seen}"))
+}
+
+#[then(regex = r#"^the PDF "([^"]+)" page (\d+) says "(.+)"$"#)]
+fn pdf_page_says(w: &mut StudioWorld, path: String, page: usize, text: String) -> StepResult {
+    let bytes = std::fs::read(w.dir.path().join(&path)).map_err(|e| format!("{path}: {e}"))?;
+    let drawn = pdf_page_stream(&bytes, &path, page)?;
+    // As a PDF literal writes it, after the step's own `\"`.
+    let literal = text
+        .replace("\\\"", "\"")
+        .replace('\\', "\\\\")
+        .replace('(', "\\(")
+        .replace(')', "\\)");
+    drawn
+        .contains(&format!("({literal}) Tj"))
+        .then_some(())
+        .ok_or_else(|| format!("{path}: page {page} draws\n{drawn}"))
+}
+
+// The width the page draws its slide at: the image's matrix.
+#[then(regex = r#"^the PDF "([^"]+)" page (\d+) draws its slide at most (\d+) pt wide$"#)]
+fn pdf_page_slide_width(w: &mut StudioWorld, path: String, page: usize, most: f64) -> StepResult {
+    let bytes = std::fs::read(w.dir.path().join(&path)).map_err(|e| format!("{path}: {e}"))?;
+    let drawn = pdf_page_stream(&bytes, &path, page)?;
+    let line = drawn
+        .lines()
+        .find(|l| l.ends_with("cm /Im1 Do Q"))
+        .ok_or_else(|| format!("{path}: page {page} draws no slide\n{drawn}"))?;
+    let width: f64 = line
+        .split(' ')
+        .nth(1)
+        .and_then(|n| n.parse().ok())
+        .ok_or_else(|| format!("{path}: page {page} draws its slide with {line:?}"))?;
+    (width <= most)
+        .then_some(())
+        .ok_or_else(|| format!("{path}: page {page} draws its slide {width} pt wide"))
+}
+
 /// Minimal independent ZIP parser verifying local headers, CRC-32, and deflate
 /// streams for PPTX deck tests.
 fn read_zip_entries(bytes: &[u8]) -> Result<std::collections::BTreeMap<String, Vec<u8>>, String> {

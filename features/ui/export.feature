@@ -324,6 +324,25 @@ Feature: A person exports a native app or a web site from Studio's window
       And the file "build/pptx/ljos-deck.json" exists
       And the export panel says "^Wrote deck\.pptx \(1 slide, .+\) and ljos-deck\.json to build/pptx$"
 
+    # hal-c2/ljos-studio#49: a PDF can be a handout, each slide smaller with
+    # its notes beside it; a PPTX keeps its notes on notes pages.
+    Scenario: A PDF deck written as a handout says so in its manifest
+      Given the person has clicked the button "Export"
+      And the person has chosen "PDF deck" in the export panel
+      Then the export panel says "^Layout slides$"
+      When the person ticks "Handout with notes" in the export panel
+      Then the export panel says "^Layout handout$"
+      When the person clicks the button "Write deck"
+      Then the file "build/pdf/deck.pdf" exists
+      And the export panel says "^Wrote deck\.pdf \(1 page, .+\) and ljos-deck\.json to build/pdf$"
+      And the export panel says "^Layout handout$"
+
+    Scenario: Only a PDF deck offers the handout
+      Given the person has clicked the button "Export"
+      When the person chooses "PPTX deck" in the export panel
+      Then the export panel has no "Handout with notes"
+      And the export panel does not say "^Layout "
+
     Scenario: A deck write's answer does not stand for the target chosen since it began
       Given the person has clicked the button "Export"
       And the person has chosen "PDF deck" in the export panel

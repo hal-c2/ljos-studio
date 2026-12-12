@@ -60,6 +60,20 @@ pub struct SlideEntry {
     pub notes: Option<String>,
 }
 
+// How a PDF deck lays out its pages. A PPTX deck has notes pages of its
+// own and takes no layout. Its words are `//`: `tools/list` carries the
+// schema, and every session pays for its bytes.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum DeckLayout {
+    // One slide filling each page, a few lines of its notes below it.
+    #[default]
+    Slides,
+    // One slide to a page shown smaller, its notes whole beside it: what
+    // an audience takes away or a speaker reads from.
+    Handout,
+}
+
 /// What planning a deck discovers before anything is rendered or written.
 #[derive(Clone, Debug)]
 pub(crate) struct DeckPlan {
@@ -1083,11 +1097,16 @@ pub(crate) mod native {
     // Deterministic PDF 1.4 Writer
     // ------------------------------------------------------------------------
 
+    /// How wide a handout page's slide is drawn, in points of the 960 pt
+    /// page: a little over half, which leaves the notes a column of their own.
+    const HANDOUT_SLIDE_W: f64 = 520.0;
+
     /// Encodes rendered slides into a deterministic 16:9 widescreen PDF 1.4
     /// document (`960 x 540` pt = `13.333" x 7.5"`).
     pub(crate) fn encode_pdf(
         deck_title: &str,
         slides: &[RenderedSlide],
+        layout: DeckLayout,
     ) -> Result<Vec<u8>, SurfaceError> {
         const PAGE_W: f64 = 960.0;
         const PAGE_H: f64 = 540.0;
@@ -1154,7 +1173,12 @@ pub(crate) mod native {
             objects.push(im_obj);
 
             // Page content stream
-            let content = build_pdf_page_stream(PAGE_W, PAGE_H, slide, n, img_w, img_h);
+            let content = match layout {
+                DeckLayout::Slides => build_pdf_page_stream(PAGE_W, PAGE_H, slide, n, img_w, img_h),
+                DeckLayout::Handout => {
+                    build_pdf_handout_stream(PAGE_W, PAGE_H, slide, n, img_w, img_h)
+                }
+            };
             let mut zc = ZlibEncoder::new(Vec::new(), Compression::default());
             zc.write_all(&content).map_err(|e| {
                 SurfaceError::new(ErrorCode::Internal, format!("compressing PDF page: {e}"))
@@ -1252,37 +1276,8 @@ pub(crate) mod native {
     ) -> Vec<u8> {
         use std::fmt::Write;
         let mut s = String::new();
-
-        // Neutral page canvas (#F8F9FA)
-        let _ = writeln!(s, "0.973 0.976 0.980 rg 0 0 {page_w:.2} {page_h:.2} re f");
-
-        // Header bar (top 48 pt, white with thin divider)
+        pdf_page_header(&mut s, page_w, page_h, slide, total);
         let header_y = page_h - 48.0;
-        let _ = writeln!(
-            s,
-            "1.000 1.000 1.000 rg 0 {header_y:.2} {page_w:.2} 48.00 re f"
-        );
-        let _ = writeln!(
-            s,
-            "0.894 0.894 0.906 RG 0.75 w 0 {header_y:.2} m {page_w:.2} {header_y:.2} l S"
-        );
-
-        // Slide title (left) and counter (right)
-        let title_text = truncate_chars(&slide.entry.title, 86);
-        let _ = writeln!(
-            s,
-            "BT /F2 15 Tf 0.094 0.094 0.106 rg 28.00 {:.2} Td {} Tj ET",
-            page_h - 30.0,
-            pdf_literal_string(&title_text)
-        );
-        let counter = format!("{} / {total}", slide.entry.index);
-        let counter_x = page_w - 28.0 - (counter.len() as f64 * 5.6);
-        let _ = writeln!(
-            s,
-            "BT /F1 10 Tf 0.443 0.443 0.478 rg {counter_x:.2} {:.2} Td {} Tj ET",
-            page_h - 29.0,
-            pdf_literal_string(&counter)
-        );
 
         let has_notes = slide
             .entry
@@ -1344,6 +1339,116 @@ pub(crate) mod native {
             }
         }
 
+        s.into_bytes()
+    }
+
+    /// The page's canvas, header bar, slide title and counter, as both
+    /// layouts draw them.
+    fn pdf_page_header(s: &mut String, page_w: f64, page_h: f64, slide: &RenderedSlide, total: usize) {
+        use std::fmt::Write;
+        let _ = writeln!(s, "0.973 0.976 0.980 rg 0 0 {page_w:.2} {page_h:.2} re f");
+        let header_y = page_h - 48.0;
+        let _ = writeln!(
+            s,
+            "1.000 1.000 1.000 rg 0 {header_y:.2} {page_w:.2} 48.00 re f"
+        );
+        let _ = writeln!(
+            s,
+            "0.894 0.894 0.906 RG 0.75 w 0 {header_y:.2} m {page_w:.2} {header_y:.2} l S"
+        );
+        let title_text = truncate_chars(&slide.entry.title, 86);
+        let _ = writeln!(
+            s,
+            "BT /F2 15 Tf 0.094 0.094 0.106 rg 28.00 {:.2} Td {} Tj ET",
+            page_h - 30.0,
+            pdf_literal_string(&title_text)
+        );
+        let counter = format!("{} / {total}", slide.entry.index);
+        let counter_x = page_w - 28.0 - (counter.len() as f64 * 5.6);
+        let _ = writeln!(
+            s,
+            "BT /F1 10 Tf 0.443 0.443 0.478 rg {counter_x:.2} {:.2} Td {} Tj ET",
+            page_h - 29.0,
+            pdf_literal_string(&counter)
+        );
+    }
+
+    /// A handout page: the slide in the left column, at most `HANDOUT_SLIDE_W`
+    /// wide and at the column's top, and its notes whole beside it, as many
+    /// lines as the column holds. The note annotation still holds all of them.
+    fn build_pdf_handout_stream(
+        page_w: f64,
+        page_h: f64,
+        slide: &RenderedSlide,
+        total: usize,
+        img_w: u32,
+        img_h: u32,
+    ) -> Vec<u8> {
+        use std::fmt::Write;
+        let mut s = String::new();
+        pdf_page_header(&mut s, page_w, page_h, slide, total);
+
+        let top = page_h - 48.0 - 16.0;
+        let bottom = 24.0;
+        let area_x = 28.0;
+        let area_w = HANDOUT_SLIDE_W;
+        let area_h = (top - bottom).max(1.0);
+        let iw = f64::from(img_w.max(1));
+        let ih = f64::from(img_h.max(1));
+        let scale = (area_w / iw).min(area_h / ih);
+        let draw_w = iw * scale;
+        let draw_h = ih * scale;
+        let draw_x = area_x + (area_w - draw_w) / 2.0;
+        let draw_y = top - draw_h;
+        let _ = writeln!(
+            s,
+            "1.000 1.000 1.000 rg {draw_x:.2} {draw_y:.2} {draw_w:.2} {draw_h:.2} re f"
+        );
+        let _ = writeln!(
+            s,
+            "q {draw_w:.2} 0 0 {draw_h:.2} {draw_x:.2} {draw_y:.2} cm /Im1 Do Q"
+        );
+        let _ = writeln!(
+            s,
+            "0.831 0.831 0.847 RG 0.75 w {draw_x:.2} {draw_y:.2} {draw_w:.2} {draw_h:.2} re S"
+        );
+
+        // The notes column: a rule, a heading, then the notes in lines that
+        // fit its width (Helvetica's letters average about half its size).
+        let notes_x = area_x + area_w + 24.0;
+        let _ = writeln!(
+            s,
+            "0.894 0.894 0.906 RG 0.50 w {:.2} {bottom:.2} m {:.2} {top:.2} l S",
+            notes_x - 12.0,
+            notes_x - 12.0
+        );
+        let _ = writeln!(
+            s,
+            "BT /F2 11 Tf 0.094 0.094 0.106 rg {notes_x:.2} {:.2} Td (Speaker notes) Tj ET",
+            top - 11.0
+        );
+        const SIZE: f64 = 9.0;
+        const LEADING: f64 = 12.0;
+        let first = top - 11.0 - 20.0;
+        let column_w = page_w - 28.0 - notes_x;
+        let max_chars = (column_w / (SIZE * 0.5)).floor().max(8.0) as usize;
+        let max_lines = ((first - bottom) / LEADING).floor().max(1.0) as usize + 1;
+        let notes = slide.entry.notes.as_deref().map(str::trim).unwrap_or("");
+        if notes.is_empty() {
+            let _ = writeln!(
+                s,
+                "BT /F1 {SIZE:.1} Tf 0.443 0.443 0.478 rg {notes_x:.2} {first:.2} Td (No speaker notes) Tj ET"
+            );
+        } else {
+            for (idx, line) in wrap_note_lines(notes, max_chars, max_lines).iter().enumerate() {
+                let y = first - idx as f64 * LEADING;
+                let _ = writeln!(
+                    s,
+                    "BT /F1 {SIZE:.1} Tf 0.322 0.322 0.357 rg {notes_x:.2} {y:.2} Td {} Tj ET",
+                    pdf_literal_string(line)
+                );
+            }
+        }
         s.into_bytes()
     }
 
@@ -2186,8 +2291,8 @@ Rectangle {
             },
         ];
 
-        let pdf1 = native::encode_pdf("Main", &slides).unwrap();
-        let pdf2 = native::encode_pdf("Main", &slides).unwrap();
+        let pdf1 = native::encode_pdf("Main", &slides, DeckLayout::Slides).unwrap();
+        let pdf2 = native::encode_pdf("Main", &slides, DeckLayout::Slides).unwrap();
         assert_eq!(
             pdf1, pdf2,
             "PDF encoding must be byte-for-byte deterministic"
@@ -2290,7 +2395,7 @@ Rectangle {
             width: 4,
             height: 4,
         }];
-        let pdf = native::encode_pdf("Main", &slides).unwrap();
+        let pdf = native::encode_pdf("Main", &slides, DeckLayout::Slides).unwrap();
         let text = String::from_utf8_lossy(&pdf);
         let start = text.find("/Contents <FEFF").expect("a notes annotation") + 15;
         let end = start + text[start..].find('>').unwrap();
@@ -2301,6 +2406,76 @@ Rectangle {
             .collect();
         assert_eq!(String::from_utf16(&units).unwrap(), long);
         assert!(text.contains("/Annots [9 0 R]"), "{text}");
+    }
+
+    /// Every page content stream of a PDF, inflated: what each page draws.
+    #[cfg(feature = "native")]
+    fn page_streams(pdf: &[u8]) -> Vec<String> {
+        use std::io::Read;
+        let text = String::from_utf8_lossy(pdf);
+        let mut pages = Vec::new();
+        let mut at = 0;
+        while let Some(rel) = text[at..].find("<< /Filter /FlateDecode /Length ") {
+            let head = at + rel;
+            let start = head + text[head..].find("stream\n").unwrap() + 7;
+            let end = start + text[start..].find("\nendstream").unwrap();
+            let mut out = String::new();
+            flate2::read::ZlibDecoder::new(&pdf[start..end])
+                .read_to_string(&mut out)
+                .unwrap();
+            pages.push(out);
+            at = end;
+        }
+        pages
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_handout_shows_the_slide_smaller_with_its_notes_beside_it() {
+        let slide = |index: usize, notes: Option<&str>| RenderedSlide {
+            entry: SlideEntry {
+                index,
+                doc: "Main.qml".to_owned(),
+                state: None,
+                owner: None,
+                title: "Main".to_owned(),
+                notes: notes.map(str::to_owned),
+            },
+            png: sample_png([255, 255, 255, 255]),
+            width: 4,
+            height: 4,
+        };
+        let slides = vec![
+            slide(1, Some("Flow: nextBtn (tapped) -> open Detail.qml\nCheck contrast on the banner")),
+            slide(2, None),
+        ];
+        let handout = native::encode_pdf("Main", &slides, DeckLayout::Handout).unwrap();
+        assert_eq!(
+            handout,
+            native::encode_pdf("Main", &slides, DeckLayout::Handout).unwrap(),
+            "a handout is byte-for-byte deterministic"
+        );
+        assert_ne!(
+            handout,
+            native::encode_pdf("Main", &slides, DeckLayout::Slides).unwrap()
+        );
+        let text = String::from_utf8_lossy(&handout);
+        assert!(text.contains("/Count 2"), "{text}");
+        let pages = page_streams(&handout);
+        assert_eq!(pages.len(), 2);
+        // The 4x4 slide is drawn 520 pt square at most: in the left column.
+        let drawn = pages[0]
+            .lines()
+            .find(|l| l.ends_with("cm /Im1 Do Q"))
+            .expect("the slide is drawn");
+        let width: f64 = drawn.split(' ').nth(1).unwrap().parse().unwrap();
+        assert!(width <= 520.0, "{drawn}");
+        assert!(pages[0].contains("(Speaker notes) Tj"), "{}", pages[0]);
+        assert!(pages[0].contains("(Flow: nextBtn \\(tapped\\) -> open Detail.qml) Tj"), "{}", pages[0]);
+        assert!(pages[0].contains("(Check contrast on the banner) Tj"), "{}", pages[0]);
+        assert!(pages[1].contains("(No speaker notes) Tj"), "{}", pages[1]);
+        // The note annotation still holds the notes whole.
+        assert!(text.contains("/Annots ["), "{text}");
     }
 
     #[cfg(feature = "native")]
