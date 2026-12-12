@@ -203,6 +203,9 @@ struct ExportArgs {
     states: Option<bool>,
     // Include speaker notes from state changes, flows, and review comments (`pdf`/`pptx`, default true).
     notes: Option<bool>,
+    // `slides` (default) or `handout`: each slide smaller with its notes
+    // beside it (`pdf`; a PPTX has notes pages of its own and ignores it).
+    layout: Option<crate::deck::DeckLayout>,
 }
 
 impl ExportArgs {
@@ -222,6 +225,7 @@ impl ExportArgs {
             ("size", self.size.is_some()),
             ("states", self.states.is_some()),
             ("notes", self.notes.is_some()),
+            ("layout", self.layout.is_some()),
         ]
         .into_iter()
         .find_map(|(argument, given)| given.then_some(argument))
@@ -357,6 +361,9 @@ pub struct Manifest {
     /// Viewport `"WxH"` rendered for each slide (`pdf`/`pptx`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub viewport: Option<String>,
+    // How a PDF deck's pages are laid out (`pdf`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<crate::deck::DeckLayout>,
     /// Lowercase hex SHA-256 of the written deck file (`pdf`/`pptx`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
@@ -860,6 +867,7 @@ fn plan(
         routes,
         slides: None,
         viewport: None,
+        layout: None,
         sha256: None,
     };
     Ok(manifest)
@@ -2577,6 +2585,9 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
     let deck_filename = a.target.deck_file().expect("deck target");
     let viewport = format!("{}x{}", deck_plan.width, deck_plan.height);
     let slides = deck_plan.slides.len();
+    // A PPTX's notes have pages of their own: it takes no layout.
+    let layout = a.layout.unwrap_or_default();
+    let recorded_layout = (a.target == Target::Pdf).then_some(layout);
 
     may_replace(&root, &bundle)?;
     if !a.dry_run && BeingBuilt::holds(&bundle) {
@@ -2627,6 +2638,7 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
             routes: None,
             slides: Some(deck_plan.slides),
             viewport: Some(viewport),
+            layout: recorded_layout,
             sha256: None,
         };
         let ms = studio_core::preview::ms(timer.now().saturating_sub(started));
@@ -2672,7 +2684,7 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
         drop(staged);
         let deck_title = studio_core::files::stem(&a.entry).to_owned();
         let deck_bytes = match a.target {
-            Target::Pdf => crate::deck::native::encode_pdf(&deck_title, &rendered)?,
+            Target::Pdf => crate::deck::native::encode_pdf(&deck_title, &rendered, layout)?,
             Target::Pptx => crate::deck::native::encode_pptx(&deck_title, &rendered)?,
             Target::Native | Target::Web => unreachable!(),
         };
@@ -2699,6 +2711,7 @@ fn export_deck(studio: &Mutex<Studio>, a: ExportArgs) -> Result<ExportOut, Surfa
             routes: None,
             slides: Some(deck_plan.slides),
             viewport: Some(viewport),
+            layout: recorded_layout,
             sha256: Some(sha256),
         };
         write_deck(&root, &bundle, deck_filename, &deck_bytes, &manifest)?;
@@ -2919,6 +2932,7 @@ mod tests {
             routes: None,
             slides: None,
             viewport: None,
+            layout: None,
             sha256: None,
         }
     }
