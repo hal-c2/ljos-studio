@@ -85,6 +85,7 @@ expression: value
     "properties": {
       "changes": {},
       "design_md": {},
+      "dir": {},
       "doc": {},
       "exists": {},
       "file": {

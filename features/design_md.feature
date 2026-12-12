@@ -1,6 +1,7 @@
 # Sources:
 #   docs/MCP.md (#18 theme_set: DESIGN.md + tokens.css bridge)
 #   features/theme.feature (the underlying token contract)
+#   hal-c2/ljos-studio#41 (the folder the files go to, remembered per project)
 
 Feature: Export and import DESIGN.md and tokens.css
   `theme_set` with `action: "export"` writes a nine-section `DESIGN.md`
@@ -227,6 +228,67 @@ Feature: Export and import DESIGN.md and tokens.css
     Then the agent is refused with "invalid_argument"
     And the refusal's message matches "theme.json:\d+:\d+: Colors.text on canvas is 1.\d+:1 in light"
     And the file "theme.json" does not exist
+
+  Scenario: The folder a call names is remembered for the project's next export and import
+    When the agent calls the tool "theme_set" with:
+      """json
+      {"doc": "app/Main.qml", "action": "export", "dir": "docs"}
+      """
+    Then the answer's "/files" is:
+      """json
+      ["docs/DESIGN.md", "docs/tokens.css"]
+      """
+    And the answer's "/dir" is "docs"
+    And the file ".studio/design.json" contains "\"dir\":\"docs\""
+    When the agent calls the tool "theme_set" with:
+      """json
+      {"doc": "app/Main.qml", "action": "export"}
+      """
+    Then the answer's "/dir" is "docs"
+    And the file "app/DESIGN.md" does not exist
+    When the agent calls the tool "theme_set" with:
+      """json
+      {"doc": "app/Main.qml", "action": "import"}
+      """
+    Then the answer's "/files" is:
+      """json
+      ["docs/DESIGN.md", "docs/tokens.css"]
+      """
+    And the answer's "/dir" is "docs"
+    When the agent calls the tool "theme_set" with:
+      """json
+      {"doc": "app/Main.qml", "action": "export", "format": "dtcg"}
+      """
+    Then the answer's "/files" is:
+      """json
+      ["docs/theme.tokens.json"]
+      """
+
+  Scenario: Without a folder named or remembered the files are beside the theme, and the project's top is "."
+    When the agent calls the tool "theme_set" with:
+      """json
+      {"doc": "app/Main.qml", "action": "export", "dry_run": true}
+      """
+    Then the answer's "/dir" is "."
+    And the file ".studio/design.json" does not exist
+    When the agent calls the tool "theme_set" with:
+      """json
+      {"doc": "app/Main.qml", "action": "export", "dir": "app", "dry_run": true}
+      """
+    Then the answer's "/dir" is "app"
+    And the file ".studio/design.json" does not exist
+
+  Scenario: A remembered folder no longer inside the project is forgotten, not refused
+    Given the file ".studio/design.json":
+      """json
+      {"dir": "../escape"}
+      """
+    When the agent calls the tool "theme_set" with:
+      """json
+      {"doc": "app/Main.qml", "action": "export"}
+      """
+    Then the answer's "/dir" is "."
+    And nothing was written outside the project
 
   Scenario: A dir outside the project is refused
     When the agent calls the tool "theme_set" with:
