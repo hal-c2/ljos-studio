@@ -1344,7 +1344,13 @@ pub(crate) mod native {
 
     /// The page's canvas, header bar, slide title and counter, as both
     /// layouts draw them.
-    fn pdf_page_header(s: &mut String, page_w: f64, page_h: f64, slide: &RenderedSlide, total: usize) {
+    fn pdf_page_header(
+        s: &mut String,
+        page_w: f64,
+        page_h: f64,
+        slide: &RenderedSlide,
+        total: usize,
+    ) {
         use std::fmt::Write;
         let _ = writeln!(s, "0.973 0.976 0.980 rg 0 0 {page_w:.2} {page_h:.2} re f");
         let header_y = page_h - 48.0;
@@ -1440,7 +1446,10 @@ pub(crate) mod native {
                 "BT /F1 {SIZE:.1} Tf 0.443 0.443 0.478 rg {notes_x:.2} {first:.2} Td (No speaker notes) Tj ET"
             );
         } else {
-            for (idx, line) in wrap_note_lines(notes, max_chars, max_lines).iter().enumerate() {
+            for (idx, line) in wrap_note_lines(notes, max_chars, max_lines)
+                .iter()
+                .enumerate()
+            {
                 let y = first - idx as f64 * LEADING;
                 let _ = writeln!(
                     s,
@@ -2446,7 +2455,10 @@ Rectangle {
             height: 4,
         };
         let slides = vec![
-            slide(1, Some("Flow: nextBtn (tapped) -> open Detail.qml\nCheck contrast on the banner")),
+            slide(
+                1,
+                Some("Flow: nextBtn (tapped) -> open Detail.qml\nCheck contrast on the banner"),
+            ),
             slide(2, None),
         ];
         let handout = native::encode_pdf("Main", &slides, DeckLayout::Handout).unwrap();
@@ -2471,8 +2483,16 @@ Rectangle {
         let width: f64 = drawn.split(' ').nth(1).unwrap().parse().unwrap();
         assert!(width <= 520.0, "{drawn}");
         assert!(pages[0].contains("(Speaker notes) Tj"), "{}", pages[0]);
-        assert!(pages[0].contains("(Flow: nextBtn \\(tapped\\) -> open Detail.qml) Tj"), "{}", pages[0]);
-        assert!(pages[0].contains("(Check contrast on the banner) Tj"), "{}", pages[0]);
+        assert!(
+            pages[0].contains("(Flow: nextBtn \\(tapped\\) -> open Detail.qml) Tj"),
+            "{}",
+            pages[0]
+        );
+        assert!(
+            pages[0].contains("(Check contrast on the banner) Tj"),
+            "{}",
+            pages[0]
+        );
         assert!(pages[1].contains("(No speaker notes) Tj"), "{}", pages[1]);
         // The note annotation still holds the notes whole.
         assert!(text.contains("/Annots ["), "{text}");
