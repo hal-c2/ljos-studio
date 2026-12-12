@@ -108,15 +108,17 @@ for f in $(find mise-tasks -type f | sort); do
     mise-tasks/_lib/*) ;;
     *)
       grep -q '^#MISE ' "$f" || continue
-      printf '%s\n' "$listed" | grep -qxF "$root/$f" ||
+      grep -qxF "$root/$f" <<<"$listed" ||
         problems="$problems mise does not list it (is it executable?);"
       grep -q '^#MISE description=' "$f" || problems="$problems no #MISE description;"
       grep -q '^set -euo pipefail' "$f" || problems="$problems no 'set -euo pipefail';"
       ;;
   esac
   bash -n "$f" 2>/dev/null || problems="$problems bash -n fails;"
-  if command -v shellcheck >/dev/null 2>&1 && ! shellcheck -x -S warning "$f" >/dev/null 2>&1; then
-    problems="$problems shellcheck -S warning fails (run: shellcheck -x -S warning $f);"
+  # The findings go in the message: CI's shellcheck can be newer than a
+  # person's, so the run that fails may be the only one that sees them.
+  if command -v shellcheck >/dev/null 2>&1 && ! found="$(shellcheck -x -S warning -f gcc "$f" 2>&1)"; then
+    problems="$problems shellcheck -S warning fails: $(printf '%s\n' "$found" | head -n 3 | tr '\n' ' ');"
   fi
   [ -z "$problems" ] || problem "$f" "$problems"
 done
