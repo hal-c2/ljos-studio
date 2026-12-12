@@ -3472,6 +3472,31 @@ fn tokens_show(w: &mut UiWorld, name: String, value: String) -> StepResult {
     })
 }
 
+#[given(regex = r#"^the person has typed the folder "([^"]*)" in the tokens panel$"#)]
+#[when(regex = r#"^the person types the folder "([^"]*)" in the tokens panel$"#)]
+fn types_design_folder(w: &mut UiWorld, dir: String) -> StepResult {
+    let window = w.window()?;
+    window.open_panel("Tokens")?;
+    let field = window.node("Tokens", Some("textinput"), "DESIGN.md folder")?;
+    window.click_node(&field)?;
+    let mut driver = window.stage.drive();
+    driver
+        .chord(&Chord::parse("Ctrl+A")?, 0)
+        .map_err(drive_error)?;
+    driver.commit(&dir).map_err(drive_error)?;
+    window.rest()
+}
+
+#[then(regex = r#"^the tokens panel's folder is "([^"]*)"$"#)]
+fn design_folder_is(w: &mut UiWorld, dir: String) -> StepResult {
+    let window = w.window()?;
+    window.open_panel("Tokens")?;
+    let field = window.node("Tokens", Some("textinput"), "DESIGN.md folder")?;
+    (field.value == dir)
+        .then_some(())
+        .ok_or_else(|| format!("the tokens panel's folder is {:?}", field.value))
+}
+
 #[then(regex = r#"^the tokens panel says "(.+)"$"#)]
 fn tokens_say(w: &mut UiWorld, pattern: String) -> StepResult {
     let pattern = regex::Regex::new(&pattern).map_err(|e| e.to_string())?;

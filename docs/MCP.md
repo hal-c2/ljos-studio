@@ -572,6 +572,21 @@ from `dir` require `fs`, while `dry_run` export and inline import stay
 under `mutate`. Both actions also appear in the *Tokens* panel and the
 command palette.
 
+A project remembers the folder of its files: a written export or an
+import from files that names `dir` keeps it in `.studio/design.json`
+(`{"dir": "docs"}`), and a later call without `dir`, of either format,
+uses it; without one remembered, the files are beside the theme file.
+Every export, and every import from files, answers `dir`, the folder it
+used (`.` for the project's top). A dry run remembers nothing, and a
+remembered folder edited to lie outside the project is forgotten rather
+than refused. The *Tokens* panel's *Folder* field shows the folder (a dry
+run asks for it) and sends what is typed as `dir`; the command palette's
+actions name none, so they use the one remembered.
+
+- DECISION: the folder is remembered by `theme_set` itself, not by the
+  window, so an agent and the window share it; naming one is choosing it,
+  as the window does.
+
 `Shape.small`, `Shape.medium`, `Shape.large` and `Shape.full` are the
 theme's corner radii in pixels (4, 8, 12 and 9999 in the module), read
 and set like every other role. `tokens.css` names them `--radius-*`, and
