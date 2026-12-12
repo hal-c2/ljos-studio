@@ -2418,16 +2418,33 @@ Rectangle {
     }
 
     /// Every page content stream of a PDF, inflated: what each page draws.
+    /// Read on the bytes: a lossy text of the PDF has its images' bytes
+    /// replaced, so offsets found in it miss the streams after them.
     #[cfg(feature = "native")]
     fn page_streams(pdf: &[u8]) -> Vec<String> {
         use std::io::Read;
-        let text = String::from_utf8_lossy(pdf);
+        const HEAD: &[u8] = b"<< /Filter /FlateDecode /Length ";
+        let find = |from: usize, needle: &[u8]| {
+            pdf[from..]
+                .windows(needle.len())
+                .position(|w| w == needle)
+                .map(|i| from + i)
+        };
         let mut pages = Vec::new();
         let mut at = 0;
-        while let Some(rel) = text[at..].find("<< /Filter /FlateDecode /Length ") {
-            let head = at + rel;
-            let start = head + text[head..].find("stream\n").unwrap() + 7;
-            let end = start + text[start..].find("\nendstream").unwrap();
+        while let Some(head) = find(at, HEAD) {
+            let digits = head + HEAD.len();
+            let len_end = digits
+                + pdf[digits..]
+                    .iter()
+                    .take_while(|b| b.is_ascii_digit())
+                    .count();
+            let len: usize = std::str::from_utf8(&pdf[digits..len_end])
+                .unwrap()
+                .parse()
+                .unwrap();
+            let start = find(len_end, b"stream\n").unwrap() + 7;
+            let end = start + len;
             let mut out = String::new();
             flate2::read::ZlibDecoder::new(&pdf[start..end])
                 .read_to_string(&mut out)
