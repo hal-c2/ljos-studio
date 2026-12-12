@@ -761,7 +761,7 @@ fitting its screen. The answer and the window's preview say `fit`.
   the few a trigger is for. `node_inspect` lists them, marked `change`.
 ## Export and review (S6)
 
-`export {entry, target?, out?, dry_run?, page?, build?, open?, ljos_web?, qmlc?, screens?, size?, states?, notes?}`
+`export {entry, target?, out?, dry_run?, page?, build?, open?, ljos_web?, qmlc?, screens?, size?, states?, notes?, layout?}`
 (`fs`; `build` and writing `pdf`/`pptx` also `run`) writes a bundle of the
 project below its `build/` (`build/native` by default) and answers `out`,
 `path` (the same, absolute),
@@ -1010,6 +1010,12 @@ which replacing the bundle would remove, in a dry run too.
   `notes` (default `true`) attaches deterministic speaker notes from state
   changes, prototype flows, and open review comments; a PDF page's footer
   previews them and a note annotation on the page holds them whole.
+  `layout` (`pdf`, default `"slides"`) lays a PDF out as slides or as a
+  `"handout"`: each page shows its slide in a column a little over half the
+  page wide and its notes beside it, as many lines as the column holds (the
+  note annotation still holds them whole), and a slide without notes says so.
+  A PPTX keeps its notes on notes pages of its own and ignores `layout`.
+  `ljos-deck.json` records a PDF's `layout`.
   `dry_run: true` plans the slides without running `ljos` (needs only `fs`);
   writing a deck requires `run`. The answer's `slides` counts them however
   short `manifest.slides` is cut. One deck is written at a time in a project,

@@ -4472,6 +4472,16 @@ fn unticks_export_option(w: &mut UiWorld, name: String) -> StepResult {
     window.click_node(&checkbox)
 }
 
+#[when(regex = r#"^the person ticks "([^"]+)" in the export panel$"#)]
+fn ticks_export_option(w: &mut UiWorld, name: String) -> StepResult {
+    let window = w.window()?;
+    let checkbox = window.node("Export panel", Some("checkbox"), &name)?;
+    if checkbox.states.iter().any(|s| s == "checked") {
+        return Err(format!("{name:?} is ticked already: {:?}", checkbox.states));
+    }
+    window.click_node(&checkbox)
+}
+
 #[then(regex = r#"^the export panel says "(.+)"$"#)]
 fn export_says(w: &mut UiWorld, pattern: String) -> StepResult {
     let pattern = regex::Regex::new(&pattern).map_err(|e| e.to_string())?;

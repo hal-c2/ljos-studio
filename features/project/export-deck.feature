@@ -2,6 +2,8 @@
 #   docs/MCP.md (`export` with `target: "pdf"` and `target: "pptx"`)
 #   hal-c2/ljos-studio#45 (deck export of screens and declared states;
 #   MP4 walkthrough encoding tracked upstream in hal-c2/ljos-ui#922)
+#   hal-c2/ljos-studio#49 (a PDF handout: each slide smaller, its notes
+#   beside it)
 
 @disk
 Feature: Exporting a design's screens and states as a deterministic PDF or PPTX deck
@@ -168,6 +170,53 @@ Feature: Exporting a design's screens and states as a deterministic PDF or PPTX 
     And the answer's "/manifest/slides/1/doc" is "Main.qml"
     And the answer's "/manifest/slides/0/notes" is absent
     And the PDF "build/pdf/deck.pdf" has 2 pages
+
+  Scenario: A PDF handout shows each slide smaller with its notes beside it
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf", "layout": "handout", "out": "build/handout-a"}
+      """
+    Then the answer's "/written" is true
+    And the answer's "/manifest/layout" is "handout"
+    And the file "build/handout-a/ljos-deck.json" contains "\"layout\": \"handout\""
+    And the PDF "build/handout-a/deck.pdf" has 3 pages
+    And the PDF "build/handout-a/deck.pdf" page 1 draws its slide at most 520 pt wide
+    And the PDF "build/handout-a/deck.pdf" page 1 says "Speaker notes"
+    And the PDF "build/handout-a/deck.pdf" page 1 says "Flow: nextBtn (tapped) -> open Detail.qml"
+    And the PDF "build/handout-a/deck.pdf" page 2 says "Change: root.color = \"#cc2222\""
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf", "layout": "handout", "out": "build/handout-b"}
+      """
+    Then the files "build/handout-a/deck.pdf" and "build/handout-b/deck.pdf" have identical bytes
+
+  Scenario: A handout of a deck without notes says each slide has none
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf", "layout": "handout", "notes": false, "states": false}
+      """
+    Then the PDF "build/pdf/deck.pdf" has 2 pages
+    And the PDF "build/pdf/deck.pdf" page 1 says "No speaker notes"
+
+  Scenario: A PDF deck records its slide layout and a PPTX takes none
+    Given the studio tools are connected with the capabilities "inspect,fs"
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf", "dry_run": true}
+      """
+    Then the answer's "/manifest/layout" is "slides"
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pptx", "layout": "handout", "dry_run": true}
+      """
+    Then the answer's "/manifest/layout" is absent
+    And the answer's "/slides" is 3
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "native", "layout": "handout", "dry_run": true}
+      """
+    Then the agent is refused with "invalid_argument"
+    And the refusal's "/details/kind" is "deck_target"
 
   Scenario: Re-exporting replaces an existing deck and refuses a directory holding other files
     Given the agent has called the tool "export" with:
