@@ -11,6 +11,9 @@
 
 export const TAG = "ljos-preview";
 export const VERSION = 1;
+// The key of a frame's word that what it draws may have moved (`page.js`),
+// with VERSION: not an answer, so a relay waiting on one passes it by.
+export const DRAWN = "ljos-preview-drawn";
 
 const ANSWERED = 1;
 const GONE = 2;
