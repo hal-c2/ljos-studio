@@ -361,7 +361,7 @@ pub struct Manifest {
     /// Viewport `"WxH"` rendered for each slide (`pdf`/`pptx`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub viewport: Option<String>,
-    // How a PDF deck's pages are laid out (`pdf`).
+    /// How a PDF deck's pages are laid out (`pdf`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<crate::deck::DeckLayout>,
     /// Lowercase hex SHA-256 of the written deck file (`pdf`/`pptx`).
