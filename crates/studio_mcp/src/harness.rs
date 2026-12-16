@@ -127,9 +127,17 @@ fn gate(root: &Path) -> Option<File> {
 pub(crate) fn sidecar_lock(root: &Path, name: &str) -> Option<File> {
     let path = root.join(name);
     let dir = path.parent()?;
-    std::fs::create_dir_all(dir).ok()?;
-    if !dir.canonicalize().ok()?.starts_with(root) {
-        return None;
+    // Each folder is made only inside one found to be in the project, so a
+    // sidecar that is a link out of it gets nothing made where it leads.
+    let mut at = root.to_path_buf();
+    for part in dir.strip_prefix(root).ok()?.components() {
+        at.push(part);
+        if !at.exists() {
+            std::fs::create_dir(&at).ok()?;
+        }
+        if !at.canonicalize().ok()?.starts_with(root) {
+            return None;
+        }
     }
     // Made only where nothing is: an exclusive create follows no link.
     let _ = File::options().write(true).create_new(true).open(&path);

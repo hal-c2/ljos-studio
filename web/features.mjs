@@ -565,6 +565,8 @@ const NATIVE_ONLY = new Map([
   ["then ^nothing was written outside the project$", "storage has no outside (@disk)"],
   ['given ^the file "([^"]+)" holds bytes that are not UTF-8$', "storage holds text (@disk)"],
   ['when ^a directory is made at "([^"]+)" outside Studio$', "a save the storage refuses is a disk's (@disk)"],
+  ['given ^another Studio is exporting to "([^"]+)"$', "another Studio holds its place by a lock on the disk (@disk)"],
+  ["when ^that Studio stops$", "another Studio holds its place by a lock on the disk (@disk)"],
   ['given ^the folder "([^"]+)" beside the workspace holds the file "([^"]+)":$', "a browser's storage has nothing beside the workspace (@disk)"],
   ['when ^the agent opens the folder "([^"]+)" beside the workspace$', "a browser's storage has nothing beside the workspace (@disk)"],
   ['then ^the answer\'s "(/[^"]*)" names the folder "([^"]+)" beside the workspace$', "a browser's storage has nothing beside the workspace (@disk)"],

@@ -2030,8 +2030,28 @@ impl Drop for BeingBuilt {
 }
 
 /// Where the holds of exports on their `out`s are kept, one lock file per
-/// place: `.studio/exports/<out>.lock`, as the place is spelled folded.
+/// place, side by side: see [`lock_name`].
 const RESERVED: &str = ".studio/exports";
+
+/// The lock file of `place` (folded), in [`RESERVED`]: its parts joined by
+/// `%2F`, with `%` written `%25`, so a place's lock is never where another
+/// place needs a directory, as `build/a.lock` would be for `build/a.lock/x`.
+/// A name too long for a file system is a stable hash of it instead.
+fn lock_name(place: &Path) -> String {
+    let flat = place
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().replace('%', "%25"))
+        .collect::<Vec<_>>()
+        .join("%2F");
+    if flat.len() <= 200 {
+        return format!("{flat}.lock");
+    }
+    // FNV-1a: the same in every Studio, of whatever build.
+    let hash = flat.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    format!("#{hash:016x}.lock")
+}
 
 /// An export's hold on the places it writes, across every Studio on the
 /// project. Each export stages beside its `out` under one name, so two
@@ -2076,7 +2096,7 @@ impl OutReserved {
         }
         let mut held = Vec::with_capacity(places.len());
         for (place, alone) in &places {
-            let name = format!("{RESERVED}/{}.lock", place.to_string_lossy());
+            let name = format!("{RESERVED}/{}", lock_name(place));
             let Some(file) = crate::harness::sidecar_lock(root, &name) else {
                 return Err(SurfaceError::new(
                     ErrorCode::PathDenied,
@@ -2973,7 +2993,7 @@ mod tests {
         let root = dir.path().canonicalize().unwrap();
         let theirs = OutReserved::hold(&root, &[Path::new("build/a/x")]).unwrap();
         // Another Studio's open of the place, as another process makes it.
-        let file = std::fs::File::open(root.join(".studio/exports/build/a/x.lock")).unwrap();
+        let file = std::fs::File::open(root.join(".studio/exports/build%2Fa%2Fx.lock")).unwrap();
         assert!(file.try_lock().is_err());
         assert!(file.try_lock_shared().is_err());
         drop(file);
@@ -2986,6 +3006,45 @@ mod tests {
         }
         drop((theirs, sibling));
         assert!(OutReserved::hold(&root, &[Path::new("build/a")]).is_ok());
+    }
+
+    // A place's lock is a file of its own beside the others, never where
+    // another place's lock needs a directory, in either order, and long
+    // places get a name a file system takes.
+    #[test]
+    fn a_lock_takes_no_place_another_needs() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        for places in [["build/a", "build/a.lock/x"], ["build/b.lock/x", "build/b"]] {
+            for place in places {
+                let held = OutReserved::hold(&root, &[Path::new(place)]);
+                assert!(held.is_ok(), "{place}: {:?}", held.err().map(|e| e.message));
+            }
+        }
+        assert_eq!(
+            lock_name(Path::new("build/50%/x")),
+            "build%2F50%25%2Fx.lock"
+        );
+        let long = format!("build/{}", "x".repeat(300));
+        let name = lock_name(Path::new(&long));
+        assert!(name.starts_with('#') && name.len() < 30, "{name}");
+        assert_eq!(name, lock_name(Path::new(&long)));
+        assert!(OutReserved::hold(&root, &[Path::new(&long)]).is_ok());
+    }
+
+    // A sidecar that leads out of the project gets nothing made there.
+    #[test]
+    fn a_sidecar_that_leads_out_gets_nothing_made_where_it_leads() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        symlink(&outside, root.join(".studio")).unwrap();
+        let refused = OutReserved::hold(&root, &[Path::new("build/a")]).err();
+        assert_eq!(refused.map(|e| e.code), Some(ErrorCode::PathDenied));
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
     }
 
     fn manifest(files: &[&str]) -> Manifest {
