@@ -79,9 +79,10 @@ element("import").onchange = async (e) => {
 // The files as storage has them, for the preview: written through, so the
 // preview is told only of what storage already keeps.
 const files = new Map(Object.entries(await backend.load()));
-// What the studio keeps for itself (`.studio/review.json`, say) is no
-// document, as the store has it: a comment filed is no reason to compile.
-const shown = (path) => !path.split("/").some((name) => name.startsWith(".") || ["target", "node_modules", "build"].includes(name));
+// What the studio keeps for itself (`.studio/review.json`, say) is not in
+// the preview: a comment filed is no reason to compile. Only that folder, as
+// a stand-in such as `.Card.preview.qml` is an entry like any other.
+const shown = (path) => !path.startsWith(".studio/");
 const kept = {
   place: backend.place,
   load: backend.load,

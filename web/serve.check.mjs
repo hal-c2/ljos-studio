@@ -91,6 +91,7 @@ const pinnedAt = (x) =>
   }, x, { timeout: 10000 }).then(() => true, () => false);
 await page.evaluate(() => window.studio.call("review", { action: "add", doc: "Main.qml", node: { id: "card" }, text: "Use a token" }));
 check("a comment's pin is drawn over the preview at its object's top right", (await pinnedAt(120 - 11)) && (await pinAt())?.y === 0, await pinAt());
+check("a comment filed compiles nothing", (await state()) === "Up to date (1)", await state());
 
 // The Files tab lists Main.qml too: the document is the Documents list's row.
 await labelled("Documents").locator('[aria-label="Main.qml"]').click();
