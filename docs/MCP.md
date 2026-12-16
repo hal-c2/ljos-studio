@@ -950,8 +950,9 @@ this Studio or another, is refused `busy` (`export_running`) and writes
 nothing, not even its staging. Exports to other places go on together.
 The hold is an OS lock on a file in `.studio/exports/`, one per place,
 named for the place with its `/` written `%2F` (the place taken alone,
-each directory above it below `build/` shared), so a Studio that stops or
-is killed lets go of it. A site build also holds `.studio/site-work.lock`,
+each directory above it below `build/` shared, its letters lowercase and
+each accented letter spelt one way, NFC, as a disk that ignores case or
+spelling reads them), so a Studio that stops or is killed lets go of it. A site build also holds `.studio/site-work.lock`,
 since every build of the project works in `build/.site-work`: a build
 while another Studio's runs is refused `busy` (`build_running`).
 DECISION (#47): a lock, not a pid file: nothing goes stale. On a file

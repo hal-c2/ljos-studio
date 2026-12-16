@@ -5661,6 +5661,7 @@ dependencies = [
  "crc32fast",
  "cucumber",
  "flate2",
+ "icu_normalizer",
  "insta",
  "ljos_blocks",
  "ljos_design",

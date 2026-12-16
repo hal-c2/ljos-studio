@@ -13,7 +13,7 @@ default = ["native"]
 # Projects in directories, the catch-up timer on a thread, and serving on
 # stdio (rmcp and tokio, through `ljos_mcp_core/server`). Off on the web
 # (studio_web gives a store and a timer of its own).
-native = ["studio_core/fs", "ljos_mcp_core/server", "dep:crc32fast", "dep:flate2", "dep:notify", "dep:png", "dep:tempfile"]
+native = ["studio_core/fs", "ljos_mcp_core/server", "dep:crc32fast", "dep:flate2", "dep:icu_normalizer", "dep:notify", "dep:png", "dep:tempfile"]
 # The loopback endpoint a running Studio serves agents on: a native window's.
 http = ["ljos_mcp_core/http"]
 
@@ -26,6 +26,8 @@ ljos_blocks.workspace = true
 ljos_design.workspace = true
 # File events from the kernel: nothing polls.
 crc32fast = { workspace = true, optional = true }
+# One spelling of an accented letter in a held place, as APFS reads one.
+icu_normalizer = { workspace = true, optional = true }
 flate2 = { workspace = true, optional = true }
 notify = { workspace = true, optional = true }
 png = { workspace = true, optional = true }
