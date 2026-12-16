@@ -394,7 +394,13 @@ fn critique(
             ));
         }
     }
-    let mut docs: Vec<String> = vec![doc.to_owned()];
+    // The findings' files are named with links followed; a critique asked
+    // under a link's name would otherwise mend its pins as another file's.
+    let canonical = session
+        .store()
+        .resolved(doc)
+        .unwrap_or_else(|_| doc.to_owned());
+    let mut docs: Vec<String> = vec![canonical];
     for (file, ..) in &wanted {
         if !docs.contains(file) {
             docs.push(file.clone());
