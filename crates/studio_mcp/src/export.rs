@@ -2029,62 +2029,129 @@ impl Drop for BeingBuilt {
     }
 }
 
-static DECKS_WRITTEN: LazyLock<Mutex<Vec<PathBuf>>> = LazyLock::new(Mutex::default);
+/// Where the holds of exports on their `out`s are kept, one lock file per
+/// place: `.studio/exports/<out>.lock`, as the place is spelled folded.
+const RESERVED: &str = ".studio/exports";
 
-/// The project's deck lock: one deck is written at a time in a project,
-/// by any Studio on it.
-#[cfg(feature = "native")]
-const DECK_GATE: &str = ".studio/deck.lock";
+/// An export's hold on the places it writes, across every Studio on the
+/// project. Each export stages beside its `out` under one name, so two
+/// exports to one place, a deck and a bundle say, would write into each
+/// other's staging and one could put the other's files in its place.
+///
+/// Each place is held by a lock on its own file, taken alone, and each
+/// place above it below `build/` is shared: two exports to `build/a/x` and
+/// `build/a/y` go on together, while one to `build/a` waits for both. A
+/// lock, not a pid, says a hold lives: a killed Studio's goes with it, and
+/// the file it leaves is taken by the next export there. A lock is held per
+/// open file, so a second export in this process meets the hold as one in
+/// another process does.
+#[doc(hidden)]
+pub struct OutReserved {
+    // Held for their locks alone: dropping one lets go of its place.
+    _locks: Vec<std::fs::File>,
+}
+
+impl OutReserved {
+    /// Holds `outs`, each a place below the project's `build/` as `out_dir`
+    /// spells it, in the project at the canonical `root`. Refused `busy`
+    /// (`export_running`) while an export holds one of them, a place inside
+    /// one or one around it. Taken whole or not at all, and never waited
+    /// for, so two exports that each hold a part cannot wait on each other.
+    pub fn hold(root: &Path, outs: &[&Path]) -> Result<Self, SurfaceError> {
+        // Each place once, taken alone where any of `outs` is it.
+        let mut places: BTreeMap<PathBuf, bool> = BTreeMap::new();
+        for out in outs {
+            let out = folded(out);
+            let mut above = PathBuf::new();
+            let parts: Vec<_> = out.components().collect();
+            for (at, part) in parts.iter().enumerate() {
+                above.push(part);
+                // `build/` itself is no place an export writes.
+                if at == 0 {
+                    continue;
+                }
+                let alone = at + 1 == parts.len();
+                *places.entry(above.clone()).or_default() |= alone;
+            }
+        }
+        let mut held = Vec::with_capacity(places.len());
+        for (place, alone) in &places {
+            let name = format!("{RESERVED}/{}.lock", place.to_string_lossy());
+            let Some(file) = crate::harness::sidecar_lock(root, &name) else {
+                return Err(SurfaceError::new(
+                    ErrorCode::PathDenied,
+                    format!("`{name}` cannot be made in the project, or leads out of it"),
+                ));
+            };
+            let taken = if *alone {
+                file.try_lock()
+            } else {
+                file.try_lock_shared()
+            };
+            match taken {
+                Ok(()) => held.push(file),
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    let out = outs.first().map(|o| o.display().to_string());
+                    return Err(export_running(&out.unwrap_or_default()));
+                }
+                // DECISION (#47): a file system that cannot lock holds
+                // nothing across Studios, as before; refusing every export
+                // there would cost more than the window it closes.
+                Err(std::fs::TryLockError::Error(e))
+                    if e.kind() == std::io::ErrorKind::Unsupported => {}
+                Err(std::fs::TryLockError::Error(e)) => return Err(io(&root.join(&name), &e)),
+            }
+        }
+        Ok(Self { _locks: held })
+    }
+}
+
+/// The refusal of an export to `out` while another export, of this Studio
+/// or another on the project, writes there.
+fn export_running(out: &str) -> SurfaceError {
+    SurfaceError::new(
+        ErrorCode::Busy,
+        format!(
+            "`{out}` overlaps an export that is running, in this Studio or another on the project: export there again when it is done"
+        ),
+    )
+    .with_details(json!({ "kind": "export_running" }))
+}
+
+static DECKS_WRITTEN: LazyLock<Mutex<Vec<PathBuf>>> = LazyLock::new(Mutex::default);
 
 /// A deck export's hold on the directory it writes. Its slides render with
 /// the project let go of, and every deck stages in the same place beside
 /// `out`, so a second export there would write over the first's staging
-/// and could put the other's deck in its place. It holds the project's
-/// deck lock too, which keeps out a deck from another Studio on the
-/// project, in this process or another; a killed Studio's lock goes with it.
+/// and could put the other's deck in its place. It holds the place across
+/// Studios too ([`OutReserved`]), so a deck or a bundle from another Studio
+/// on the project waits; decks to other places go on together.
 #[doc(hidden)]
 pub struct DeckBeingWritten {
     bundle: PathBuf,
-    _lock: std::fs::File,
+    _reserved: OutReserved,
 }
 
 impl DeckBeingWritten {
-    /// Holds `bundle` in the project at `root`; None while an export writes
-    /// where it would, or another deck is written in the project. The check
-    /// and the hold are one step, so two exports never both take it.
+    /// Holds `bundle` in the project at `root`; refused while an export
+    /// writes where it would, in this Studio or another. The check and the
+    /// hold are one step, so two exports never both take it.
     #[cfg(feature = "native")]
     pub fn hold(root: &Path, bundle: &Path) -> Result<Self, SurfaceError> {
+        let out = bundle.strip_prefix(root).unwrap_or(bundle);
         let bundle = folded(bundle);
         let mut held = DECKS_WRITTEN.lock().unwrap_or_else(PoisonError::into_inner);
-        let out = || {
-            bundle
-                .strip_prefix(folded(root))
-                .unwrap_or(&bundle)
-                .display()
-                .to_string()
-        };
         if held
             .iter()
             .any(|h| h.starts_with(&bundle) || bundle.starts_with(h))
         {
-            return Err(deck_running(&out()));
+            return Err(deck_running(&out.display().to_string()));
         }
-        let lock = crate::harness::sidecar_lock(root, DECK_GATE).ok_or_else(|| {
-            SurfaceError::new(
-                ErrorCode::PathDenied,
-                format!("`{DECK_GATE}` cannot be made in the project, or leads out of it"),
-            )
-        })?;
-        match lock.try_lock() {
-            Ok(()) => {}
-            Err(std::fs::TryLockError::WouldBlock) => return Err(deck_running(&out())),
-            // A file system that cannot lock it: waiting would not help.
-            Err(std::fs::TryLockError::Error(e)) => return Err(io(&root.join(DECK_GATE), &e)),
-        }
+        let reserved = OutReserved::hold(root, &[out])?;
         held.push(bundle.clone());
         Ok(Self {
             bundle,
-            _lock: lock,
+            _reserved: reserved,
         })
     }
 
@@ -2113,7 +2180,7 @@ fn deck_running(out: &str) -> SurfaceError {
     SurfaceError::new(
         ErrorCode::Busy,
         format!(
-            "`{out}` overlaps a deck export that is running, or another deck is written in the project: export there again when it is done"
+            "`{out}` overlaps a deck export that is running: export there again when it is done"
         ),
     )
     .with_details(json!({ "kind": "export_running" }))
@@ -2257,6 +2324,9 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
         )
         .with_details(json!({ "kind": "no_site_builder", "missing": missing })));
     }
+    // The places this export writes, held across Studios from before the
+    // write until the site is built; a dry run writes nothing, so holds none.
+    let mut _reserved = None;
     let copied = if a.dry_run {
         // What the write would refuse, the dry run says first.
         may_replace(&root, &root.join(&out))?;
@@ -2276,6 +2346,13 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
         if DeckBeingWritten::holds(&bundle) {
             return Err(deck_running(&out));
         }
+        let site = site_of(Path::new(&out));
+        let places: &[&Path] = if a.build {
+            &[Path::new(&out), &site]
+        } else {
+            &[Path::new(&out)]
+        };
+        _reserved = Some(OutReserved::hold(&root, places)?);
         // A page goes into the project only for an export that may be
         // written; `write` asks again just before it replaces anything.
         may_replace(&root, &bundle)?;
@@ -2877,21 +2954,38 @@ mod tests {
 
     #[cfg(feature = "native")]
     #[test]
-    fn one_deck_is_written_at_a_time_in_a_project() {
+    fn decks_to_other_places_are_written_together() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         let held = DeckBeingWritten::hold(&root, &root.join("build/pdf")).unwrap();
-        // Another Studio's open of the lock, as another process makes it.
-        let theirs = std::fs::File::open(root.join(DECK_GATE)).unwrap();
-        assert!(theirs.try_lock().is_err());
-        let refused = DeckBeingWritten::hold(&root, &root.join("build/other")).err();
-        assert_eq!(refused.map(|e| e.code), Some(ErrorCode::Busy));
+        assert!(DeckBeingWritten::hold(&root, &root.join("build/other")).is_ok());
+        for same in ["build/pdf", "build/pdf/inner", "build/PDF"] {
+            let refused = DeckBeingWritten::hold(&root, &root.join(same)).err();
+            assert_eq!(refused.map(|e| e.code), Some(ErrorCode::Busy), "{same}");
+        }
         drop(held);
-        theirs.try_lock().unwrap();
-        let refused = DeckBeingWritten::hold(&root, &root.join("build/pdf")).err();
-        assert_eq!(refused.map(|e| e.code), Some(ErrorCode::Busy));
-        drop(theirs);
         assert!(DeckBeingWritten::hold(&root, &root.join("build/pdf")).is_ok());
+    }
+
+    #[test]
+    fn a_place_held_by_another_studio_is_refused_until_it_lets_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let theirs = OutReserved::hold(&root, &[Path::new("build/a/x")]).unwrap();
+        // Another Studio's open of the place, as another process makes it.
+        let file = std::fs::File::open(root.join(".studio/exports/build/a/x.lock")).unwrap();
+        assert!(file.try_lock().is_err());
+        assert!(file.try_lock_shared().is_err());
+        drop(file);
+        // A sibling shares the place above them; the place above waits.
+        let sibling = OutReserved::hold(&root, &[Path::new("build/a/y")]).unwrap();
+        for overlapping in ["build/a", "build/a/x", "build/a/x/inner", "build/A/X"] {
+            let refused = OutReserved::hold(&root, &[Path::new(overlapping)]).err();
+            let kind = refused.and_then(|e| e.details).map(|d| d["kind"].clone());
+            assert_eq!(kind, Some(json!("export_running")), "{overlapping}");
+        }
+        drop((theirs, sibling));
+        assert!(OutReserved::hold(&root, &[Path::new("build/a")]).is_ok());
     }
 
     fn manifest(files: &[&str]) -> Manifest {

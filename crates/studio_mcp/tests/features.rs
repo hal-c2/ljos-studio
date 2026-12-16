@@ -74,6 +74,8 @@ struct StudioWorld {
     /// The hold of a build the scenario says is running.
     building: Option<studio_mcp::export::BeingBuilt>,
     deck_written: Option<studio_mcp::export::DeckBeingWritten>,
+    /// Another Studio's hold on the place it exports to.
+    theirs: Option<studio_mcp::export::OutReserved>,
     /// Folders beside the workspace, by name: another place a person keeps
     /// a project.
     beside: HashMap<String, tempfile::TempDir>,
@@ -275,6 +277,7 @@ impl StudioWorld {
             overlap: None,
             building: None,
             deck_written: None,
+            theirs: None,
             beside: HashMap::new(),
         }
     }
@@ -863,6 +866,22 @@ fn deck_being_written(w: &mut StudioWorld, bundle: String) -> StepResult {
         .map_err(|e| e.message)?;
     w.deck_written = Some(held);
     Ok(())
+}
+
+// The hold opens its own lock files, and a lock is held per open file, so
+// Studio's export meets it as it meets one taken in another process.
+#[given(regex = r#"^another Studio is exporting to "([^"]+)"$"#)]
+fn another_studio_exports(w: &mut StudioWorld, out: String) -> StepResult {
+    let root = w.dir.path().canonicalize().map_err(|e| e.to_string())?;
+    let held = studio_mcp::export::OutReserved::hold(&root, &[std::path::Path::new(&out)])
+        .map_err(|e| e.message)?;
+    w.theirs = Some(held);
+    Ok(())
+}
+
+#[when(regex = r"^that Studio stops$")]
+fn that_studio_stops(w: &mut StudioWorld) {
+    w.theirs = None;
 }
 
 #[when(regex = r"^the build ends$")]

@@ -943,6 +943,17 @@ A build waits likewise for a held directory that lies where its own site
 would go. DECISION: the hold ignores letter case, as some file systems do:
 while `build/web` is being built, `build/WEB` is refused on every system.
 
+Every export that writes (not a dry run) holds its `out`, and a build its
+site too, across every Studio on the project, from before it writes until
+it is done: an export to the same place, or to one over or below it, from
+this Studio or another, is refused `busy` (`export_running`) and writes
+nothing, not even its staging. Exports to other places go on together.
+The hold is an OS lock on `.studio/exports/<out>.lock` (the place taken
+alone, each directory above it below `build/` shared), so a Studio that
+stops or is killed lets go of it. DECISION (#47): a lock, not a pid file:
+nothing goes stale. On a file system that cannot lock, nothing is held
+across Studios, as before.
+
 A build replaces only what it wrote: the site's `.ljos-site-build` lists
 each file with its hash, and a build that finds anything else there, or a
 file changed since, fails naming it and leaves the site as it was. A site
@@ -1012,9 +1023,8 @@ which replacing the bundle would remove, in a dry run too.
   previews them and a note annotation on the page holds them whole.
   `dry_run: true` plans the slides without running `ljos` (needs only `fs`);
   writing a deck requires `run`. The answer's `slides` counts them however
-  short `manifest.slides` is cut. One deck is written at a time in a project,
-  by any Studio on it (`.studio/deck.lock`): another deck, or an export
-  where one is written, is refused `busy` (`export_running`). Outputs are
+  short `manifest.slides` is cut. A deck holds its `out` as every export
+  does (below), so decks to other places are written together. Outputs are
   byte-for-byte deterministic for identical inputs, and `manifest.sha256`
   records the SHA-256 of the written deck.
 - **MP4 walkthrough export:** video encoding must go through Ljós itself rather
