@@ -1328,7 +1328,11 @@ pub(crate) mod native {
                 "0.894 0.894 0.906 RG 0.50 w 28.00 12.00 {:.2} 44.00 re S",
                 page_w - 56.0
             );
-            let wrapped = wrap_note_lines(notes, 128, 3);
+            // Measured in Helvetica's widths like the handout's column: a
+            // count of letters lets a line of wide ones run off the page.
+            // The text starts at 36 and keeps as clear of the band's right
+            // edge at `page_w - 28`.
+            let wrapped = wrap_note_lines_to_width(notes, page_w - 72.0, 8.5, 3);
             for (idx, line) in wrapped.iter().enumerate() {
                 let y = 44.0 - (idx as f64 * 11.5);
                 let _ = writeln!(
@@ -1467,41 +1471,6 @@ pub(crate) mod native {
         let mut out: String = text.chars().take(max.saturating_sub(3)).collect();
         out.push_str("...");
         out
-    }
-
-    fn wrap_note_lines(notes: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
-        let mut lines = Vec::new();
-        for raw in notes.lines() {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            let mut cur = String::new();
-            for word in trimmed.split_whitespace() {
-                if cur.is_empty() {
-                    cur.push_str(word);
-                } else if cur.chars().count() + 1 + word.chars().count() <= max_chars {
-                    cur.push(' ');
-                    cur.push_str(word);
-                } else {
-                    lines.push(cur);
-                    if lines.len() >= max_lines {
-                        if let Some(last) = lines.last_mut() {
-                            *last = truncate_chars(last, max_chars);
-                        }
-                        return lines;
-                    }
-                    cur = word.to_owned();
-                }
-            }
-            if !cur.is_empty() {
-                lines.push(truncate_chars(&cur, max_chars));
-                if lines.len() >= max_lines {
-                    return lines;
-                }
-            }
-        }
-        lines
     }
 
     /// How wide `c` is in Helvetica, in thousandths of the font size: the
@@ -2693,6 +2662,45 @@ Rectangle {
         assert_eq!(lines.len(), 2, "{lines:?}");
         assert!(lines[1].ends_with("..."), "{lines:?}");
         assert!(helvetica_text_width(&lines[1], 9.0) <= 150.0, "{lines:?}");
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn slides_notes_band_wraps_by_how_wide_helvetica_draws_them() {
+        use native::helvetica_text_width;
+        // 128 capital Ws were 128 characters, inside the old count, yet drawn
+        // about 1,027 pt wide at 8.5 pt: past the 960 pt page.
+        let notes = "W".repeat(128);
+        let slides = vec![RenderedSlide {
+            entry: SlideEntry {
+                index: 1,
+                doc: "Main.qml".to_owned(),
+                state: None,
+                owner: None,
+                title: "Main".to_owned(),
+                notes: Some(notes.clone()),
+            },
+            png: sample_png([255, 255, 255, 255]),
+            width: 4,
+            height: 4,
+        }];
+        let pdf = native::encode_pdf("Main", &slides, DeckLayout::Slides).unwrap();
+        let pages = page_streams(&pdf);
+        let lines: Vec<&str> = pages[0]
+            .lines()
+            .filter(|l| l.starts_with("BT /F1 8.5 Tf"))
+            .map(|l| {
+                let start = l.find('(').unwrap() + 1;
+                &l[start..l.rfind(") Tj").unwrap()]
+            })
+            .collect();
+        assert!(lines.len() > 1, "{lines:?}");
+        // The band's text starts at x = 36 and keeps 8 pt clear of its
+        // right edge at 960 - 28.
+        for line in &lines {
+            assert!(helvetica_text_width(line, 8.5) <= 960.0 - 72.0, "{line:?}");
+        }
+        assert_eq!(lines.concat(), notes, "no letter is lost");
     }
 
     #[cfg(feature = "native")]
