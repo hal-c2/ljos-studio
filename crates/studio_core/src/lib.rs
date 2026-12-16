@@ -573,6 +573,10 @@ pub struct Session {
     on_write: Vec<OnWrite>,
     /// The review comments, read from the sidecar when first needed.
     review: Option<review::Review>,
+    /// How often the comments read in from the sidecar differed from those
+    /// held: somebody else (a second Studio, a pull) changed them, and what
+    /// shows them is told, though reading them wrote nothing.
+    review_imports: u64,
     /// Documents an undo of their making took away, with the comments that
     /// were on their objects then: a redo makes the document again, and
     /// they go back on their objects.
@@ -648,6 +652,7 @@ impl Session {
             typed: None,
             on_write: Vec::new(),
             review: None,
+            review_imports: 0,
             unmade: BTreeMap::new(),
             logs: BTreeMap::new(),
             leases: Vec::new(),
@@ -3398,7 +3403,11 @@ impl Session {
         }
         let on_disk = now.comments.clone();
         let held = self.review.take().expect("just looked at");
+        let before = (held.comments.clone(), held.unreadable.clone());
         let merged = held.merged(now);
+        if (&merged.comments, &merged.unreadable) != (&before.0, &before.1) {
+            self.review_imports += 1;
+        }
         let differs = merged.unreadable.is_none() && merged.comments != on_disk;
         self.review = Some(merged);
         if differs {
@@ -3555,6 +3564,13 @@ impl Session {
             comment: comment.clone(),
             node,
         }
+    }
+
+    /// How many times the comments read in from the sidecar were not those
+    /// held: a listing that reads in another's reply changed what a window
+    /// shows, one that reads the same changed nothing.
+    pub fn review_imports(&self) -> u64 {
+        self.review_imports
     }
 
     /// The comments on `doc`'s objects, or on every document's, in the

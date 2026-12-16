@@ -734,10 +734,26 @@ impl StudioServer {
         // what a window shows without writing.
         // Listing the comments, with their boxes or without, changes
         // nothing, and a window that lists them after every change would
-        // otherwise be told to read again, and again.
+        // otherwise be told to read again, and again. Unless it read in what
+        // somebody else changed (a second Studio's reply): the windows that
+        // show the comments are told that once, as nothing else tells them.
         let lists = name == "review" && args["action"] == "list";
         let shown = SHOWN_WITHOUT_WRITING.contains(&name) && !lists;
-        self.telling(shown, || self.answer(name, ctx, args))
+        let before = lists.then(|| {
+            let studio = lock(&self.studio);
+            (studio.session.review_imports(), studio.watchers.tells())
+        });
+        let out = self.telling(shown, || self.answer(name, ctx, args));
+        if let Some((imports, tells)) = before {
+            let studio = lock(&self.studio);
+            if out.is_ok()
+                && studio.session.review_imports() != imports
+                && studio.watchers.tells() == tells
+            {
+                studio.watchers.tell();
+            }
+        }
+        out
     }
 
     fn answer(
