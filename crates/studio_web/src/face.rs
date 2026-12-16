@@ -371,6 +371,57 @@ mod tests {
         assert!(told.load(Ordering::SeqCst) > 0, "a reply was not told");
     }
 
+    /// A listing that reads in what somebody else wrote (a second Studio's
+    /// reply, in the sidecar the two share) changed what the page shows,
+    /// and nothing else tells the page: it is told once, and listing the
+    /// same again is not.
+    #[test]
+    fn a_listing_that_reads_in_another_reply_is_told_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let face = face("inspect,mutate");
+        let added = face.call(
+            "review",
+            json!({"action": "add", "doc": "Main.qml", "node": {"id": "root"}, "text": "Too small"}),
+        );
+        assert!(added.get("ok").is_some(), "{added}");
+        for pending in face.take() {
+            face.stored(pending).unwrap();
+        }
+        let sidecar = studio_core::review::FILE;
+        let mut review: Value = serde_json::from_str(&face.store().files()[sidecar]).unwrap();
+        review["comments"][0]["thread"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"author": "Ada", "text": "Fixed in the other window", "at": 1}));
+        face.store()
+            .stored(Pending {
+                path: sidecar.to_owned(),
+                text: Some(review.to_string()),
+            })
+            .unwrap();
+        let told = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&told);
+        face.watch(Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }));
+        let listed = face.call("review", json!({"action": "list", "doc": "Main.qml"}));
+        let thread = &listed["ok"]["comments"][0]["thread"];
+        assert_eq!(thread.as_array().map(Vec::len), Some(2), "{listed}");
+        assert_eq!(
+            told.load(Ordering::SeqCst),
+            1,
+            "a reply read in was not told once"
+        );
+        let again = face.call("review", json!({"action": "list", "doc": "Main.qml"}));
+        assert!(again.get("ok").is_some(), "{again}");
+        assert_eq!(
+            told.load(Ordering::SeqCst),
+            1,
+            "listing the same again was told"
+        );
+    }
+
     /// A burst of writes within one second reloads a page once a display
     /// frame at 60 Hz (`host::CALLS_PER_SECOND`); the rest wait for a
     /// reading or the next second.
