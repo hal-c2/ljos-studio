@@ -53,7 +53,7 @@ documents: export), `run` (start previews). They are granted at launch with
 | 21 | `preview_screenshot` | A PNG of the preview (≤ 1280 px), or its outline as text | inspect |
 | 22 | `preview_events` | Since a cursor: opened, reloaded (with ms), reload failed, logs, ended; or wait until its app rests saying something new (`wait_ms`, past `rests`), answering when it wakes next (`wake_in_ms`) and asking the app nothing meanwhile; `audit` runs Ljós's design audit first | inspect |
 | 23 | `export` | Write a bundle (`native` / `web`) or a deterministic screen-and-state deck (`pdf` / `pptx`) with a manifest, never mocks or `.studio/`; `build` makes the site with ljos-web | fs (`build` or writing `pdf`/`pptx`: run) |
-| 24 | `review` | Add, reply to, resolve, reopen, delete or list design review comments pinned on objects, kept in `.studio/` | inspect (writing: mutate) |
+| 24 | `review` | Add, reply to, resolve, reopen, delete or list design review comments pinned on objects, kept in `.studio/`; `critique` pins what the design audit finds | inspect (writing: mutate) |
 | 25 | `node_arrange` | What a canvas gesture does: `geometry` (boxes, what a drag does, siblings), `place` (`record` writes into a state), `align` (`distribute_h`/`distribute_v` take an optional `spacing`, in the preview's pixels: without it the outer two stay and those between are evened out; with it the leftmost or topmost stays, wherever it is in `nodes`, and the rest follow at that gap), `copy`, `paste`, `duplicate`, `remove`, `component_extract` (below), `wrap`, `unwrap`, `relayout`, `anchor`; each edit is one undo step, all or none | inspect; mutate to edit |
 
 A document is a `.qml` or `.ljos` file or a `theme.json` of the project
@@ -1059,6 +1059,7 @@ keeps design review comments, each pinned on an object, in
 | `resolve`, `reopen` | `comment`, `text?`, `author?` | Mark it resolved, or open again; `text` is added as a reply in the same write |
 | `delete` | `comment` | Take it and its replies out for good; its id is not made again |
 | `list` | `doc?`, `node?` (with `doc`), `open?`, `boxes?` (with `doc`) | The comments, in the order they were made; `open` leaves out the resolved |
+| `critique` | `doc` | Run the design audit on the preview of `doc`, score it and pin what it found (below) |
 
 A comment answers `id`, `doc`, `node` (the object's handle, absent once
 orphaned), `anchor` (`path`, `line`, `type`, `id?`: where the object is or
@@ -1096,6 +1097,39 @@ comment is not made and the sidecar on disk is what Studio holds now.
   agent edits; `anchor` is what a comment keeps once its object is gone.
 - DECISION: a list read for `boxes` is a read of the preview, so it does
   not tell windows to read the project again, as another `review` does.
+
+A `critique` asks the open preview of `doc` for Ljós's design audit in every
+look (the `full` matrix, as `preview_events`' `audit`) and reads it as a
+design review: it answers `critique` with `matrix`, `dimensions` (each of
+`hierarchy`, `spacing`, `contrast`, `consistency` and `accessibility`, in
+that order, with its `band`: `good` for hints at most, `fair` for warnings,
+`poor` for an error, `not_checked` when none of its rules ran; its
+`errors`, `warnings`, `hints`, and `not_checked`, its rules the audit left
+out), `filed`, `kept`, `resolved` and `unpinned`, and `comments`, its open
+pins. Each finding on an object of the project is pinned on that object,
+as a comment by `critique` that says its rule first (`[a11y-target-size]
+…`), what was measured, the looks it shows in and what to write instead.
+The next critique keeps a pin of its own that still holds (`kept`), files
+only what is new and resolves its own open pins it no longer finds, in
+`doc` and in each file it pins in, saying so in the thread. A critique
+needs `mutate`; it changes no document. Without a preview of `doc` it is
+refused `not_actionable` (`no_preview`).
+
+- DECISION (#42): `critique` is an action of `review`, not a tool: the
+  table is at its budget of 25, and what it makes are `review`'s comments.
+- DECISION (#42): the dimensions are a reading of Ljós's own rules by the
+  area each is about (`ljos_design::RULES`): accessibility is `a11y-*` and
+  `focus-*`; contrast the colour rules about contrast; hierarchy the text
+  rules and `color-accent-weight`; consistency the other colour rules and
+  `text-font-literal` (literals over the theme's tokens); spacing the
+  layout rules. Studio judges nothing itself, so a critique and the audit
+  never disagree. Motion, words and the app's health are not how a design
+  looks: their findings stay in the problems (`unpinned`).
+- DECISION (#42): a critique always checks every look, so one critique's
+  pins are never resolved by a narrower one that could not see them.
+- DECISION (#42): a pin is the critique's own when its thread starts with
+  `critique`; one rule on one object is one pin, however many looks it
+  shows in. A person's comment is never resolved by a critique.
 
 ## Phase 3 / M1: as built
 
