@@ -732,10 +732,11 @@ impl StudioServer {
         let _calling = Calling::new(ctx);
         // Writes tell the watchers as they happen (`follow`); these change
         // what a window shows without writing.
-        // Asking where the pins are changes nothing, and a window that asks
-        // it after every change would otherwise be told to read again.
-        let asks_boxes = name == "review" && args["action"] == "list" && args["boxes"] == true;
-        let shown = SHOWN_WITHOUT_WRITING.contains(&name) && !asks_boxes;
+        // Listing the comments, with their boxes or without, changes
+        // nothing, and a window that lists them after every change would
+        // otherwise be told to read again, and again.
+        let lists = name == "review" && args["action"] == "list";
+        let shown = SHOWN_WITHOUT_WRITING.contains(&name) && !lists;
         self.telling(shown, || self.answer(name, ctx, args))
     }
 

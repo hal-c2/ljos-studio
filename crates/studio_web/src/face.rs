@@ -338,6 +338,39 @@ mod tests {
         );
     }
 
+    /// A page that lists the comments whenever it is told of a change
+    /// (`web/serve/main.js`'s pins) is not told of its own listing: it
+    /// would list again for ever.
+    #[test]
+    fn listing_the_comments_is_not_told() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let face = face("inspect,mutate");
+        let added = face.call(
+            "review",
+            json!({"action": "add", "doc": "Main.qml", "node": {"id": "root"}, "text": "Too small"}),
+        );
+        assert!(added.get("ok").is_some(), "{added}");
+        let told = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&told);
+        face.watch(Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }));
+        let listed = face.call("review", json!({"action": "list", "doc": "Main.qml"}));
+        assert_eq!(
+            listed["ok"]["comments"].as_array().map(Vec::len),
+            Some(1),
+            "{listed}"
+        );
+        assert_eq!(told.load(Ordering::SeqCst), 0, "a listing was told");
+        let replied = face.call(
+            "review",
+            json!({"action": "reply", "comment": added["ok"]["comment"]["id"], "text": "Fixed"}),
+        );
+        assert!(replied.get("ok").is_some(), "{replied}");
+        assert!(told.load(Ordering::SeqCst) > 0, "a reply was not told");
+    }
+
     /// A burst of writes within one second reloads a page once a display
     /// frame at 60 Hz (`host::CALLS_PER_SECOND`); the rest wait for a
     /// reading or the next second.
