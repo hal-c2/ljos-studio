@@ -79,18 +79,21 @@ element("import").onchange = async (e) => {
 // The files as storage has them, for the preview: written through, so the
 // preview is told only of what storage already keeps.
 const files = new Map(Object.entries(await backend.load()));
+// What the studio keeps for itself (`.studio/review.json`, say) is no
+// document, as the store has it: a comment filed is no reason to compile.
+const shown = (path) => !path.split("/").some((name) => name.startsWith(".") || ["target", "node_modules", "build"].includes(name));
 const kept = {
   place: backend.place,
   load: backend.load,
   async write(path, text) {
     await backend.write(path, text);
     files.set(path, text);
-    refresh();
+    if (shown(path)) refresh();
   },
   async remove(path) {
     await backend.remove(path);
     files.delete(path);
-    refresh();
+    if (shown(path)) refresh();
   },
 };
 
