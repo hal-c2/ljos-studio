@@ -1419,8 +1419,8 @@ pub(crate) mod native {
             "0.831 0.831 0.847 RG 0.75 w {draw_x:.2} {draw_y:.2} {draw_w:.2} {draw_h:.2} re S"
         );
 
-        // The notes column: a rule, a heading, then the notes in lines that
-        // fit its width (Helvetica's letters average about half its size).
+        // The notes column: a rule, a heading, then the notes in lines
+        // measured in Helvetica's own widths, so wide letters stay inside it.
         let notes_x = area_x + area_w + 24.0;
         let _ = writeln!(
             s,
@@ -1437,7 +1437,6 @@ pub(crate) mod native {
         const LEADING: f64 = 12.0;
         let first = top - 11.0 - 20.0;
         let column_w = page_w - 28.0 - notes_x;
-        let max_chars = (column_w / (SIZE * 0.5)).floor().max(8.0) as usize;
         let max_lines = ((first - bottom) / LEADING).floor().max(1.0) as usize + 1;
         let notes = slide.entry.notes.as_deref().map(str::trim).unwrap_or("");
         if notes.is_empty() {
@@ -1446,7 +1445,7 @@ pub(crate) mod native {
                 "BT /F1 {SIZE:.1} Tf 0.443 0.443 0.478 rg {notes_x:.2} {first:.2} Td (No speaker notes) Tj ET"
             );
         } else {
-            for (idx, line) in wrap_note_lines(notes, max_chars, max_lines)
+            for (idx, line) in wrap_note_lines_to_width(notes, column_w, SIZE, max_lines)
                 .iter()
                 .enumerate()
             {
@@ -1501,6 +1500,155 @@ pub(crate) mod native {
                     return lines;
                 }
             }
+        }
+        lines
+    }
+
+    /// How wide `c` is in Helvetica, in thousandths of the font size: the
+    /// widths of the standard Type 1 font's metrics, which `F1` names. A
+    /// Latin-1 letter with a mark takes its base letter's width.
+    fn helvetica_width(c: char) -> u32 {
+        match c {
+            ' ' | '!' | ',' | '.' | '/' | ':' | ';' | '[' | '\\' | ']' | 'f' | 't' => 278,
+            '\u{a0}' => 278,
+            '"' => 355,
+            '#' | '$' | '0'..='9' | '?' | '_' => 556,
+            '%' => 889,
+            '&' => 667,
+            '\'' => 191,
+            '(' | ')' | '-' | '`' | 'r' => 333,
+            '*' => 389,
+            '+' | '<' | '=' | '>' | '~' | '\u{d7}' | '\u{f7}' => 584,
+            '@' => 1015,
+            '^' => 469,
+            '{' | '}' => 334,
+            '|' => 260,
+            'A' | 'B' | 'E' | 'K' | 'P' | 'S' | 'V' | 'X' | 'Y' => 667,
+            'C' | 'D' | 'H' | 'N' | 'R' | 'U' => 722,
+            'F' | 'T' | 'Z' => 611,
+            'G' | 'O' | 'Q' => 778,
+            'I' => 278,
+            'J' => 500,
+            'L' => 556,
+            'M' => 833,
+            'W' => 944,
+            'a' | 'b' | 'd' | 'e' | 'g' | 'h' | 'n' | 'o' | 'p' | 'q' | 'u' => 556,
+            'c' | 'k' | 's' | 'v' | 'x' | 'y' | 'z' => 500,
+            'i' | 'j' | 'l' => 222,
+            'm' => 833,
+            'w' => 722,
+            '\u{c6}' => 1000,
+            '\u{e6}' => 889,
+            '\u{df}' | '\u{f8}' => 611,
+            '\u{d8}' => 778,
+            '\u{2014}' | '\u{2026}' => 1000,
+            '\u{2013}' | '\u{2022}' => 556,
+            '\u{2018}' | '\u{2019}' => 222,
+            '\u{201c}' | '\u{201d}' => 333,
+            'À'..='Å' => 667,
+            'Ç' => 722,
+            'È'..='Ë' => 667,
+            'Ì'..='Ï' => 278,
+            'Ð' => 722,
+            'Ñ' => 722,
+            'Ò'..='Ö' => 778,
+            'Ù'..='Ü' => 722,
+            'Ý' => 667,
+            'Þ' => 667,
+            'à'..='å' => 556,
+            'ç' => 500,
+            'è'..='ë' => 556,
+            'ì'..='ï' => 278,
+            'ð' | 'ñ' | 'ò'..='ö' | 'ù'..='ü' | 'þ' => 556,
+            'ý' | 'ÿ' => 500,
+            // Latin-1's signs (© ¶ ½ …) are at most as wide as its fractions.
+            '\u{a1}'..='\u{bf}' => 834,
+            // `pdf_literal_string` draws anything WinAnsi lacks as `?`.
+            _ => 556,
+        }
+    }
+
+    /// How wide `text` is drawn in Helvetica at `size` points.
+    pub(crate) fn helvetica_text_width(text: &str, size: f64) -> f64 {
+        text.chars().map(helvetica_width).sum::<u32>() as f64 * size / 1000.0
+    }
+
+    /// The longest start of `text` that fits `width` at `size`, and the rest.
+    /// Always takes one character, so a column narrower than a letter still
+    /// moves on.
+    fn split_to_width(text: &str, width: f64, size: f64) -> (&str, &str) {
+        let mut used = 0.0;
+        for (idx, c) in text.char_indices() {
+            used += helvetica_width(c) as f64 * size / 1000.0;
+            if used > width && idx > 0 {
+                return text.split_at(idx);
+            }
+        }
+        (text, "")
+    }
+
+    /// Wraps notes into at most `max_lines` lines no wider than `width` at
+    /// `size` in Helvetica. A word wider than the line is split across lines
+    /// rather than cut, so a long URL is kept whole; only the last line that
+    /// fits ends in `...` when the notes run on past it.
+    pub(crate) fn wrap_note_lines_to_width(
+        notes: &str,
+        width: f64,
+        size: f64,
+        max_lines: usize,
+    ) -> Vec<String> {
+        let mut lines: Vec<String> = Vec::new();
+        let mut cut = false;
+        'notes: for raw in notes.lines() {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let mut cur = String::new();
+            for word in trimmed.split_whitespace() {
+                let joined = if cur.is_empty() {
+                    word.to_owned()
+                } else {
+                    format!("{cur} {word}")
+                };
+                if helvetica_text_width(&joined, size) <= width {
+                    cur = joined;
+                    continue;
+                }
+                if !cur.is_empty() {
+                    if lines.len() == max_lines {
+                        cut = true;
+                        break 'notes;
+                    }
+                    lines.push(std::mem::take(&mut cur));
+                }
+                let mut rest = word;
+                while helvetica_text_width(rest, size) > width {
+                    if lines.len() == max_lines {
+                        cut = true;
+                        break 'notes;
+                    }
+                    let (head, tail) = split_to_width(rest, width, size);
+                    lines.push(head.to_owned());
+                    rest = tail;
+                }
+                cur = rest.to_owned();
+            }
+            if !cur.is_empty() {
+                if lines.len() == max_lines {
+                    cut = true;
+                    break;
+                }
+                lines.push(cur);
+            }
+        }
+        if cut && let Some(last) = lines.last_mut() {
+            while !last.is_empty() && helvetica_text_width(&format!("{last}..."), size) > width {
+                last.pop();
+            }
+            let kept = last.trim_end().len();
+            last.truncate(kept);
+            last.push_str("...");
         }
         lines
     }
@@ -2513,6 +2661,38 @@ Rectangle {
         assert!(pages[1].contains("(No speaker notes) Tj"), "{}", pages[1]);
         // The note annotation still holds the notes whole.
         assert!(text.contains("/Annots ["), "{text}");
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn handout_notes_wrap_by_how_wide_helvetica_draws_them() {
+        use native::{helvetica_text_width, wrap_note_lines_to_width};
+        // Capital W is nearly twice Helvetica's average letter: twelve of
+        // them in words still keep inside the column.
+        let notes = ["WWWW"; 12].join(" ");
+        let lines = wrap_note_lines_to_width(&notes, 150.0, 9.0, 10);
+        assert!(lines.len() > 1, "{lines:?}");
+        for line in &lines {
+            assert!(helvetica_text_width(line, 9.0) <= 150.0, "{line:?}");
+        }
+        assert_eq!(lines.join(" "), notes, "no word is lost or cut");
+
+        // A word wider than the column is split across lines, not cut.
+        let url = format!("https://example.com/{}", "segment/".repeat(14));
+        assert!(url.len() > 120);
+        let lines = wrap_note_lines_to_width(&format!("See {url}"), 150.0, 9.0, 10);
+        assert!(lines.len() > 2, "{lines:?}");
+        for line in &lines {
+            assert!(helvetica_text_width(line, 9.0) <= 150.0, "{line:?}");
+        }
+        assert_eq!(lines.concat(), format!("See{url}"), "{lines:?}");
+        assert!(lines.iter().all(|l| !l.ends_with("...")), "{lines:?}");
+
+        // Only notes past the last line end it with an ellipsis, still inside.
+        let lines = wrap_note_lines_to_width(&format!("See {url}"), 150.0, 9.0, 2);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[1].ends_with("..."), "{lines:?}");
+        assert!(helvetica_text_width(&lines[1], 9.0) <= 150.0, "{lines:?}");
     }
 
     #[cfg(feature = "native")]

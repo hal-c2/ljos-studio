@@ -359,6 +359,17 @@ Feature: A person exports a native app or a web site from Studio's window
       Then the export panel says "^Would write deck\.pdf"
       And the export panel does not say "^Wrote"
 
+    Scenario: A deck write that lands after the options changed asks the check again
+      Given the person has clicked the button "Export"
+      And the person has chosen "PDF deck" in the export panel
+      When the person ticks "Handout with notes" in the export panel
+      Then the export panel does not say "already holds a bundle"
+      When the answer to a slides PDF deck write that was on its way arrives in the export panel
+      Then the file "build/pdf/deck.pdf" exists
+      And the export panel says "^build/pdf already holds a bundle: exporting replaces it$"
+      And the export panel says "^Layout handout$"
+      And the export panel does not say "^Wrote"
+
     Scenario: A deck write's refusal does not stand for the target chosen since it began
       Given the person has clicked the button "Export"
       And the person has chosen "PDF deck" in the export panel
