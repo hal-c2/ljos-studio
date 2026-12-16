@@ -176,9 +176,13 @@ jobs:
   # The tasks on macOS's bash 3.2 and BSD tools. It builds nothing (ljos alone
   # is half an hour): check:tasks runs the tasks' shared code against
   # stand-ins, and tasks:smoke --dry resolves every task's usage and depends
-  # and lints them all.
+  # and lints them all. Bash 3.2 and the BSD tools are the same on Intel, whose
+  # hosted runners are a pool apart: on 2026-12-16 no arm64 runner took the job
+  # for 40 minutes, on main and on PRs alike. The Intel image is GitHub's until
+  # August 2027.
   macos:
-    runs-on: macos-15
+    runs-on: macos-15-intel
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: jdx/mise-action@v3
