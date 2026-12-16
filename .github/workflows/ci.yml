@@ -186,6 +186,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: jdx/mise-action@v3
-      - run: brew install shellcheck
+      # Homebrew builds no bottles for Intel any more, so `brew install
+      # shellcheck` compiles it from source and ran out the job's 20 minutes
+      # (2026-12-16). shellcheck's own release binary, checked by its digest:
+      - run: |
+          curl -fsSL -o "$RUNNER_TEMP/shellcheck.tar.gz" https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.darwin.x86_64.tar.gz
+          echo "c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51  $RUNNER_TEMP/shellcheck.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/shellcheck.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/shellcheck-v0.11.0" >> "$GITHUB_PATH"
+      - run: shellcheck --version
       - run: mise run check:tasks
       - run: mise run tasks:smoke --dry
