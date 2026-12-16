@@ -176,12 +176,24 @@ jobs:
   # The tasks on macOS's bash 3.2 and BSD tools. It builds nothing (ljos alone
   # is half an hour): check:tasks runs the tasks' shared code against
   # stand-ins, and tasks:smoke --dry resolves every task's usage and depends
-  # and lints them all.
+  # and lints them all. Bash 3.2 and the BSD tools are the same on Intel, whose
+  # hosted runners are a pool apart: on 2026-12-16 no arm64 runner took the job
+  # for 40 minutes, on main and on PRs alike. The Intel image is GitHub's until
+  # August 2027.
   macos:
-    runs-on: macos-15
+    runs-on: macos-15-intel
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: jdx/mise-action@v3
-      - run: brew install shellcheck
+      # Homebrew builds no bottles for Intel any more, so `brew install
+      # shellcheck` compiles it from source and ran out the job's 20 minutes
+      # (2026-12-16). shellcheck's own release binary, checked by its digest:
+      - run: |
+          curl -fsSL -o "$RUNNER_TEMP/shellcheck.tar.gz" https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.darwin.x86_64.tar.gz
+          echo "c2c15e08df0e8fbc374c335b230a7ee958c313fa5714817a59aa59f1aa594f51  $RUNNER_TEMP/shellcheck.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/shellcheck.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/shellcheck-v0.11.0" >> "$GITHUB_PATH"
+      - run: shellcheck --version
       - run: mise run check:tasks
       - run: mise run tasks:smoke --dry
