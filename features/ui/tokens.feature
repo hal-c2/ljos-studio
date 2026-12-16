@@ -149,6 +149,46 @@ Feature: A person reads and sets tokens in Studio's window
     Then the file "docs/DESIGN.md" exists
     And the file "DESIGN.md" does not exist
 
+  Scenario: A folder typed is kept when the panel looks the folder up again
+    Given the file "app/theme.json":
+      """json
+      {}
+      """
+    And the file "app/Other.qml":
+      """qml
+      import QtQuick
+
+      Rectangle {}
+      """
+    And the person has opened the "Tokens tab"
+    And the person has typed the folder "docs" in the tokens panel
+    When the person opens "app/Other.qml" in the documents list
+    Then the tokens panel's folder is "docs"
+    When the person clicks the button "Export DESIGN.md"
+    Then the file "docs/DESIGN.md" exists
+
+  Scenario: A folder the project remembers anew is not put back by the panel
+    Given the person has opened the "Tokens tab"
+    And the tokens panel's folder is "."
+    When the file ".studio/design.json" is written outside Studio:
+      """json
+      {"dir": "docs"}
+      """
+    And the person clicks the button "Export Design Tokens"
+    Then the file "docs/theme.tokens.json" exists
+    And the file "theme.tokens.json" does not exist
+    And the tokens panel's folder is "docs"
+
+  Scenario: A folder cleared in the panel puts the files beside theme.json again
+    Given the person has opened the "Tokens tab"
+    And the person has typed the folder "docs" in the tokens panel
+    And the person has clicked the button "Export DESIGN.md"
+    When the person clears the folder in the tokens panel
+    And the person clicks the button "Export Design Tokens"
+    Then the file "theme.tokens.json" exists
+    And the file "docs/theme.tokens.json" does not exist
+    And the tokens panel's folder is "."
+
   Scenario: Exporting DESIGN.md from the command palette
     Given the person has pressed "Ctrl+K"
     And the person has typed "export design" into the command palette

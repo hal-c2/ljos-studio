@@ -3487,6 +3487,23 @@ fn types_design_folder(w: &mut UiWorld, dir: String) -> StepResult {
     window.rest()
 }
 
+#[when("the person clears the folder in the tokens panel")]
+fn clears_design_folder(w: &mut UiWorld) -> StepResult {
+    let window = w.window()?;
+    window.open_panel("Tokens")?;
+    let field = window.node("Tokens", Some("textinput"), "DESIGN.md folder")?;
+    window.click_node(&field)?;
+    for chord in ["Ctrl+A", "Delete"] {
+        window
+            .stage
+            .drive()
+            .chord(&Chord::parse(chord)?, 0)
+            .map_err(drive_error)?;
+    }
+    window.rest()
+}
+
+#[given(regex = r#"^the tokens panel's folder is "([^"]*)"$"#)]
 #[then(regex = r#"^the tokens panel's folder is "([^"]*)"$"#)]
 fn design_folder_is(w: &mut UiWorld, dir: String) -> StepResult {
     let window = w.window()?;
