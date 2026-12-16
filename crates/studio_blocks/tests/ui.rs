@@ -4677,6 +4677,21 @@ fn late_deck_with_states(w: &mut UiWorld) -> StepResult {
     window.rest()
 }
 
+// A slides deck the person wrote before ticking the handout: it really
+// writes into the folder the handout will, and only then answers.
+#[when("the answer to a slides PDF deck write that was on its way arrives in the export panel")]
+fn late_slides_deck(w: &mut UiWorld) -> StepResult {
+    let window = w.window()?;
+    export_waits_once_more(window)?;
+    let asked = serde_json::json!({
+        "entry": "Main.qml", "target": "pdf", "dry_run": false,
+        "states": true, "notes": true, "layout": "slides"
+    });
+    let answer = export_as_the_person(window, asked.clone())?;
+    window.answer("export", answer, asked)?;
+    window.rest()
+}
+
 #[when("a PDF deck write that was on its way is refused")]
 fn late_deck_refused(w: &mut UiWorld) -> StepResult {
     let window = w.window()?;

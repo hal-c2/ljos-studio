@@ -425,9 +425,13 @@ Popup {
             }
             panel.waiting -= 1
             // A deck write goes aside from the queue, so its answer can come
-            // after a check of the target chosen since.
-            if (!panel.current(asked))
+            // after a check of the target chosen since. What it wrote may be
+            // where the export chosen now writes, so that check is asked again.
+            if (!panel.current(asked)) {
+                if (asked.dry_run !== true && panel.visible)
+                    panel.check()
                 return
+            }
             panel.refusal = ""
             panel.answer = answer
             if (asked.dry_run === true)
@@ -452,12 +456,16 @@ Popup {
             }
             panel.waiting -= 1
             // A deck write goes aside from the queue too, so its refusal can
-            // come after a check of the target chosen since.
-            if (asked.dry_run !== true && !panel.current(asked))
+            // come after a check of the target chosen since. A bundle it wrote
+            // before the refusal asks that check again, as an answer does.
+            const written = (error.details || {}).export
+            if (asked.dry_run !== true && !panel.current(asked)) {
+                if (written && panel.visible)
+                    panel.check()
                 return
+            }
             // A bundle written before the refusal (its page was not saved)
             // is still what the export did.
-            const written = (error.details || {}).export
             panel.answer = written && panel.current(asked) ? written : null
             panel.buildReady = false
             panel.refusal = error.message
@@ -689,7 +697,8 @@ Popup {
                 }
             }
 
-            RowLayout {
+            // A narrow panel puts the handout's box on a line of its own.
+            Flow {
                 spacing: Spacing.md
                 Layout.fillWidth: true
                 CheckBox {
