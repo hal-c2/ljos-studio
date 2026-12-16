@@ -58,26 +58,52 @@ Panel {
         if (format)
             args.format = format
         importedFrom = format === "dtcg" ? "theme.tokens.json" : "DESIGN.md"
-        // A folder typed is the one the project remembers from then on;
-        // none leaves the files where the project keeps them.
-        const dir = folder.text.trim()
-        if (dir !== "")
-            args.dir = dir
+        // A folder typed is the one the project remembers from then on.
+        // One only shown is not sent: the project's own choice may have
+        // moved since (an agent's call), and the field would put it back.
+        // Cleared, the field means its placeholder: beside theme.json.
+        if (folderTyped) {
+            const dir = folder.text.trim()
+            args.dir = dir !== "" ? dir : themeFolder()
+        }
         if (workspace.doc !== "")
             args.doc = workspace.doc
+        askedAtEdit = folderEdits
         workspace.dispatch("theme_set", args)
     }
 
+    // The theme file's folder, `.` for the project's top.
+    function themeFolder() {
+        const slash = workspace.theme.lastIndexOf("/")
+        return slash > 0 ? workspace.theme.slice(0, slash) : "."
+    }
+
+    // Edits the person made in the folder field, counted; the count when
+    // the field last showed the project's folder, and when the last export
+    // or import was sent. An answer never takes typing away: a look-up's
+    // only fills a field the person has not typed in, an action's only one
+    // they have not typed in since they sent it.
+    property int folderEdits: 0
+    property int shownAtEdit: 0
+    property int askedAtEdit: 0
+    readonly property bool folderTyped: folderEdits !== shownAtEdit
+
     // Asks where the files go now, so the folder field shows the one the
     // project remembers before anything is exported. A dry run writes
-    // nothing.
+    // nothing. Once per theme file: the theme is set again on every
+    // publish of the view, and a look-up each time would read the theme
+    // and DESIGN.md's folder off the disk over and over.
+    property string folderOf: ""
     function lookUpFolder() {
+        if (workspace.theme === "" || workspace.theme === folderOf)
+            return
+        folderOf = workspace.theme
         const args = {action: "export", dry_run: true}
         if (workspace.doc !== "")
             args.doc = workspace.doc
         workspace.dispatch("theme_set", args)
     }
-    Component.onCompleted: if (workspace.theme !== "") lookUpFolder()
+    Component.onCompleted: lookUpFolder()
 
     function unitOf(token) {
         return /^(Spacing|Shape|Radius)\.|Size$/.test(token) ? "px"
@@ -92,9 +118,14 @@ Panel {
         function onAnswered(tool, answer, asked) {
             if (tool !== "theme_set")
                 return
-            if (answer && answer.dir !== undefined)
+            const lookUp = asked && asked.dry_run === true
+            const untouched = lookUp ? !panel.folderTyped
+                : panel.folderEdits === panel.askedAtEdit
+            if (answer && answer.dir !== undefined && untouched) {
                 folder.text = answer.dir
-            if (asked && asked.dry_run === true)
+                panel.shownAtEdit = panel.folderEdits
+            }
+            if (lookUp)
                 return
             if (answer && answer.written !== undefined) {
                 panel.noticeIsError = false
@@ -350,6 +381,7 @@ Panel {
                 placeholderText: "beside theme.json"
                 Accessible.name: "DESIGN.md folder"
                 Layout.fillWidth: true
+                onTextEdited: panel.folderEdits++
             }
         }
 
