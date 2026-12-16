@@ -290,6 +290,26 @@ Feature: Export and import DESIGN.md and tokens.css
     Then the answer's "/dir" is "."
     And nothing was written outside the project
 
+  Scenario: A remembered folder that links out of the project is forgotten, not refused
+    Given "docs" links to a directory outside the project that holds the file "keep.txt"
+    And the file ".studio/design.json":
+      """json
+      {"dir": "docs"}
+      """
+    When the agent calls the tool "theme_set" with:
+      """json
+      {"doc": "app/Main.qml", "action": "export"}
+      """
+    Then the answer's "/dir" is "."
+    And the file "DESIGN.md" exists
+    And nothing was written outside the project
+    When the agent calls the tool "theme_set" with:
+      """json
+      {"doc": "app/Main.qml", "action": "export", "dir": "docs"}
+      """
+    Then the agent is refused with "path_denied"
+    And nothing was written outside the project
+
   Scenario: A dir outside the project is refused
     When the agent calls the tool "theme_set" with:
       """json

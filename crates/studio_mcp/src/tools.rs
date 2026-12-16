@@ -965,10 +965,14 @@ fn files_dir(
     match given {
         Some(dir) => design_dir(file, Some(dir)),
         // A remembered folder no longer inside the project (the file was
-        // edited by hand) is forgotten rather than refused: the person did
-        // not name it in this call.
+        // edited by hand, or the folder became a link that leads out) is
+        // forgotten rather than refused: the person did not name it in this
+        // call. The store judges a link where it really leads.
         None => match remembered_dir(store) {
-            Some(dir) => design_dir(file, Some(&dir)).or_else(|_| design_dir(file, None)),
+            Some(dir) => design_dir(file, Some(&dir))
+                .ok()
+                .filter(|d| d.is_empty() || store.resolved(d).is_ok())
+                .map_or_else(|| design_dir(file, None), Ok),
             None => design_dir(file, None),
         },
     }
