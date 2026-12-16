@@ -326,7 +326,8 @@ struct CritiqueOut {
     filed: usize,
     /// What it found that an open pin of its own already says.
     kept: usize,
-    /// Its own open pins it no longer finds, resolved.
+    /// Its own open pins it no longer finds, resolved: none when the audit
+    /// left findings out, as a pin's may be among them.
     resolved: usize,
     /// Findings on no object of the project (made in Rust, or about motion,
     /// words or the app's health): in the problems, not pinned.
@@ -359,8 +360,10 @@ fn critique(
         previews.audit(FULL).map_err(preview_error)?.clone()
     };
     // The audit's findings, in its order, each on the object written where
-    // the app says it was made.
-    let problems = studio.problems(&[]);
+    // the app says it was made: placed from the audit taken above, as a
+    // preview closed since has no audit to read, and pins it still finds
+    // would be resolved.
+    let problems = studio.audit_problems(audit.clone());
     let session = &mut studio.session;
     // Each is (file, node, rule, pin text).
     let mut wanted: Vec<(String, String, String, String)> = Vec::new();
@@ -421,7 +424,13 @@ fn critique(
                 }
             }
         }
-        for c in open.iter().filter(|c| !pins.contains(&c.comment.id)) {
+        // An audit that left findings out may still find what an open pin
+        // says among them: only a whole one says a pin was mended.
+        let whole = audit.left_out == 0;
+        for c in open
+            .iter()
+            .filter(|c| whole && !pins.contains(&c.comment.id))
+        {
             session
                 .comment_resolve(
                     &c.comment.id,
