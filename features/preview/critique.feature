@@ -136,6 +136,29 @@ Feature: A critique scores a design and pins what it finds on its objects
       And the answer's "/critique/kept" is "$first"
       And the answer's "/critique/resolved" is 0
 
+    # The findings name files with links followed; a critique asked under a
+    # link's name must find its own pins there, not resolve them and file
+    # them again.
+    @disk
+    Scenario: A second critique through a link keeps what the first filed
+      Given the link "Link.qml" leads to "Main.qml"
+      And the agent has called the tool "preview_open" with:
+        """json
+        {"doc": "Link.qml"}
+        """
+      And the agent has called the tool "review" with:
+        """json
+        {"action": "critique", "doc": "Link.qml"}
+        """
+      And the agent keeps the answer's "/critique/filed" as "first"
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "critique", "doc": "Link.qml"}
+        """
+      Then the answer's "/critique/filed" is 0
+      And the answer's "/critique/kept" is "$first"
+      And the answer's "/critique/resolved" is 0
+
     Scenario: What was mended is resolved by the next critique
       Given the agent has called the tool "review" with:
         """json
