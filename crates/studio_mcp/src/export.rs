@@ -416,8 +416,8 @@ struct ExportOut {
     /// manifest's `slides` is cut short in this answer.
     #[serde(skip_serializing_if = "Option::is_none")]
     slides: Option<usize>,
-    // For a deck, the documents its slides are of in order, whole however
-    // short `manifest.slides` is cut: what a picker of screens lists.
+    /// For a deck, the documents its slides are of in order, whole however
+    /// short `manifest.slides` is cut: what a picker of screens lists.
     #[serde(skip_serializing_if = "Option::is_none")]
     screens: Option<Vec<String>>,
     /// What a real export writes: the files and the manifest.
