@@ -132,8 +132,12 @@ pub(crate) fn sidecar_lock(root: &Path, name: &str) -> Option<File> {
     let mut at = root.to_path_buf();
     for part in dir.strip_prefix(root).ok()?.components() {
         at.push(part);
-        if !at.exists() {
-            std::fs::create_dir(&at).ok()?;
+        // A folder another caller made first, or one made long ago, is as
+        // good as one made here: what it is is checked below either way.
+        match std::fs::create_dir(&at) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(_) => return None,
         }
         if !at.canonicalize().ok()?.starts_with(root) {
             return None;
@@ -1058,6 +1062,30 @@ mod tests {
         std::fs::write(&theirs, MARK).unwrap();
         drop(standing);
         assert!(theirs.exists());
+    }
+
+    #[test]
+    fn callers_making_a_sidecar_at_once_each_get_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let name = ".studio/exports/deep/er/build%2Fsite.lock";
+        let start = std::sync::Barrier::new(8);
+        std::thread::scope(|s| {
+            let racing: Vec<_> = (0..8)
+                .map(|_| {
+                    s.spawn(|| {
+                        start.wait();
+                        sidecar_lock(&root, name).is_some()
+                    })
+                })
+                .collect();
+            for caller in racing {
+                assert!(caller.join().unwrap(), "a caller was refused its sidecar");
+            }
+        });
+        // And again, once every folder on the way is there.
+        assert!(sidecar_lock(&root, name).is_some());
+        assert!(sidecar_lock(&root, ".studio/other.lock").is_some());
     }
 
     #[test]
