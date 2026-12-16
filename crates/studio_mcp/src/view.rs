@@ -790,6 +790,14 @@ impl Studio {
         let Some(audit) = preview::lock(&self.previews).design.clone() else {
             return Vec::new();
         };
+        self.audit_problems(audit)
+    }
+
+    /// `audit`'s findings, one problem each and in its order, each on the
+    /// object written where the app says it was made. A caller that holds
+    /// an audit places its findings with this rather than reading the
+    /// preview's again, which a close between the two would have cleared.
+    pub(crate) fn audit_problems(&mut self, audit: studio_core::quality::Audit) -> Vec<Problem> {
         let mut trees: std::collections::HashMap<String, Option<Vec<Written>>> =
             std::collections::HashMap::new();
         let store = self.session.store();

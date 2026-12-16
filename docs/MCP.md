@@ -1128,7 +1128,9 @@ as a comment by `critique` that says its rule first (`[a11y-target-size]
 …`), what was measured, the looks it shows in and what to write instead.
 The next critique keeps a pin of its own that still holds (`kept`), files
 only what is new and resolves its own open pins it no longer finds, in
-`doc` and in each file it pins in, saying so in the thread. A critique
+`doc` and in each file it pins in, saying so in the thread; an audit that
+left findings out (its `leftOut`) resolves none, as what a pin says may be
+among them. A critique
 needs `mutate`; it changes no document. Without a preview of `doc` it is
 refused `not_actionable` (`no_preview`).
 
