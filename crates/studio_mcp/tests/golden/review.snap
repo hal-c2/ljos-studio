@@ -9,7 +9,7 @@ expression: value
     "open_world": false,
     "read_only": false
   },
-  "description": "Comments pinned on objects, in `.studio/`, never the QML. To act on the open pins: `list` with `open`, edit only each one's object (`node`, `source`), then `resolve` it with `text` saying what you did. A pin follows its object; orphaned if that is removed.",
+  "description": "Pins on objects, in `.studio/`, never the QML. To act on open pins: `list` with `open`, edit only each pin's object (`node`, `source`), then `resolve` it with `text` saying what you did. A pin follows its object, orphaned if that is removed. `critique` audits `doc`'s preview and pins each finding.",
   "inputSchema": {
     "properties": {
       "action": {
@@ -19,7 +19,8 @@ expression: value
           "resolve",
           "reopen",
           "delete",
-          "list"
+          "list",
+          "critique"
         ],
         "type": "string"
       },
@@ -36,7 +37,7 @@ expression: value
         "type": "string"
       },
       "doc": {
-        "description": "The document (`add`; `list` filters by it).",
+        "description": "The document (`add`, `critique`; `list` filters by it).",
         "type": "string"
       },
       "node": {
@@ -65,7 +66,8 @@ expression: value
   "outputSchema": {
     "properties": {
       "comment": {},
-      "comments": {}
+      "comments": {},
+      "critique": {}
     },
     "type": "object"
   },

@@ -254,7 +254,7 @@ pub struct Score {
     pub warnings: usize,
     pub hints: usize,
     /// Its rules the audit did not check.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_checked: Vec<String>,
 }
 
