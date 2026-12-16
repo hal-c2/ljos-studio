@@ -13,7 +13,7 @@ import { mount } from "ljos-web/object";
 import { openBackend } from "./store.js";
 import { openStudio } from "./studio.js";
 import { serve } from "./Workspace.js";
-import { TAG, VERSION } from "./preview.js";
+import { DRAWN, TAG, VERSION } from "./preview.js";
 import { entriesOf, keptEntry } from "./entries.js";
 import Window from "./qml/Window.qml";
 import sample from "./sample.txt?raw";
@@ -109,6 +109,7 @@ const ready = new Promise((resolve) => (frameReady = resolve));
 addEventListener("message", ({ source, data }) => {
   if (source !== frame.contentWindow) return;
   if (data?.[READY]) return frameReady();
+  if (data?.[DRAWN] === VERSION) return pin();
   if (data?.[TAG] !== VERSION) return;
   waiting.get(data.id)?.(data.answer);
   waiting.delete(data.id);
@@ -169,6 +170,7 @@ async function refresh() {
     element("state").textContent = failed ? "Not updated" : `Up to date (${++generation})`;
   } while (again);
   busy = false;
+  pin();
   // The frame may have moved while it opened, when nothing was told a size:
   // the first open had no picture yet, and an open's size is the one it began with.
   place();
@@ -225,6 +227,79 @@ const sized = new ResizeObserver(place);
 new MutationObserver(place).observe(element("app"), { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] });
 addEventListener("resize", place);
 place();
+
+// --- The comments' pins (#43). The shell draws them on its Canvas panel,
+// which the frame lies over here, so the page draws them over the frame: each
+// at its object's top right as the preview draws it, open ones in the accent,
+// resolved ones with a check; a press selects the object. Read again when the
+// comments change (the session's writes) and when the frame says what it
+// draws may have moved, never otherwise. --------------------------------------
+const pins = element("pins");
+let pinning = false;
+let pinAgain = false;
+async function pin() {
+  if (pinning) {
+    pinAgain = true;
+    return;
+  }
+  pinning = true;
+  try {
+    do {
+      pinAgain = false;
+      await drawPins();
+    } while (pinAgain);
+  } finally {
+    pinning = false;
+  }
+}
+// Where each comment's object is drawn, by comment id: the frame says where
+// its objects are and where each is written, which is matched to where the
+// comment's object is written now, as the session matches it natively.
+async function placedOf(doc, comments) {
+  const ids = [...new Set(comments.flatMap((c) => (c.anchor.id ? [c.anchor.id] : [])))];
+  const types = [...new Set(comments.flatMap((c) => (c.anchor.id ? [] : [c.anchor.type.split(".").pop()])))];
+  const answer = await ask({ call: "placed", ids, types });
+  if (answer.answer !== "placed") return new Map();
+  const found = new Map();
+  for (const c of comments) {
+    const written = answer.objects.filter((o) => o.declared?.file === doc && o.declared.line === c.source.line);
+    const one = written.find((o) => o.declared.column === c.source.column) ?? written[0];
+    if (one) found.set(c.id, one.window);
+  }
+  return found;
+}
+async function drawPins() {
+  const doc = element("entry").value;
+  const listed = doc && generation > 0 ? (await studio.call("review", { action: "list", doc })).ok?.comments ?? [] : [];
+  const comments = listed.filter((c) => !c.orphaned && c.source);
+  const boxes = comments.length > 0 ? await placedOf(doc, comments) : new Map();
+  Object.assign(pins.style, { left: `${frame.offsetLeft}px`, top: `${frame.offsetTop}px`, width: `${frame.offsetWidth}px`, height: `${frame.offsetHeight}px` });
+  const made = [];
+  for (const [index, c] of comments.entries()) {
+    const box = boxes.get(c.id);
+    if (!box) continue;
+    // The pins of one object stand side by side.
+    const beside = comments.slice(0, index).filter((o) => o.node === c.node && boxes.has(o.id)).length;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = c.resolved ? "pin resolved" : "pin";
+    const number = c.id.replace(/^c/, "");
+    button.textContent = c.resolved ? "✓" : number;
+    const [first, ...replies] = c.thread;
+    const reply = replies.at(-1);
+    const says = reply ? `${first.text} (${reply.author ?? "someone"}: ${reply.text})` : first?.text ?? "";
+    const label = c.anchor.id ? `${c.anchor.type} ${c.anchor.id}` : c.anchor.type;
+    button.setAttribute("aria-label", `${c.resolved ? "Resolved" : "Open"} pin ${c.id} on ${label}: ${says}`);
+    button.title = says;
+    const size = 22;
+    button.style.left = `${Math.max(0, Math.min(frame.offsetWidth - size, box.x + box.width - size / 2 - beside * (size + 2)))}px`;
+    button.style.top = `${Math.max(0, Math.min(frame.offsetHeight - size, box.y - size / 2))}px`;
+    button.onclick = () => studio.call("node_select", { doc, nodes: [{ node: c.node }] }, "person");
+    made.push(button);
+  }
+  pins.replaceChildren(...made);
+}
+studio.watch(pin);
 
 // `files`: what storage was given, for a check to read.
 Object.assign(window, { studio, files, shell: object, mounted: true });

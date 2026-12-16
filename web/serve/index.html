@@ -10,7 +10,7 @@
       #bar .place { margin-left: auto; opacity: 0.6; }
       /* The window fills the element it is mounted in. */
       #app { grid-area: app; min-width: 0; min-height: 0; position: relative; }
-      #preview { grid-area: preview; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid #8884; }
+      #preview { grid-area: preview; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid #8884; position: relative; }
       #preview header { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid #8884; }
       #preview iframe { flex: 1; min-height: 0; border: 0; background: #fff; }
       #problem { color: #b00020; padding: 6px 10px; white-space: pre-wrap; max-height: 30%; overflow: auto; }
@@ -18,6 +18,11 @@
       /* Laid over the shell's Canvas panel while it is on show (main.js). */
       body:has(#preview.over) { grid-template-columns: minmax(0, 1fr) 0; }
       #preview.over { position: fixed; z-index: 1; box-sizing: border-box; border: 1px solid #8884; background: Canvas; }
+      /* The comments' pins, over the frame where each object is drawn (main.js). */
+      #pins { position: absolute; overflow: hidden; pointer-events: none; }
+      #pins .pin { position: absolute; width: 22px; height: 22px; box-sizing: border-box; padding: 0; border-radius: 50%; border: 2px solid #fff; background: #2563eb; color: #fff; font: 600 11px/18px system-ui, sans-serif; text-align: center; cursor: pointer; pointer-events: auto; }
+      #pins .pin.resolved { background: Canvas; color: CanvasText; border-color: #8888; }
+      #pins .pin:focus-visible { outline: 2px solid #f59e0b; outline-offset: 1px; }
     </style>
   </head>
   <body>
@@ -35,6 +40,7 @@
       </header>
       <div id="problem" aria-label="Preview problem"></div>
       <iframe id="frame" title="Preview of the project" src="/preview/frame.html"></iframe>
+      <div id="pins" aria-label="Comment pins"></div>
     </aside>
     <script type="module" src="./main.js"></script>
   </body>

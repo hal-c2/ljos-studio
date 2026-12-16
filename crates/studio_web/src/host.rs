@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use base64::Engine as _;
 use serde_json::{Map, Value};
 use studio_core::preview::{
-    Click, Declared, LogLine, Picture, PreviewError, PreviewHost, PreviewSpec, Reload, Size,
+    Click, Declared, LogLine, Picture, Placed, PreviewError, PreviewHost, PreviewSpec, Reload, Size,
 };
 
 use crate::{
@@ -274,6 +274,28 @@ impl<P: Port> PreviewHost for WebPreviewHost<P> {
         }
     }
 
+    fn placed(&mut self, ids: &[String], types: &[String]) -> Result<Vec<Placed>, PreviewError> {
+        match self.ask(Request::Placed {
+            ids: ids.to_vec(),
+            types: types.to_vec(),
+        })? {
+            Answer::Placed { objects } => Ok(objects
+                .into_iter()
+                .map(|o| Placed {
+                    local: o.local,
+                    window: o.window,
+                    declared: o.declared.map(|p| Declared {
+                        file: p.file,
+                        line: p.line,
+                        column: p.column,
+                    }),
+                    types: o.types,
+                })
+                .collect()),
+            other => Err(unexpected("placed", &other)),
+        }
+    }
+
     fn alive(&mut self) -> Result<(), PreviewError> {
         if self.sent.is_none() {
             return Err(PreviewError::NotOpen);
@@ -302,7 +324,8 @@ pub(crate) mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::protocol::Place;
+    use crate::protocol::{Drawn, Place};
+    use studio_core::place::Rect;
 
     /// A page that keeps the files it is given and answers from a script.
     #[derive(Clone, Default)]
@@ -359,6 +382,32 @@ pub(crate) mod tests {
                         line: 3,
                         column: 1,
                     }),
+                },
+                Request::Placed { ids, .. } => Answer::Placed {
+                    objects: ids
+                        .iter()
+                        .filter(|id| *id == "card")
+                        .map(|_| Drawn {
+                            local: Rect {
+                                x: 5.0,
+                                y: 6.0,
+                                width: 30.0,
+                                height: 20.0,
+                            },
+                            window: Rect {
+                                x: 15.0,
+                                y: 16.0,
+                                width: 30.0,
+                                height: 20.0,
+                            },
+                            declared: Some(Place {
+                                file: "Main.qml".into(),
+                                line: 4,
+                                column: 5,
+                            }),
+                            types: vec!["Rectangle".into(), "Item".into()],
+                        })
+                        .collect(),
                 },
                 Request::Logs { since } => Answer::Logs {
                     lines: (*since..1)
@@ -475,6 +524,27 @@ pub(crate) mod tests {
             })
         );
         assert_eq!(host.pick(-1.0, 0.0).unwrap(), None);
+        let placed = host
+            .placed(&["card".into(), "nobody".into()], &["Text".into()])
+            .unwrap();
+        assert_eq!(placed.len(), 1);
+        assert_eq!((placed[0].window.x, placed[0].local.x), (15.0, 5.0));
+        assert_eq!(
+            placed[0].declared,
+            Some(Declared {
+                file: "Main.qml".into(),
+                line: 4,
+                column: 5
+            })
+        );
+        assert_eq!(placed[0].types, ["Rectangle", "Item"]);
+        assert_eq!(
+            page.heard.lock().unwrap().last().unwrap(),
+            &Request::Placed {
+                ids: vec!["card".into(), "nobody".into()],
+                types: vec!["Text".into()]
+            }
+        );
         host.click(&Click::Id("card".into())).unwrap();
         host.click(&Click::Point { x: 4.0, y: 6.0 }).unwrap();
         assert_eq!(

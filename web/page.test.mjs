@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { TAG, VERSION } from "./preview.js";
 import { servePreview } from "./page.js";
 
-function page({ throwing, inspecting = true, compiled = { component: {}, base: "/p/" }, picked = null }) {
+function page({ throwing, inspecting = true, compiled = { component: {}, base: "/p/" }, picked = null, placed }) {
   const mounted = new Set();
   const counts = { mounted: 0, remade: 0, told: 0 };
   const listeners = [];
@@ -30,7 +30,9 @@ function page({ throwing, inspecting = true, compiled = { component: {}, base: "
       if (!mounted.has(root)) throw new Error("only a root mounted with { reloadable: true } can be reloaded");
       counts.remade += 1;
     },
-    inspect: inspecting ? () => ({ outline: () => ({ text: "the root" }), pick: () => (picked ? { source: picked } : null) }) : undefined,
+    inspect: inspecting
+      ? () => ({ outline: () => ({ text: "the root" }), pick: () => (picked ? { source: picked } : null), ...(placed ? { placed } : {}) })
+      : undefined,
     tell: () => (counts.told += 1),
     compile: async () => compiled,
     window: { console, addEventListener: (_, f) => listeners.push(f), location: { href: "http://page/" } },
@@ -146,4 +148,42 @@ test("what is picked in a renamed file of an aliased module is named by the alia
   await ask({ ...opened, aliases: [{ module: "App.Data", dir: "mocks/data" }] });
   const answer = await ask({ call: "pick", x: 1, y: 1 });
   assert.deepEqual(answer.declared, { file: "mocks/data/.Card.preview.qml", line: 8, column: 5 });
+});
+
+// Where the preview draws each object, so the page can pin comments on it;
+// its file is named as the project names it, as a pick's is.
+test("each object asked for is told with its boxes and where it is written", async () => {
+  const asked = [];
+  const { ask } = page({
+    throwing: () => false,
+    compiled: { component: {}, base: "/p/", renamed: { "Blocks/_Card_preview.qml": "Blocks/.Card.preview.qml" } },
+    placed: (ids, types) => {
+      asked.push([ids, types]);
+      return [
+        {
+          local: { x: 0, y: 0, width: 30, height: 20 },
+          window: { x: 10, y: 20, width: 30, height: 20 },
+          declared: { file: "projects/3/Blocks/_Card_preview.qml", line: 4, column: 5 },
+          types: ["Rectangle", "Item"],
+        },
+        { local: { x: 0, y: 0, width: 1, height: 1 }, window: { x: 0, y: 0, width: 1, height: 1 }, declared: null, types: ["Text"] },
+      ];
+    },
+  });
+  await ask(opened);
+  const answer = await ask({ call: "placed", ids: ["card"], types: ["Text"] });
+  assert.deepEqual(asked, [[["card"], ["Text"]]]);
+  assert.equal(answer.answer, "placed");
+  assert.deepEqual(answer.objects[0].window, { x: 10, y: 20, width: 30, height: 20 });
+  assert.deepEqual(answer.objects[0].declared, { file: "Blocks/.Card.preview.qml", line: 4, column: 5 });
+  assert.deepEqual(answer.objects[0].types, ["Rectangle", "Item"]);
+  assert.equal(answer.objects[1].declared, null);
+});
+
+test("a page whose inspector cannot say where its objects are waits on ljos-web", async () => {
+  const { ask } = page({ throwing: () => false });
+  await ask(opened);
+  const answer = await ask({ call: "placed", ids: ["card"], types: [] });
+  assert.equal(answer.answer, "not_supported");
+  assert.equal(answer.ljos_web_request, 26);
 });

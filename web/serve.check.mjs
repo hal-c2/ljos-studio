@@ -76,6 +76,22 @@ const over = await page
   );
 check("the preview is laid over the shell's Canvas panel", over === true, over);
 
+// A comment's pin is drawn over the frame at its object's top right, and
+// follows the object when it changes (#43).
+const pinAt = () =>
+  page.evaluate(() => {
+    const pin = document.querySelector('#pins [aria-label^="Open pin c1 on Rectangle card"]')?.getBoundingClientRect();
+    const frame = document.getElementById("frame").getBoundingClientRect();
+    return pin ? { x: Math.round(pin.left - frame.left), y: Math.round(pin.top - frame.top) } : null;
+  });
+const pinnedAt = (x) =>
+  page.waitForFunction((x) => {
+    const pin = document.querySelector('#pins [aria-label^="Open pin c1 on Rectangle card"]')?.getBoundingClientRect();
+    return pin && Math.round(pin.left - document.getElementById("frame").getBoundingClientRect().left) === x;
+  }, x, { timeout: 10000 }).then(() => true, () => false);
+await page.evaluate(() => window.studio.call("review", { action: "add", doc: "Main.qml", node: { id: "card" }, text: "Use a token" }));
+check("a comment's pin is drawn over the preview at its object's top right", (await pinnedAt(120 - 11)) && (await pinAt())?.y === 0, await pinAt());
+
 // The Files tab lists Main.qml too: the document is the Documents list's row.
 await labelled("Documents").locator('[aria-label="Main.qml"]').click();
 await shows("Rectangle card");
@@ -87,6 +103,7 @@ await width.press("Enter");
 await page.waitForFunction(() => window.files.get("Main.qml")?.includes("width: 150"), null, { timeout: 10000 }).catch(() => {});
 check("an edit in the inspector reaches storage", await page.evaluate(() => window.files.get("Main.qml")?.includes("width: 150")));
 check("the edit reaches the preview", (await settled(2)) && (await widthOf()) === 150, { state: await state(), width: await widthOf() });
+check("the pin follows its object", await pinnedAt(150 - 11), await pinAt());
 if (shot) await page.screenshot({ path: shot });
 
 // What does not compile leaves the last picture, and is said.

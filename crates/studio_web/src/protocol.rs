@@ -20,7 +20,10 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use studio_core::preview::{Alias, LogLine, Reload, Size};
+use studio_core::{
+    place::Rect,
+    preview::{Alias, LogLine, Reload, Size},
+};
 
 /// The key every message of this protocol carries, with [`VERSION`]: a
 /// frame hears other messages too.
@@ -85,6 +88,12 @@ pub enum Request {
         x: f64,
         y: f64,
     },
+    /// Where the objects with these ids are drawn, and those of these types
+    /// that have no id.
+    Placed {
+        ids: Vec<String>,
+        types: Vec<String>,
+    },
     Close,
 }
 
@@ -103,6 +112,7 @@ impl Request {
             Request::Logs { .. } => "logs",
             Request::Click { .. } => "click",
             Request::Pick { .. } => "pick",
+            Request::Placed { .. } => "placed",
             Request::Close => "close",
         }
     }
@@ -117,6 +127,19 @@ pub struct Place {
     pub line: u32,
     /// One-based, in characters; 0 when only the line is known.
     pub column: u32,
+}
+
+/// Where one object is drawn, as
+/// [`Placed`](studio_core::preview::Placed) says it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Drawn {
+    /// In its parent's coordinates.
+    pub local: Rect,
+    /// In the preview's.
+    pub window: Rect,
+    pub declared: Option<Place>,
+    /// Its type and those it derives from.
+    pub types: Vec<String>,
 }
 
 /// The page's answer to one [`Request`].
@@ -145,6 +168,9 @@ pub enum Answer {
     },
     Picked {
         declared: Option<Place>,
+    },
+    Placed {
+        objects: Vec<Drawn>,
     },
     /// `open` could not start the preview (the entry does not compile, the
     /// page lacks something it needs).
@@ -179,6 +205,7 @@ impl Answer {
             Answer::Values { .. } => "values",
             Answer::Logs { .. } => "logs",
             Answer::Picked { .. } => "picked",
+            Answer::Placed { .. } => "placed",
             Answer::NotStarted { .. } => "not_started",
             Answer::NoObject { .. } => "no_object",
             Answer::NotSupported { .. } => "not_supported",

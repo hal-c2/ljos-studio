@@ -7,7 +7,7 @@
 // `not_supported`, never with a made-up answer. One whose app failed to start
 // has nothing to answer for, and says that instead: a save can mend it.
 
-import { TAG, VERSION } from "./preview.js";
+import { DRAWN, TAG, VERSION } from "./preview.js";
 
 // What a program reads by address, as ljos-web's site builder keeps as a file.
 const DATA = /\.(json|txt|csv|xml)$/;
@@ -77,6 +77,22 @@ export function servePreview({ element, mount, reload: remade, inspect, tell, co
   // an agent hears that the app threw instead of seeing a picture.
   w.addEventListener?.("error", (e) => note("error", String(e.message ?? e.error ?? e)));
   w.addEventListener?.("unhandledrejection", (e) => note("error", String(e.reason?.message ?? e.reason)));
+
+  // The page is told when what the preview draws may have moved: its
+  // elements changed or were laid out anew, as a native preview's new frame
+  // tells the window. Once a display frame, however much changed in it, and
+  // only from observers: nothing is polled.
+  let drawing = false;
+  const drawn = () => {
+    if (drawing || !running) return;
+    drawing = true;
+    (w.requestAnimationFrame ?? queueMicrotask)(() => {
+      drawing = false;
+      parent.postMessage({ [DRAWN]: VERSION, generation }, "*");
+    });
+  };
+  if (w.MutationObserver) new w.MutationObserver(drawn).observe(element, { subtree: true, childList: true, attributes: true, characterData: true });
+  if (w.ResizeObserver) new w.ResizeObserver(drawn).observe(element);
 
   const waiting = (call, why, request) => ({ answer: "not_supported", message: `${call}: ${why}`, ljos_web_request: request });
 
@@ -247,6 +263,16 @@ export function servePreview({ element, mount, reload: remade, inspect, tell, co
       if (!inspector) return unanswered("pick", "ljos-web's objects and elements carry no place in the QML they were declared in", 5);
       const source = inspector.pick(r.x, r.y)?.source;
       return { answer: "picked", declared: source ? { ...source, file: inProject(source.file) } : null };
+    },
+    placed(r) {
+      if (!inspector?.placed) return unanswered("placed", "ljos-web's objects carry no box in the preview", 26);
+      const objects = inspector.placed(r.ids, r.types).map((o) => ({
+        local: o.local,
+        window: o.window,
+        declared: o.declared ? { ...o.declared, file: inProject(o.declared.file) } : null,
+        types: o.types,
+      }));
+      return { answer: "placed", objects };
     },
     close() {
       running?.dispose?.();
