@@ -409,6 +409,16 @@ pub(crate) fn caught_up(p: &Mutex<Previews>) -> MutexGuard<'_, Previews> {
 }
 
 impl Previews {
+    /// Whether the preview's last reload failed, so it runs older text than
+    /// the session's: its lines would name other objects.
+    pub(crate) fn behind(&self) -> bool {
+        self.events.iter().rev().find_map(|e| match e {
+            PreviewEvent::Opened { .. } | PreviewEvent::Reloaded { .. } => Some(false),
+            PreviewEvent::ReloadFailed { .. } => Some(true),
+            _ => None,
+        }) == Some(true)
+    }
+
     pub fn new(timer: Arc<dyn Timer>) -> Self {
         Self {
             open: None,

@@ -1058,14 +1058,7 @@ pub(crate) fn pick(
     if previews.open.as_ref().is_none_or(|o| o.doc != doc) {
         return Err(not_shown());
     }
-    // A preview whose last reload failed runs older text than the
-    // session's: its lines would name other objects.
-    let behind = previews.events.iter().rev().find_map(|e| match e {
-        PreviewEvent::Opened { .. } | PreviewEvent::Reloaded { .. } => Some(false),
-        PreviewEvent::ReloadFailed { .. } => Some(true),
-        _ => None,
-    });
-    if behind == Some(true) {
+    if previews.behind() {
         return Err(SurfaceError::new(
             ErrorCode::NotActionable,
             format!("the preview shows an older `{doc}`: its last reload failed"),
@@ -1158,12 +1151,7 @@ pub(crate) fn scene(
 ) -> Result<Option<studio_core::scene3d::Scene>, SurfaceError> {
     let previews = studio.previews.clone();
     let mut previews = preview::caught_up(&previews);
-    let behind = previews.events.iter().rev().find_map(|e| match e {
-        PreviewEvent::Opened { .. } | PreviewEvent::Reloaded { .. } => Some(false),
-        PreviewEvent::ReloadFailed { .. } => Some(true),
-        _ => None,
-    });
-    if behind == Some(true) {
+    if previews.behind() {
         return Ok(None);
     }
     match previews.open.as_mut().filter(|o| o.doc == doc) {
@@ -1183,12 +1171,7 @@ pub(crate) fn placed(
 ) -> Result<Option<Vec<studio_core::preview::Placed>>, SurfaceError> {
     let previews = studio.previews.clone();
     let mut previews = preview::caught_up(&previews);
-    let behind = previews.events.iter().rev().find_map(|e| match e {
-        PreviewEvent::Opened { .. } | PreviewEvent::Reloaded { .. } => Some(false),
-        PreviewEvent::ReloadFailed { .. } => Some(true),
-        _ => None,
-    });
-    if behind == Some(true) {
+    if previews.behind() {
         return Ok(None);
     }
     match previews.open.as_mut().filter(|o| o.doc == doc) {

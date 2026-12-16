@@ -1115,7 +1115,9 @@ only what is new and resolves its own open pins it no longer finds, in
 left findings out (its `leftOut`) resolves none, as what a pin says may be
 among them. A critique
 needs `mutate`; it changes no document. Without a preview of `doc` it is
-refused `not_actionable` (`no_preview`).
+refused `not_actionable` (`no_preview`), and while that preview's last
+reload failed (`preview_behind`): the audit's lines are of older text, and
+placed in the session's they would pin other objects.
 
 - DECISION (#42): `critique` is an action of `review`, not a tool: the
   table is at its budget of 25, and what it makes are `review`'s comments.
