@@ -1330,8 +1330,8 @@ pub(crate) mod native {
             );
             // Measured in Helvetica's widths like the handout's column: a
             // count of letters lets a line of wide ones run off the page.
-            // The text starts at 36 and keeps as clear of the band's right
-            // edge at `page_w - 28`.
+            // The text runs from 36 to `page_w - 36`, 8 pt inside the band
+            // at 28 and `page_w - 28` on both sides.
             let wrapped = wrap_note_lines_to_width(notes, page_w - 72.0, 8.5, 3);
             for (idx, line) in wrapped.iter().enumerate() {
                 let y = 44.0 - (idx as f64 * 11.5);
