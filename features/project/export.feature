@@ -585,3 +585,55 @@ Feature: A project is exported as a bundle that runs without Studio
       Then the answer's "/written" is true
       And the file "build/native/ljos-bundle.json" exists
       And the directory outside the project holds only "ljos-bundle.json"
+
+  Rule: Two Studios on a project never write the same place at once
+    Every export stages beside its `out` under one hidden name, so two
+    exports to one place, from this Studio or another on the same project,
+    would write into each other's staging. Each export holds its `out` while
+    it writes, across Studios, and a Studio that stops lets go of it.
+
+    Scenario: An export to where another Studio is writing is refused, and writes nothing
+      Given another Studio is exporting to "build/native"
+      When the agent calls the tool "export" with:
+        """json
+        {"entry": "Shell.qml"}
+        """
+      Then the agent is refused with "busy"
+      And the refusal's "/details/kind" is "export_running"
+      And the file "build/native/ljos-bundle.json" does not exist
+      And the file "build/.native.partial/ljos-bundle.json" does not exist
+
+    Scenario Outline: A place inside or around another Studio's is the same place
+      Given another Studio is exporting to "<theirs>"
+      When the agent calls the tool "export" with:
+        """json
+        {"entry": "Shell.qml", "out": "<ours>"}
+        """
+      Then the agent is refused with "busy"
+      And the refusal's "/details/kind" is "export_running"
+      And the file "<ours>/ljos-bundle.json" does not exist
+
+      Examples:
+        | theirs             | ours               |
+        | build/native       | build/native/inner |
+        | build/native/inner | build/native       |
+        | build/native       | build/NATIVE       |
+
+    Scenario: Exports to different places go on together
+      Given another Studio is exporting to "build/other"
+      When the agent calls the tool "export" with:
+        """json
+        {"entry": "Shell.qml"}
+        """
+      Then the answer's "/written" is true
+      And the file "build/native/ljos-bundle.json" exists
+
+    Scenario: A Studio that stops lets go of the place it was writing
+      Given another Studio is exporting to "build/native"
+      When that Studio stops
+      And the agent calls the tool "export" with:
+        """json
+        {"entry": "Shell.qml"}
+        """
+      Then the answer's "/written" is true
+      And the file "build/native/ljos-bundle.json" exists
