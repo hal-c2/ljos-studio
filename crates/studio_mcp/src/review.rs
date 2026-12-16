@@ -311,7 +311,7 @@ struct ScoreOut {
     warnings: usize,
     hints: usize,
     /// Its rules the audit did not check.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     not_checked: Vec<String>,
 }
 
@@ -474,7 +474,7 @@ pub(crate) fn add(registry: ToolRegistry, studio: &Arc<Mutex<Studio>>) -> ToolRe
     registry.with(
         ToolDef::new::<ReviewArgs>(
             NAME,
-            "Comments pinned on objects, in `.studio/`, never the QML. To act on the open pins: `list` with `open`, edit only each one's object (`node`, `source`), then `resolve` it with `text` saying what you did. A pin follows its object; orphaned if that is removed. `critique` runs the design audit on the preview of `doc`, scores it and pins what it found.",
+            "Pins on objects, in `.studio/`, never the QML. To act on open pins: `list` with `open`, edit only each pin's object (`node`, `source`), then `resolve` it with `text` saying what you did. A pin follows its object, orphaned if that is removed. `critique` audits `doc`'s preview and pins each finding.",
         )
         .answers::<ReviewOut>()
         .requires(Cap::Inspect)
