@@ -7,14 +7,18 @@ use std::sync::{Arc, Mutex};
 
 use crate::schema::Answers;
 use ljos_mcp_core::{
-    CallCtx, Cap, SurfaceError, ToolAnnotations, ToolDef, ToolRegistry, denied, typed,
+    CallCtx, Cap, ErrorCode, SurfaceError, ToolAnnotations, ToolDef, ToolRegistry, denied, typed,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use studio_core::place::Rect;
+use studio_core::quality::{Band, Dimension, FULL, pinned_code};
 use studio_core::{Address, CommentView, Note, Session, Source};
 
 use crate::place_tools::placed_of;
+use crate::preview;
+use crate::preview_tools::preview_error;
 use crate::{Studio, error, lock};
 
 const NAME: &str = "review";
@@ -28,13 +32,14 @@ enum Action {
     Reopen,
     Delete,
     List,
+    Critique,
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ReviewArgs {
     action: Action,
-    /// The document (`add`; `list` filters by it).
+    /// The document (`add`, `critique`; `list` filters by it).
     doc: Option<String>,
     /// The object (`add`; `list` filters by it, with `doc`).
     node: Option<Address>,
@@ -154,9 +159,13 @@ struct ReviewOut {
     /// The comment added, changed or deleted.
     #[serde(skip_serializing_if = "Option::is_none")]
     comment: Option<CommentOut>,
-    /// What `list` found, in the order the comments were made.
+    /// What `list` found, in the order the comments were made; a
+    /// `critique`'s open pins.
     #[serde(skip_serializing_if = "Option::is_none")]
     comments: Option<Vec<CommentOut>>,
+    /// How a `critique` scored the design.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    critique: Option<CritiqueOut>,
 }
 
 fn needs<T>(what: Option<T>, name: &str, action: &str) -> Result<T, SurfaceError> {
@@ -237,15 +246,25 @@ fn review(studio: &Mutex<Studio>, ctx: &CallCtx, a: ReviewArgs) -> Result<Review
         return Ok(ReviewOut {
             comment: None,
             comments: Some(list(&mut studio, &a)?),
+            critique: None,
         });
     }
     let at = u64::try_from(studio.timer.wall().as_millis()).unwrap_or(u64::MAX);
+    if a.action == Action::Critique {
+        let doc = needs(a.doc, "doc", "critique")?;
+        let (critique, comments) = critique(&mut studio, &doc, at)?;
+        return Ok(ReviewOut {
+            comment: None,
+            comments: Some(comments),
+            critique: Some(critique),
+        });
+    }
     let session = &mut studio.session;
     // A comment says who made it as the history does, by the client's name.
     let caller = crate::author(ctx);
     let author = a.author.as_deref().unwrap_or(&caller);
     let changed = match a.action {
-        Action::List => unreachable!("answered above"),
+        Action::List | Action::Critique => unreachable!("answered above"),
         Action::Add => {
             let doc = needs(a.doc, "doc", "add")?;
             let node = needs(a.node, "node", "add")?;
@@ -274,7 +293,180 @@ fn review(studio: &Mutex<Studio>, ctx: &CallCtx, a: ReviewArgs) -> Result<Review
     Ok(ReviewOut {
         comment: Some(out(session, changed)),
         comments: None,
+        critique: None,
     })
+}
+
+/// Who a critique's pins are by: how the next critique knows its own.
+pub(crate) const CRITIC: &str = "critique";
+
+#[derive(Serialize, JsonSchema)]
+struct ScoreOut {
+    /// `hierarchy`, `spacing`, `contrast`, `consistency` or `accessibility`.
+    name: Dimension,
+    /// `good` (hints at most), `fair` (warnings), `poor` (an error) or
+    /// `not_checked` (none of its rules ran).
+    band: Band,
+    errors: usize,
+    warnings: usize,
+    hints: usize,
+    /// Its rules the audit did not check.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    not_checked: Vec<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct CritiqueOut {
+    /// The looks the audit checked: always `full`.
+    matrix: String,
+    /// Every dimension, in this order: hierarchy, spacing, contrast,
+    /// consistency, accessibility.
+    dimensions: Vec<ScoreOut>,
+    /// Pins made for what this critique found.
+    filed: usize,
+    /// What it found that an open pin of its own already says.
+    kept: usize,
+    /// Its own open pins it no longer finds, resolved.
+    resolved: usize,
+    /// Findings on no object of the project (made in Rust, or about motion,
+    /// words or the app's health): in the problems, not pinned.
+    unpinned: usize,
+}
+
+/// Runs Ljós's design audit on the preview of `doc` in every look and files
+/// what it found on the objects written there, as comments by
+/// [`CRITIC`]; resolves its own open pins it no longer finds there.
+fn critique(
+    studio: &mut Studio,
+    doc: &str,
+    at: u64,
+) -> Result<(CritiqueOut, Vec<CommentOut>), SurfaceError> {
+    let audit = {
+        let previews = studio.previews.clone();
+        let mut previews = preview::caught_up(&previews);
+        match &previews.open {
+            Some(open) if open.doc == doc => {}
+            _ => {
+                return Err(SurfaceError::new(
+                    ErrorCode::NotActionable,
+                    format!(
+                        "a critique runs Ljós's design audit in a preview of `{doc}`: open one with `preview_open`"
+                    ),
+                )
+                .with_details(json!({ "kind": "no_preview" })));
+            }
+        }
+        previews.audit(FULL).map_err(preview_error)?.clone()
+    };
+    // The audit's findings, in its order, each on the object written where
+    // the app says it was made.
+    let problems = studio.problems(&[]);
+    let session = &mut studio.session;
+    // Each is (file, node, rule, pin text).
+    let mut wanted: Vec<(String, String, String, String)> = Vec::new();
+    let mut unpinned = 0;
+    for (finding, problem) in audit.findings.iter().zip(&problems) {
+        if Dimension::of(&finding.code).is_none() || problem.node.is_empty() {
+            unpinned += 1;
+            continue;
+        }
+        // The same rule on one object in several looks is one pin.
+        if !wanted.iter().any(|(file, node, code, _)| {
+            *file == problem.file && *node == problem.node && *code == finding.code
+        }) {
+            wanted.push((
+                problem.file.clone(),
+                problem.node.clone(),
+                finding.code.clone(),
+                finding.pin_text(),
+            ));
+        }
+    }
+    let mut docs: Vec<String> = vec![doc.to_owned()];
+    for (file, ..) in &wanted {
+        if !docs.contains(file) {
+            docs.push(file.clone());
+        }
+    }
+    let ours = |c: &CommentView| {
+        !c.comment.resolved
+            && c.comment.thread.first().and_then(|n| n.author.as_deref()) == Some(CRITIC)
+    };
+    let (mut filed, mut kept, mut resolved) = (0, 0, 0);
+    let mut pins: Vec<String> = Vec::new();
+    for d in &docs {
+        let open: Vec<CommentView> = session
+            .comments(Some(d))
+            .map_err(error)?
+            .into_iter()
+            .filter(ours)
+            .collect();
+        for (file, node, code, text) in wanted.iter().filter(|w| w.0 == *d) {
+            let said = open.iter().find(|c| {
+                c.node.as_deref() == Some(node)
+                    && c.comment.thread.first().and_then(|n| pinned_code(&n.text))
+                        == Some(code.as_str())
+            });
+            match said {
+                Some(c) => {
+                    kept += 1;
+                    pins.push(c.comment.id.clone());
+                }
+                None => {
+                    let made = session
+                        .comment_add(file, &Address::Node(node.clone()), text, Some(CRITIC), at)
+                        .map_err(error)?;
+                    filed += 1;
+                    pins.push(made.comment.id);
+                }
+            }
+        }
+        for c in open.iter().filter(|c| !pins.contains(&c.comment.id)) {
+            session
+                .comment_resolve(
+                    &c.comment.id,
+                    true,
+                    Some(Note {
+                        author: Some(CRITIC.to_owned()),
+                        text: "The critique no longer finds this.".to_owned(),
+                        at,
+                    }),
+                )
+                .map_err(error)?;
+            resolved += 1;
+        }
+    }
+    let mut comments = Vec::new();
+    for d in &docs {
+        for c in session.comments(Some(d)).map_err(error)? {
+            if pins.contains(&c.comment.id) {
+                comments.push(out(session, c));
+            }
+        }
+    }
+    let dimensions = audit
+        .scores()
+        .into_iter()
+        .map(|s| ScoreOut {
+            name: s.dimension,
+            band: s.band,
+            errors: s.errors,
+            warnings: s.warnings,
+            hints: s.hints,
+            not_checked: s.not_checked,
+        })
+        .collect();
+    Ok((
+        CritiqueOut {
+            matrix: audit.matrix,
+            dimensions,
+            filed,
+            kept,
+            resolved,
+            unpinned,
+        },
+        comments,
+    ))
 }
 
 pub(crate) fn add(registry: ToolRegistry, studio: &Arc<Mutex<Studio>>) -> ToolRegistry {
@@ -282,7 +474,7 @@ pub(crate) fn add(registry: ToolRegistry, studio: &Arc<Mutex<Studio>>) -> ToolRe
     registry.with(
         ToolDef::new::<ReviewArgs>(
             NAME,
-            "Comments pinned on objects, in `.studio/`, never the QML. To act on the open pins: `list` with `open`, edit only each one's object (`node`, `source`), then `resolve` it with `text` saying what you did. A pin follows its object; orphaned if that is removed.",
+            "Comments pinned on objects, in `.studio/`, never the QML. To act on the open pins: `list` with `open`, edit only each one's object (`node`, `source`), then `resolve` it with `text` saying what you did. A pin follows its object; orphaned if that is removed. `critique` runs the design audit on the preview of `doc`, scores it and pins what it found.",
         )
         .answers::<ReviewOut>()
         .requires(Cap::Inspect)
