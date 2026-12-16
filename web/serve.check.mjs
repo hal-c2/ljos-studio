@@ -105,6 +105,25 @@ await page.waitForFunction(() => window.files.get("Main.qml")?.includes("width: 
 check("an edit in the inspector reaches storage", await page.evaluate(() => window.files.get("Main.qml")?.includes("width: 150")));
 check("the edit reaches the preview", (await settled(2)) && (await widthOf()) === 150, { state: await state(), width: await widthOf() });
 check("the pin follows its object", await pinnedAt(150 - 11), await pinAt());
+// A pin that only moves is the button it was: one a person focused keeps the
+// focus as the frame redraws.
+const widthTo = (from, to) =>
+  page.evaluate(
+    async ([from, to]) => {
+      const { text, generation } = window.studio.text("Main.qml");
+      await window.studio.replaceText("Main.qml", generation, 0, text.length, text.replace(`width: ${from}`, `width: ${to}`));
+    },
+    [from, to],
+  );
+await page.evaluate(() => {
+  window.pinned = document.querySelector('#pins [aria-label^="Open pin c1 on Rectangle card"]');
+  window.pinned?.focus();
+});
+await widthTo(150, 140);
+const focusKept = () => page.evaluate(() => ({ same: document.activeElement === window.pinned, shown: window.pinned?.isConnected ?? false }));
+check("a focused pin keeps the focus as its object moves", (await settled(3)) && (await pinnedAt(140 - 11)) && (await focusKept()).same, { at: await pinAt(), focus: await focusKept() });
+await widthTo(140, 150);
+await settled(4);
 if (shot) await page.screenshot({ path: shot });
 
 // What does not compile leaves the last picture, and is said.
@@ -116,6 +135,10 @@ const failed = await page.waitForFunction(() => document.getElementById("state")
 const problem = await page.locator("#problem").innerText();
 check("what does not compile is said beside the preview", failed && problem.length > 0, { problem });
 check("the last picture that worked stays", (await widthOf()) === 150, await widthOf());
+// The frame still runs the last compile that worked, and where its objects
+// are written is not where the comments' are now: no pin stands on it.
+const unpinned = await page.waitForFunction(() => document.querySelectorAll("#pins .pin").length === 0, null, { timeout: 10000 }).then(() => true, () => false);
+check("no pin stands on a compile older than the files", unpinned, await pinAt());
 await page.evaluate(async () => {
   const { text, generation } = window.studio.text("Main.qml");
   await window.studio.replaceText("Main.qml", generation, 0, text.length, "import QtQuick\n\nItem {\n    Rectangle {\n        width: 77\n        height: 50\n        color: \"steelblue\"\n    }\n}\n");

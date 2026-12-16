@@ -83,15 +83,23 @@ const files = new Map(Object.entries(await backend.load()));
 // the preview: a comment filed is no reason to compile. Only that folder, as
 // a stand-in such as `.Card.preview.qml` is an entry like any other.
 const shown = (path) => !path.startsWith(".studio/");
+// Whether the frame runs the files as they are now. A comment says where its
+// object is written now, the frame where it was written when it compiled
+// last: matched against an older compile, a pin would stand on whatever
+// object is written there now, and a press select another. So no pins until
+// the frame runs what the comments are read against.
+let current = false;
 const kept = {
   place: backend.place,
   load: backend.load,
   async write(path, text) {
+    if (shown(path)) current = false;
     await backend.write(path, text);
     files.set(path, text);
     if (shown(path)) refresh();
   },
   async remove(path) {
+    if (shown(path)) current = false;
     await backend.remove(path);
     files.delete(path);
     if (shown(path)) refresh();
@@ -142,6 +150,7 @@ let busy = false;
 let again = false;
 let generation = 0;
 async function refresh() {
+  current = false;
   if (busy) {
     again = true;
     return;
@@ -174,6 +183,8 @@ async function refresh() {
     const failed = answer.answer !== "done";
     element("problem").textContent = failed ? (answer.message ?? JSON.stringify(answer)) : "";
     element("state").textContent = failed ? "Not updated" : `Up to date (${++generation})`;
+    // A write while it compiled is not in it: the next round says.
+    current = !failed && !again;
   } while (again);
   busy = false;
   pin();
@@ -276,23 +287,38 @@ async function placedOf(doc, comments) {
 // The comments last read, and of which document.
 let listed = [];
 let listedOf = null;
+// The pins on show, by comment id. A pin that only moves is the same button,
+// so one a person has focused keeps the focus as the frame redraws.
+const shownPins = new Map();
 async function drawPins(relist) {
   const doc = element("entry").value;
   if (relist || doc !== listedOf) {
     listedOf = doc;
     listed = doc && generation > 0 ? (await studio.call("review", { action: "list", doc })).ok?.comments ?? [] : [];
   }
-  const comments = listed.filter((c) => !c.orphaned && c.source);
+  const comments = current ? listed.filter((c) => !c.orphaned && c.source) : [];
   const boxes = comments.length > 0 ? await placedOf(doc, comments) : new Map();
+  // The frame may have compiled other files while it was asked.
+  if (!current) boxes.clear();
   Object.assign(pins.style, { left: `${frame.offsetLeft}px`, top: `${frame.offsetTop}px`, width: `${frame.offsetWidth}px`, height: `${frame.offsetHeight}px` });
-  const made = [];
+  const drawn = new Set();
+  let before = null;
   for (const [index, c] of comments.entries()) {
     const box = boxes.get(c.id);
     if (!box) continue;
     // The pins of one object stand side by side.
     const beside = comments.slice(0, index).filter((o) => o.node === c.node && boxes.has(o.id)).length;
-    const button = document.createElement("button");
-    button.type = "button";
+    let button = shownPins.get(c.id);
+    if (!button) {
+      button = document.createElement("button");
+      button.type = "button";
+      // Only a new pin is put in place: moving a focused one would blur it.
+      if (before) before.after(button);
+      else pins.prepend(button);
+      shownPins.set(c.id, button);
+    }
+    before = button;
+    drawn.add(c.id);
     button.className = c.resolved ? "pin resolved" : "pin";
     const number = c.id.replace(/^c/, "");
     button.textContent = c.resolved ? "✓" : number;
@@ -306,9 +332,12 @@ async function drawPins(relist) {
     button.style.left = `${Math.max(0, Math.min(frame.offsetWidth - size, box.x + box.width - size / 2 - beside * (size + 2)))}px`;
     button.style.top = `${Math.max(0, Math.min(frame.offsetHeight - size, box.y - size / 2))}px`;
     button.onclick = () => studio.call("node_select", { doc, nodes: [{ node: c.node }] }, "person");
-    made.push(button);
   }
-  pins.replaceChildren(...made);
+  for (const [id, button] of shownPins) {
+    if (drawn.has(id)) continue;
+    button.remove();
+    shownPins.delete(id);
+  }
 }
 studio.watch(() => pin(true));
 
