@@ -202,6 +202,20 @@ Feature: A critique scores a design and pins what it finds on its objects
       Then the agent is refused with "not_actionable"
       And the refusal's message matches "preview of `Other.qml`"
 
+    Scenario: A preview whose last reload failed is not critiqued
+      When a person types in the code view of "Main.qml", replacing "Rectangle {" with "Rectangle {{"
+      And the agent calls the tool "review" with:
+        """json
+        {"action": "critique", "doc": "Main.qml"}
+        """
+      Then the agent is refused with "not_actionable"
+      And the refusal's "/details/kind" is "preview_behind"
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list", "doc": "Main.qml"}
+        """
+      Then the answer's "/comments" has 0 entries
+
     Scenario: A critique needs a document
       When the agent calls the tool "review" with:
         """json

@@ -357,6 +357,15 @@ fn critique(
                 .with_details(json!({ "kind": "no_preview" })));
             }
         }
+        // The audit's lines are of the text the preview runs; placed in the
+        // session's newer text they would pin other objects.
+        if previews.behind() {
+            return Err(SurfaceError::new(
+                ErrorCode::NotActionable,
+                format!("the preview shows an older `{doc}`: its last reload failed"),
+            )
+            .with_details(json!({ "kind": "preview_behind" })));
+        }
         previews.audit(FULL).map_err(preview_error)?.clone()
     };
     // The audit's findings, in its order, each on the object written where
