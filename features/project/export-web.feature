@@ -1141,6 +1141,44 @@ Feature: A project is exported for ljos-web to build a site from
       And the refusal's "/details/kind" is "build_running"
       And the file "build/web/ljos-site.json" does not exist
 
+    # Another Studio's export holds the place a build writes its site to, as
+    # it holds its own: the build is refused before its bundle is written.
+    Scenario: A build is refused while another Studio writes where its site goes
+      Given the studio tools are connected with the capabilities "inspect, mutate, fs, run"
+      And the file "standin/packages/runtime/package.json":
+        """
+        {}
+        """
+      And the file "standin/examples/web/node_modules/ljos-web/package.json":
+        """
+        {}
+        """
+      And the file "standin/examples/web/node_modules/solid-js/package.json":
+        """
+        {}
+        """
+      And the file "standin/examples/web/node_modules/vite/package.json":
+        """
+        {}
+        """
+      And the file "standin/examples/web/node_modules/@solidjs/web/package.json":
+        """
+        {}
+        """
+      And the file "standin/qmlc":
+        """
+        not run
+        """
+      And another Studio is exporting to "build/web-site"
+      When the agent calls the tool "export" with:
+        """json
+        {"entry": "Shell.qml", "target": "web", "build": true, "ljos_web": "standin", "qmlc": "standin/qmlc"}
+        """
+      Then the agent is refused with "busy"
+      And the refusal's "/details/kind" is "export_running"
+      And the file "build/web/ljos-site.json" does not exist
+      And the file "build/.web.partial" does not exist
+
     # The runner's NODE is a stand-in that does not start, so these builds
     # fail as one on any machine can after its bundle is written: the
     # refusal still says what the export wrote.

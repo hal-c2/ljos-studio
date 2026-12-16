@@ -244,6 +244,39 @@ fn on_path(name: &str) -> Option<PathBuf> {
 /// One build at a time: they share the work directory.
 static BUILDING: Mutex<()> = Mutex::new(());
 
+/// The lock every Studio on the project holds while it builds a site in
+/// the work directory they share.
+const WORK_LOCK: &str = ".studio/site-work.lock";
+
+/// Holds the project's work directory against builds of other Studios on
+/// it, which [`BUILDING`] cannot see: refused `busy` (`build_running`)
+/// while one builds there, never waited for, as an export's places are not.
+/// None where the file system cannot lock: nothing is held, as before.
+fn hold_work(root: &Path) -> Result<Option<fs::File>, SurfaceError> {
+    let real = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let Some(file) = crate::harness::sidecar_lock(&real, WORK_LOCK) else {
+        return Err(SurfaceError::new(
+            ErrorCode::PathDenied,
+            format!("`{WORK_LOCK}` cannot be made in the project, or leads out of it"),
+        ));
+    };
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(fs::TryLockError::WouldBlock) => Err(SurfaceError::new(
+            ErrorCode::Busy,
+            "another Studio on the project is building a site: build again when it is done",
+        )
+        .with_details(json!({ "kind": "build_running" }))),
+        Err(fs::TryLockError::Error(e)) if e.kind() == std::io::ErrorKind::Unsupported => Ok(None),
+        Err(fs::TryLockError::Error(e)) => Err(failed(
+            "Getting the builder ready",
+            e.to_string(),
+            None,
+            &[],
+        )),
+    }
+}
+
 /// A build refused. `log` is `None` when it stopped before the builder
 /// wrote one: the log there is the last build's.
 fn failed(
@@ -289,6 +322,7 @@ fn build_within(
     deadline: Duration,
 ) -> Result<BuildOut, SurfaceError> {
     let _one = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+    let _work = hold_work(root)?;
     let site = format!("{out}{}", crate::export::SITE_SUFFIX);
     let work = root.join(SITE_WORK);
     let log = work.join("build.log");
@@ -1111,6 +1145,27 @@ mod tests {
         // With none ready, what the first one lacks is said.
         let why = ljos_web_in(vec![unready.clone()]).unwrap_err();
         assert!(why.contains("packages/runtime"), "{why}");
+    }
+
+    // Another Studio's build in the work directory they share is no build
+    // to start beside; once it ends, this one builds.
+    #[test]
+    fn a_build_beside_another_studios_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let theirs = crate::harness::sidecar_lock(&root, WORK_LOCK).unwrap();
+        theirs.try_lock().unwrap();
+        let tools = Toolchain {
+            ljos_web: root.join("none"),
+            qmlc: root.join("none"),
+            node: root.join("none"),
+        };
+        let refused = build(&root, "build/web", &tools, false).err().unwrap();
+        assert_eq!(refused.code, ErrorCode::Busy);
+        assert_eq!(refused.details.unwrap()["kind"], "build_running");
+        drop(theirs);
+        let failed = build(&root, "build/web", &tools, false).err().unwrap();
+        assert_eq!(failed.details.unwrap()["kind"], "build_failed");
     }
 
     // The log of the build before is no account of this one.

@@ -948,11 +948,17 @@ site too, across every Studio on the project, from before it writes until
 it is done: an export to the same place, or to one over or below it, from
 this Studio or another, is refused `busy` (`export_running`) and writes
 nothing, not even its staging. Exports to other places go on together.
-The hold is an OS lock on `.studio/exports/<out>.lock` (the place taken
-alone, each directory above it below `build/` shared), so a Studio that
-stops or is killed lets go of it. DECISION (#47): a lock, not a pid file:
-nothing goes stale. On a file system that cannot lock, nothing is held
-across Studios, as before.
+The hold is an OS lock on a file in `.studio/exports/`, one per place,
+named for the place with its `/` written `%2F` (the place taken alone,
+each directory above it below `build/` shared), so a Studio that stops or
+is killed lets go of it. A site build also holds `.studio/site-work.lock`,
+since every build of the project works in `build/.site-work`: a build
+while another Studio's runs is refused `busy` (`build_running`).
+DECISION (#47): a lock, not a pid file: nothing goes stale. On a file
+system that cannot lock, nothing is held across Studios, as before.
+DECISION (#47): lock files lie side by side rather than in folders shaped
+like the places, so one place's lock is never where another place's needs
+a folder (`build/a.lock` and `build/a.lock/x`).
 
 A build replaces only what it wrote: the site's `.ljos-site-build` lists
 each file with its hash, and a build that finds anything else there, or a
