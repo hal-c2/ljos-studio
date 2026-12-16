@@ -56,6 +56,7 @@ clap = { version = "4.6", features = ["derive"] }
 crc32fast = "1.5"
 cucumber = "0.23.0"
 flate2 = "1.1"
+icu_normalizer = { version = "2.3", default-features = false, features = ["compiled_data"] }
 insta = { version = "1.49", features = ["json"] }
 png = "0.18"
 regex = "1.13"

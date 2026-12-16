@@ -1984,9 +1984,16 @@ static BEING_BUILT: LazyLock<Mutex<Vec<PathBuf>>> = LazyLock::new(Mutex::default
 
 /// A path as holds compare it, without its letters' case: on a disk that
 /// ignores it `build/WEB` is `build/web`. Where the two differ, an export
-/// to one only waits for a build of the other.
+/// to one only waits for a build of the other. On disk, an accented letter
+/// is also spelt one way (NFC): APFS takes `é` written whole and written
+/// as `e` and its accent for one name, so their holds must be one too.
 pub(crate) fn folded(path: &Path) -> PathBuf {
-    PathBuf::from(path.to_string_lossy().to_lowercase())
+    let lower = path.to_string_lossy().to_lowercase();
+    #[cfg(feature = "native")]
+    let lower = icu_normalizer::ComposingNormalizerBorrowed::new_nfc()
+        .normalize(&lower)
+        .into_owned();
+    PathBuf::from(lower)
 }
 
 /// A build's hold on the bundle it reads and the directory it writes the
@@ -3030,6 +3037,30 @@ mod tests {
         assert!(name.starts_with('#') && name.len() < 30, "{name}");
         assert_eq!(name, lock_name(Path::new(&long)));
         assert!(OutReserved::hold(&root, &[Path::new(&long)]).is_ok());
+    }
+
+    // Two spellings of one accented letter name one place on a disk that
+    // ignores the difference, whether the place's lock is named after it
+    // or, past 200 bytes in one spelling and not the other, hashed.
+    #[test]
+    fn spellings_of_one_name_share_its_hold() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        for pad in [1, 192, 300] {
+            let x = "x".repeat(pad);
+            let whole = format!("build/{x}\u{e9}");
+            let parts = format!("build/{x}e\u{301}");
+            assert_eq!(
+                lock_name(&folded(Path::new(&whole))),
+                lock_name(&folded(Path::new(&parts))),
+                "{pad}"
+            );
+            let held = OutReserved::hold(&root, &[Path::new(&whole)]).unwrap();
+            let refused = OutReserved::hold(&root, &[Path::new(&parts)]).err();
+            let kind = refused.and_then(|e| e.details).map(|d| d["kind"].clone());
+            assert_eq!(kind, Some(json!("export_running")), "{pad}");
+            drop(held);
+        }
     }
 
     // A sidecar that leads out of the project gets nothing made there.
