@@ -208,3 +208,17 @@ Feature: A critique scores a design and pins what it finds on its objects
         {"action": "critique"}
         """
       Then the agent is refused with "invalid_argument"
+
+    Scenario: A reader cannot critique, which writes pins
+      Given the studio tools are connected with the capabilities "inspect"
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "critique", "doc": "Main.qml"}
+        """
+      Then the agent is refused with "capability_denied"
+      And the refusal's "/details/required" is "mutate"
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list", "doc": "Main.qml"}
+        """
+      Then the answer's "/comments" has 0 entries
