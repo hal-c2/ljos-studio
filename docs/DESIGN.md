@@ -925,7 +925,8 @@ their arguments, answers and refusals.
   resolved, reopened or, after a question, deleted. Pins are drawn from the
   boxes the preview reports, read again when its picture or the comments
   change and not in play mode, where they are hidden; a preview that
-  reports no boxes has none (the browser's, today).
+  reports no boxes has none. In the browser the page draws them over the
+  preview's frame, where ljos-web's inspector says each object is.
   A layer with open comments says how many ("1 comment on
   Text title"). The inspector's *Comments* section lists the selected
   object's comments and the document's orphaned ones ("Open comment: Too

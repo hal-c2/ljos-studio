@@ -109,7 +109,9 @@ const ready = new Promise((resolve) => (frameReady = resolve));
 addEventListener("message", ({ source, data }) => {
   if (source !== frame.contentWindow) return;
   if (data?.[READY]) return frameReady();
-  if (data?.[DRAWN] === VERSION) return pin();
+  // What the frame draws moved: the pins move with it, from the comments
+  // already read, as it may say so every display frame.
+  if (data?.[DRAWN] === VERSION) return pin(false);
   if (data?.[TAG] !== VERSION) return;
   waiting.get(data.id)?.(data.answer);
   waiting.delete(data.id);
@@ -236,18 +238,17 @@ place();
 // draws may have moved, never otherwise. --------------------------------------
 const pins = element("pins");
 let pinning = false;
-let pinAgain = false;
-async function pin() {
+// What a call made while pins were being drawn asks for next: null, nothing;
+// false, placing them again; true, reading the comments again first.
+let pinAgain = null;
+async function pin(relist = true) {
   if (pinning) {
-    pinAgain = true;
+    pinAgain = pinAgain || relist;
     return;
   }
   pinning = true;
   try {
-    do {
-      pinAgain = false;
-      await drawPins();
-    } while (pinAgain);
+    for (let list = relist; list !== null; list = pinAgain, pinAgain = null) await drawPins(list);
   } finally {
     pinning = false;
   }
@@ -268,9 +269,15 @@ async function placedOf(doc, comments) {
   }
   return found;
 }
-async function drawPins() {
+// The comments last read, and of which document.
+let listed = [];
+let listedOf = null;
+async function drawPins(relist) {
   const doc = element("entry").value;
-  const listed = doc && generation > 0 ? (await studio.call("review", { action: "list", doc })).ok?.comments ?? [] : [];
+  if (relist || doc !== listedOf) {
+    listedOf = doc;
+    listed = doc && generation > 0 ? (await studio.call("review", { action: "list", doc })).ok?.comments ?? [] : [];
+  }
   const comments = listed.filter((c) => !c.orphaned && c.source);
   const boxes = comments.length > 0 ? await placedOf(doc, comments) : new Map();
   Object.assign(pins.style, { left: `${frame.offsetLeft}px`, top: `${frame.offsetTop}px`, width: `${frame.offsetWidth}px`, height: `${frame.offsetHeight}px` });
@@ -299,7 +306,7 @@ async function drawPins() {
   }
   pins.replaceChildren(...made);
 }
-studio.watch(pin);
+studio.watch(() => pin(true));
 
 // `files`: what storage was given, for a check to read.
 Object.assign(window, { studio, files, shell: object, mounted: true });
