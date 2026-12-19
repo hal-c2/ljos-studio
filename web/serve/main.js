@@ -15,6 +15,7 @@ import { openStudio } from "./studio.js";
 import { serve } from "./Workspace.js";
 import { DRAWN, TAG, VERSION } from "./preview.js";
 import { entriesOf, keptEntry } from "./entries.js";
+import { pinnedTo } from "./pins.js";
 import Window from "./qml/Window.qml";
 import sample from "./sample.txt?raw";
 
@@ -97,9 +98,18 @@ let changes = 0;
 let storing = 0;
 // A shown file is being written or compiled: the pins wait for what it gives.
 const settling = () => !current && (busy || storing > 0);
+// From when the files go on past the frame's compile until one runs them, the
+// pins are out of date: they keep their buttons, so a focused one keeps the
+// focus, but show nothing and do nothing (index.html `#pins.stale`).
+function outOfDate() {
+  current = false;
+  const held = document.getElementById("pins");
+  held.classList.add("stale");
+  for (const button of held.children) button.setAttribute("aria-disabled", "true");
+}
 async function change(path, store) {
   if (!shown(path)) return store();
-  current = false;
+  outOfDate();
   changes += 1;
   storing += 1;
   try {
@@ -170,7 +180,7 @@ let busy = false;
 let again = false;
 let generation = 0;
 async function refresh() {
-  current = false;
+  outOfDate();
   if (busy) {
     again = true;
     return;
@@ -300,8 +310,7 @@ async function placedOf(doc, comments) {
   if (answer.answer !== "placed") return new Map();
   const found = new Map();
   for (const c of comments) {
-    const written = answer.objects.filter((o) => o.declared?.file === doc && o.declared.line === c.source.line);
-    const one = written.find((o) => o.declared.column === c.source.column) ?? written[0];
+    const one = pinnedTo(answer.objects, doc, c.source);
     if (one) found.set(c.id, one.window);
   }
   return found;
@@ -360,13 +369,17 @@ async function drawPins(relist) {
     const size = 22;
     button.style.left = `${Math.max(0, Math.min(frame.offsetWidth - size, box.x + box.width - size / 2 - beside * (size + 2)))}px`;
     button.style.top = `${Math.max(0, Math.min(frame.offsetHeight - size, box.y - size / 2))}px`;
-    button.onclick = () => studio.call("node_select", { doc, nodes: [{ node: c.node }] }, "person");
+    button.removeAttribute("aria-disabled");
+    // A pin pressed after the files went on may stand on another object now.
+    button.onclick = () => current && studio.call("node_select", { doc, nodes: [{ node: c.node }] }, "person");
   }
   for (const [id, button] of shownPins) {
     if (drawn.has(id)) continue;
     button.remove();
     shownPins.delete(id);
   }
+  // Every pin left stands where the frame's current compile placed it.
+  pins.classList.remove("stale");
 }
 studio.watch(() => pin(true));
 
