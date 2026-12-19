@@ -89,21 +89,39 @@ const shown = (path) => !path.startsWith(".studio/");
 // object is written there now, and a press select another. So no pins until
 // the frame runs what the comments are read against.
 let current = false;
+// The shown files' changes begun, and those still on their way to storage. A
+// compile that answers while one is on its way, or after one began, ran older
+// files than the comments are read against, so it is not current: the write's
+// own compile will say.
+let changes = 0;
+let storing = 0;
+// A shown file is being written or compiled: the pins wait for what it gives.
+const settling = () => !current && (busy || storing > 0);
+async function change(path, store) {
+  if (!shown(path)) return store();
+  current = false;
+  changes += 1;
+  storing += 1;
+  try {
+    await store();
+  } finally {
+    storing -= 1;
+  }
+  refresh();
+}
 const kept = {
   place: backend.place,
   load: backend.load,
-  async write(path, text) {
-    if (shown(path)) current = false;
-    await backend.write(path, text);
-    files.set(path, text);
-    if (shown(path)) refresh();
-  },
-  async remove(path) {
-    if (shown(path)) current = false;
-    await backend.remove(path);
-    files.delete(path);
-    if (shown(path)) refresh();
-  },
+  write: (path, text) =>
+    change(path, async () => {
+      await backend.write(path, text);
+      files.set(path, text);
+    }),
+  remove: (path) =>
+    change(path, async () => {
+      await backend.remove(path);
+      files.delete(path);
+    }),
 };
 
 const studio = await openStudio({ backend: kept, caps: "inspect,mutate,run" });
@@ -138,7 +156,9 @@ const ask = (request) =>
     frame.contentWindow.postMessage({ [TAG]: VERSION, id, request }, "*");
   });
 
-const entries = () => entriesOf(files.keys());
+// Only what the preview is shown can be its entry, so a write it is not
+// shown never leaves the entry it runs out of date.
+const entries = () => entriesOf([...files.keys()].filter(shown));
 const fillEntries = () => {
   const select = element("entry");
   const all = entries();
@@ -171,9 +191,10 @@ async function refresh() {
     const size = { width: Math.round(box.width), height: Math.round(box.height) };
     // An open lays the document out at this size, so it need not be asked again.
     told = wanted = JSON.stringify(size);
+    const seen = changes;
     const answer = await ask({
       call: "open",
-      files: Object.fromEntries(files),
+      files: Object.fromEntries([...files].filter(([path]) => shown(path))),
       entry,
       aliases: [],
       size,
@@ -183,8 +204,9 @@ async function refresh() {
     const failed = answer.answer !== "done";
     element("problem").textContent = failed ? (answer.message ?? JSON.stringify(answer)) : "";
     element("state").textContent = failed ? "Not updated" : `Up to date (${++generation})`;
-    // A write while it compiled is not in it: the next round says.
-    current = !failed && !again;
+    // A write while it compiled is not in it, nor one still on its way to
+    // storage: the next round, or the write's own refresh, says.
+    current = !failed && !again && seen === changes && storing === 0;
   } while (again);
   busy = false;
   pin();
@@ -291,14 +313,21 @@ let listedOf = null;
 // so one a person has focused keeps the focus as the frame redraws.
 const shownPins = new Map();
 async function drawPins(relist) {
+  // While a shown file is written or compiled, the pins stand as the last
+  // current compile placed them, the same buttons, so one a person focused
+  // keeps the focus through the edit; the compile's end draws them again.
+  // Only a compile that failed, the files gone on without it, takes them away.
+  if (settling()) return;
   const doc = element("entry").value;
   if (relist || doc !== listedOf) {
     listedOf = doc;
     listed = doc && generation > 0 ? (await studio.call("review", { action: "list", doc })).ok?.comments ?? [] : [];
+    if (settling()) return;
   }
   const comments = current ? listed.filter((c) => !c.orphaned && c.source) : [];
   const boxes = comments.length > 0 ? await placedOf(doc, comments) : new Map();
-  // The frame may have compiled other files while it was asked.
+  // The frame may have begun to compile other files while it was asked.
+  if (settling()) return;
   if (!current) boxes.clear();
   Object.assign(pins.style, { left: `${frame.offsetLeft}px`, top: `${frame.offsetTop}px`, width: `${frame.offsetWidth}px`, height: `${frame.offsetHeight}px` });
   const drawn = new Set();
