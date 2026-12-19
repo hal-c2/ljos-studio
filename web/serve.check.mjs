@@ -145,6 +145,20 @@ await widthTo(140, 150);
 await settled(4);
 if (shot) await page.screenshot({ path: shot });
 
+// A frame loaded again while the pins are being placed never answers what the
+// last one was asked: the pins do not wait for it, and the new frame is given
+// the project and placed on.
+const framed = await (await page.$("#frame")).contentFrame();
+await framed.evaluate(() =>
+  addEventListener("message", (e) => e.data?.request?.call === "placed" && e.stopImmediatePropagation(), true),
+);
+await page.evaluate(() => window.studio.call("review", { action: "add", doc: "Main.qml", node: { id: "card" }, text: "And its radius" }));
+await framed.evaluate(() => location.reload());
+const replaced = (await settled(5)) && (await pinnedAt(150 - 11));
+const pinCount = () => page.evaluate(() => document.querySelectorAll("#pins .pin").length);
+const both = await page.waitForFunction(() => document.querySelectorAll("#pins .pin").length === 2, null, { timeout: 10000 }).then(() => true, () => false);
+check("a frame loaded again while pins are placed is opened anew and pinned", replaced && both, { state: await state(), at: await pinAt(), pins: await pinCount() });
+
 // What does not compile leaves the last picture, and is said.
 await page.evaluate(async () => {
   const { text, generation } = window.studio.text("Main.qml");

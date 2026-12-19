@@ -23,8 +23,11 @@ servePreview({
   },
   compile: serverCompiler(),
 });
-// The page may be listening already, or may ask once it is (`main.js`).
+// The page may be listening already, or may ask once it is (`main.js`). It
+// is told which document says so, as one loaded in this one's place has
+// nothing it was asked and answers none of it.
+const which = `${Date.now()}-${Math.random()}`;
 addEventListener("message", ({ source, data }) => {
-  if (source === parent && data?.[READY]) parent.postMessage({ [READY]: true }, "*");
+  if (source === parent && data?.[READY]) parent.postMessage({ [READY]: which }, "*");
 });
-parent.postMessage({ [READY]: true }, "*");
+parent.postMessage({ [READY]: which }, "*");
