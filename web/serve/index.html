@@ -23,6 +23,8 @@
       #pins .pin { position: absolute; width: 22px; height: 22px; box-sizing: border-box; padding: 0; border-radius: 50%; border: 2px solid #fff; background: #2563eb; color: #fff; font: 600 11px/18px system-ui, sans-serif; text-align: center; cursor: pointer; pointer-events: auto; }
       #pins .pin.resolved { background: Canvas; color: CanvasText; border-color: #8888; }
       #pins .pin:focus-visible { outline: 2px solid #f59e0b; outline-offset: 1px; }
+      /* Out of date while the files compile: kept, so focus stays, but not shown or pressed. */
+      #pins.stale .pin { opacity: 0; pointer-events: none; }
     </style>
   </head>
   <body>

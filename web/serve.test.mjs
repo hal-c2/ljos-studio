@@ -5,6 +5,7 @@ import { test } from "node:test";
 
 import { compiledFirst, entryForQmlc, forQmlc, saidOf } from "./serve.mjs";
 import { entriesOf, firstEntry, keptEntry } from "./serve/entries.js";
+import { pinnedTo } from "./serve/pins.js";
 
 test("with no alias, qmlc is shown the project as it is", () => {
   const files = { "App/Media/qmldir": "module App.Media\n", "mocks/App/Media/qmldir": "module App.Media\n", "Parts/qmldir": "module Parts\n# block Card 1.0 Card.qml\n" };
@@ -102,4 +103,24 @@ test("the chosen entry stays chosen while the project still has it", () => {
 test("an entry a `.ljos` namesake replaced gives way to Main, not to the list's first", () => {
   assert.equal(keptEntry(entriesOf(["Card.qml", "Main.qml", "Main.ljos"]), "Main.qml"), "Main.ljos");
   assert.equal(keptEntry(entriesOf(["Card.qml"]), "Gone.qml"), "Card.qml");
+});
+
+test("a pin stands on the object written at its comment's line and column", () => {
+  const at = (line, column, window) => ({ declared: { file: "Main.qml", line, column }, window });
+  const objects = [at(3, 5, "first"), at(3, 17, "second"), at(4, 5, "below")];
+  assert.equal(pinnedTo(objects, "Main.qml", { line: 3, column: 17 })?.window, "second");
+  assert.equal(pinnedTo(objects, "Other.qml", { line: 3, column: 17 }), undefined);
+});
+
+test("a pin whose column matches no object on its line stands on none of them", () => {
+  const at = (line, column, window) => ({ declared: { file: "Main.qml", line, column }, window });
+  assert.equal(pinnedTo([at(3, 5, "first"), at(3, 17, "second")], "Main.qml", { line: 3, column: 9 }), undefined);
+  assert.equal(pinnedTo([at(3, 5, "only")], "Main.qml", { line: 3, column: 9 }), undefined);
+});
+
+test("where only the line is known, it must hold one object", () => {
+  const at = (line, column, window) => ({ declared: { file: "Main.qml", line, column }, window });
+  assert.equal(pinnedTo([at(3, 0, "only")], "Main.qml", { line: 3, column: 9 })?.window, "only");
+  assert.equal(pinnedTo([at(3, 5, "only")], "Main.qml", { line: 3, column: 0 })?.window, "only");
+  assert.equal(pinnedTo([at(3, 0, "first"), at(3, 0, "second")], "Main.qml", { line: 3, column: 9 }), undefined);
 });

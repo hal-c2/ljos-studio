@@ -118,10 +118,29 @@ const widthTo = (from, to) =>
 await page.evaluate(() => {
   window.pinned = document.querySelector('#pins [aria-label^="Open pin c1 on Rectangle card"]');
   window.pinned?.focus();
+  // What the pin was while its file was stored and compiled, seen as the
+  // pins were marked out of date, however short that is.
+  window.whileStale = null;
+  new MutationObserver(() => {
+    const pins = document.getElementById("pins");
+    if (!pins.classList.contains("stale") || window.whileStale) return;
+    window.whileStale = {
+      focused: document.activeElement === window.pinned,
+      opacity: getComputedStyle(window.pinned).opacity,
+      pressable: getComputedStyle(window.pinned).pointerEvents !== "none",
+      disabled: window.pinned.getAttribute("aria-disabled"),
+    };
+  }).observe(document.getElementById("pins"), { attributes: true, attributeFilter: ["class"] });
 });
 await widthTo(150, 140);
 const focusKept = () => page.evaluate(() => ({ same: document.activeElement === window.pinned, shown: window.pinned?.isConnected ?? false }));
 check("a focused pin keeps the focus as its object moves", (await settled(3)) && (await pinnedAt(140 - 11)) && (await focusKept()).same, { at: await pinAt(), focus: await focusKept() });
+const whileStale = await page.evaluate(() => window.whileStale);
+check(
+  "while its file compiles a pin keeps the focus but shows and does nothing",
+  whileStale?.focused && whileStale.opacity === "0" && !whileStale.pressable && whileStale.disabled === "true",
+  whileStale,
+);
 await widthTo(140, 150);
 await settled(4);
 if (shot) await page.screenshot({ path: shot });
