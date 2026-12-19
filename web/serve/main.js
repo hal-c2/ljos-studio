@@ -146,9 +146,24 @@ let next = 0;
 const waiting = new Map();
 let frameReady;
 const ready = new Promise((resolve) => (frameReady = resolve));
+// The document the frame runs: one says it is ready on load and when asked,
+// so a second word from it is no news, and a word from another is.
+let framed = null;
+function heard(which) {
+  if (framed !== null && which !== framed) {
+    // Loaded again (reloaded, say): what the last document was asked it never
+    // answers, and this one holds no project. Whoever asked moves on, so the
+    // pins do not wait behind a placing nobody does, and it is opened anew.
+    for (const answer of waiting.values()) answer({ answer: "gone", message: "The preview was loaded again" });
+    waiting.clear();
+    refresh();
+  }
+  framed = which;
+  frameReady();
+}
 addEventListener("message", ({ source, data }) => {
   if (source !== frame.contentWindow) return;
-  if (data?.[READY]) return frameReady();
+  if (data?.[READY]) return heard(data[READY]);
   // What the frame draws moved: the pins move with it, from the comments
   // already read, as it may say so every display frame.
   if (data?.[DRAWN] === VERSION) return pin(false);
