@@ -7,11 +7,12 @@
 const column = (at) => (at.column > 0 ? at.column : 0);
 
 export const pinnedTo = (objects, doc, source) => {
-  const written = objects.filter(
-    (o) =>
-      o.declared?.file === doc &&
-      o.declared.line === source.line &&
-      (column(o.declared) === 0 || column(source) === 0 || o.declared.column === source.column),
-  );
-  return written.length === 1 ? written[0] : undefined;
+  const onLine = objects.filter((o) => o.declared?.file === doc && o.declared.line === source.line);
+  const exact = column(source) > 0 ? onLine.filter((o) => o.declared.column === source.column) : [];
+  if (exact.length > 0) return exact.length === 1 ? exact[0] : undefined;
+  // Without a column on one side, the line is all there is to go by: it
+  // holds this one object, or the pin stands on none (an object written
+  // at another column is not this one either).
+  const [only, ...more] = onLine;
+  return more.length === 0 && only && (column(source) === 0 || column(only.declared) === 0) ? only : undefined;
 };
