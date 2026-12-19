@@ -422,6 +422,50 @@ mod tests {
         );
     }
 
+    /// A listing that finds the shared sidecar no longer reads (somebody
+    /// else broke it) fails, and the comments a page shows are gone with
+    /// it: the page is told once, and listing it again, still broken, is
+    /// not.
+    #[test]
+    fn a_listing_that_finds_the_sidecar_unreadable_is_told_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let face = face("inspect,mutate");
+        let added = face.call(
+            "review",
+            json!({"action": "add", "doc": "Main.qml", "node": {"id": "root"}, "text": "Too small"}),
+        );
+        assert!(added.get("ok").is_some(), "{added}");
+        for pending in face.take() {
+            face.stored(pending).unwrap();
+        }
+        face.store()
+            .stored(Pending {
+                path: studio_core::review::FILE.to_owned(),
+                text: Some("{ not json".to_owned()),
+            })
+            .unwrap();
+        let told = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&told);
+        face.watch(Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }));
+        let listed = face.call("review", json!({"action": "list", "doc": "Main.qml"}));
+        assert!(listed.get("ok").is_none(), "{listed}");
+        assert_eq!(
+            told.load(Ordering::SeqCst),
+            1,
+            "a sidecar that no longer reads was not told once"
+        );
+        let again = face.call("review", json!({"action": "list", "doc": "Main.qml"}));
+        assert!(again.get("ok").is_none(), "{again}");
+        assert_eq!(
+            told.load(Ordering::SeqCst),
+            1,
+            "listing the same broken sidecar again was told"
+        );
+    }
+
     /// A burst of writes within one second reloads a page once a display
     /// frame at 60 Hz (`host::CALLS_PER_SECOND`); the rest wait for a
     /// reading or the next second.
