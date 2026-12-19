@@ -124,3 +124,9 @@ test("where only the line is known, it must hold one object", () => {
   assert.equal(pinnedTo([at(3, 5, "only")], "Main.qml", { line: 3, column: 0 })?.window, "only");
   assert.equal(pinnedTo([at(3, 0, "first"), at(3, 0, "second")], "Main.qml", { line: 3, column: 9 }), undefined);
 });
+
+test("an object written without a column is not guessed among others on its line", () => {
+  const at = (line, column, window) => ({ declared: { file: "Main.qml", line, column }, window });
+  assert.equal(pinnedTo([at(3, 0, "first"), at(3, 5, "second")], "Main.qml", { line: 3, column: 9 }), undefined);
+  assert.equal(pinnedTo([at(3, 0, "first"), at(3, 5, "second")], "Main.qml", { line: 3, column: 5 })?.window, "second");
+});
