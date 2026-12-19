@@ -422,6 +422,61 @@ mod tests {
         );
     }
 
+    /// A call refused after it read in what somebody else wrote (a resolve
+    /// of a comment there is no such of, as a second Studio's reply comes
+    /// in) changed what the page shows all the same: it is told once.
+    #[test]
+    fn a_refused_call_that_reads_in_another_reply_is_told_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let face = face("inspect,mutate");
+        let added = face.call(
+            "review",
+            json!({"action": "add", "doc": "Main.qml", "node": {"id": "root"}, "text": "Too small"}),
+        );
+        assert!(added.get("ok").is_some(), "{added}");
+        for pending in face.take() {
+            face.stored(pending).unwrap();
+        }
+        let sidecar = studio_core::review::FILE;
+        let mut review: Value = serde_json::from_str(&face.store().files()[sidecar]).unwrap();
+        review["comments"][0]["thread"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"author": "Ada", "text": "Fixed in the other window", "at": 1}));
+        face.store()
+            .stored(Pending {
+                path: sidecar.to_owned(),
+                text: Some(review.to_string()),
+            })
+            .unwrap();
+        let told = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&told);
+        face.watch(Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }));
+        let refused = face.call("review", json!({"action": "resolve", "comment": "c9"}));
+        assert!(refused.get("ok").is_none(), "{refused}");
+        assert_eq!(
+            told.load(Ordering::SeqCst),
+            1,
+            "a reply read in by a refused call was not told once"
+        );
+        let again = face.call("review", json!({"action": "list", "doc": "Main.qml"}));
+        assert_eq!(
+            again["ok"]["comments"][0]["thread"]
+                .as_array()
+                .map(Vec::len),
+            Some(2),
+            "{again}"
+        );
+        assert_eq!(
+            told.load(Ordering::SeqCst),
+            1,
+            "listing what was read in already was told"
+        );
+    }
+
     /// A listing that finds the shared sidecar no longer reads (somebody
     /// else broke it) fails, and the comments a page shows are gone with
     /// it: the page is told once, and listing it again, still broken, is

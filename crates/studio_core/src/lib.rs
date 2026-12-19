@@ -573,10 +573,11 @@ pub struct Session {
     on_write: Vec<OnWrite>,
     /// The review comments, read from the sidecar when first needed.
     review: Option<review::Review>,
-    /// How often the comments read in from the sidecar differed from those
-    /// held: somebody else (a second Studio, a pull) changed them, and what
-    /// shows them is told, though reading them wrote nothing.
-    review_imports: u64,
+    /// How often the comments held changed with no write anybody asked for:
+    /// read in from a sidecar somebody else (a second Studio, a pull)
+    /// changed, or orphaned when first looked for. What shows them is told,
+    /// though nothing was asked to change.
+    review_news: u64,
     /// Documents an undo of their making took away, with the comments that
     /// were on their objects then: a redo makes the document again, and
     /// they go back on their objects.
@@ -652,7 +653,7 @@ impl Session {
             typed: None,
             on_write: Vec::new(),
             review: None,
-            review_imports: 0,
+            review_news: 0,
             unmade: BTreeMap::new(),
             logs: BTreeMap::new(),
             leases: Vec::new(),
@@ -3411,7 +3412,7 @@ impl Session {
     }
 
     /// Merges what the sidecar says `now` into the comments held, and
-    /// counts it as read in ([`Session::review_imports`]) where that
+    /// counts it as news ([`Session::review_news`]) where that
     /// changed them: whichever path read it, a refresh or a write that
     /// found the file changed under it.
     fn adopt(&mut self, now: review::Review) {
@@ -3419,7 +3420,7 @@ impl Session {
         let before = (held.comments.clone(), held.unreadable.clone());
         let merged = held.merged(now);
         if (&merged.comments, &merged.unreadable) != (&before.0, &before.1) {
-            self.review_imports += 1;
+            self.review_news += 1;
         }
         self.review = Some(merged);
     }
@@ -3479,6 +3480,9 @@ impl Session {
             }
         }
         if changed {
+            // What shows the comment shows it orphaned now, whether or not
+            // the sidecar takes it.
+            self.review_news += 1;
             self.save_derived();
         }
     }
@@ -3574,11 +3578,12 @@ impl Session {
         }
     }
 
-    /// How many times the comments read in from the sidecar were not those
-    /// held: a listing that reads in another's reply changed what a window
-    /// shows, one that reads the same changed nothing.
-    pub fn review_imports(&self) -> u64 {
-        self.review_imports
+    /// How many times the comments held changed with no write asked for:
+    /// a listing that reads in another's reply, or finds a comment's object
+    /// gone, changed what a window shows; one that reads the same changed
+    /// nothing.
+    pub fn review_news(&self) -> u64 {
+        self.review_news
     }
 
     /// The comments on `doc`'s objects, or on every document's, in the

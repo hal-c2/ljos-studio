@@ -734,23 +734,23 @@ impl StudioServer {
         // what a window shows without writing.
         // Listing the comments, with their boxes or without, changes
         // nothing, and a window that lists them after every change would
-        // otherwise be told to read again, and again. Unless it read in what
-        // somebody else changed (a second Studio's reply, or a sidecar that
-        // no longer reads, when the listing itself fails): the windows that
-        // show the comments are told, as nothing else tells them. A tell
-        // from before the read cannot stand for it, so it is told whatever
-        // else was; a listing that reads in nothing new tells nothing, so a
-        // window that lists when told stops.
+        // otherwise be told to read again, and again. Unless the session's
+        // comments changed with no write asked for (another Studio's reply
+        // read in, a sidecar that no longer reads, a comment found orphaned),
+        // in any call, one refused too (a resolve of a comment the read-in
+        // took away): the windows that show the comments are told, as
+        // nothing else tells them. A tell from before that cannot stand for
+        // it, so it is told whatever else was; a call that changed none of
+        // it tells nothing of it, so a window that lists when told stops.
         let lists = name == "review" && args["action"] == "list";
         let shown = SHOWN_WITHOUT_WRITING.contains(&name) && !lists;
-        let before = lists.then(|| lock(&self.studio).session.review_imports());
+        let news = lock(&self.studio).session.review_news();
         let out = self.telling(shown, || self.answer(name, ctx, args));
-        if let Some(imports) = before {
-            let studio = lock(&self.studio);
-            if studio.session.review_imports() != imports {
-                studio.watchers.tell();
-            }
+        let studio = lock(&self.studio);
+        if studio.session.review_news() != news {
+            studio.watchers.tell();
         }
+        drop(studio);
         out
     }
 
