@@ -1305,6 +1305,76 @@ fn a_comment_the_sidecar_did_not_take_is_not_made() {
     assert_eq!(after[0].comment.thread.len(), 1);
 }
 
+/// A store in which another writer changes the sidecar just before its
+/// `at`-th read from when it is armed: between a session's refresh and its
+/// write.
+struct Racing {
+    inner: MemStore,
+    armed: Arc<std::sync::Mutex<Option<(u32, String)>>>,
+}
+
+impl Store for Racing {
+    fn list(&self, extension: &str) -> Vec<String> {
+        self.inner.list(extension)
+    }
+    fn read(&self, path: &str) -> Result<String, StoreError> {
+        if path == review::FILE {
+            let mut armed = self.armed.lock().unwrap();
+            if let Some((at, other)) = armed.as_mut() {
+                *at -= 1;
+                if *at == 0 {
+                    self.inner.write(path, other)?;
+                    *armed = None;
+                }
+            }
+        }
+        self.inner.read(path)
+    }
+    fn write(&self, path: &str, text: &str) -> Result<(), StoreError> {
+        self.inner.write(path, text)
+    }
+    fn remove(&self, path: &str) -> Result<(), StoreError> {
+        self.inner.remove(path)
+    }
+    fn exists(&self, path: &str) -> bool {
+        self.inner.exists(path)
+    }
+    fn describe(&self) -> String {
+        self.inner.describe()
+    }
+}
+
+// A write that finds the sidecar changed since the refresh before it reads
+// the other's reply in as a refresh does, and counts it: a window shows the
+// comments again only when that count moves.
+#[test]
+fn a_reply_read_in_by_a_write_that_found_the_sidecar_changed_is_counted() {
+    let armed = Arc::new(std::sync::Mutex::new(None));
+    let mut session = Session::open(Box::new(Racing {
+        inner: MemStore::new([("Main.qml".to_owned(), MAIN.to_owned())]),
+        armed: armed.clone(),
+    }));
+    let root = Address::Id("root".into());
+    session
+        .comment_add("Main.qml", &root, "Too wide", None, 1)
+        .unwrap();
+    let mine = session.store().read(review::FILE).unwrap();
+    let mut other = Session::open(Box::new(MemStore::new([
+        ("Main.qml".to_owned(), MAIN.to_owned()),
+        (review::FILE.to_owned(), mine),
+    ])));
+    other.comment_reply("c1", "Narrowed it", None, 2).unwrap();
+    let theirs = other.store().read(review::FILE).unwrap();
+    let imports = session.review_imports();
+    // The refresh reads first and finds nothing new; the other writes before
+    // the write's own read.
+    *armed.lock().unwrap() = Some((2, theirs));
+    let _ = session.comment_resolve("c1", true, None);
+    assert_eq!(session.review_imports(), imports + 1);
+    let held = session.comments(None).unwrap();
+    assert_eq!(held[0].comment.thread.len(), 2, "{held:?}");
+}
+
 #[cfg(feature = "fs")]
 #[test]
 fn a_sidecar_that_is_not_text_is_never_written_over() {

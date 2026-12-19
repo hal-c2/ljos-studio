@@ -3402,17 +3402,26 @@ impl Session {
             return;
         }
         let on_disk = now.comments.clone();
-        let held = self.review.take().expect("just looked at");
+        self.adopt(now);
+        let merged = self.review();
+        let differs = merged.unreadable.is_none() && merged.comments != on_disk;
+        if differs {
+            self.save_derived();
+        }
+    }
+
+    /// Merges what the sidecar says `now` into the comments held, and
+    /// counts it as read in ([`Session::review_imports`]) where that
+    /// changed them: whichever path read it, a refresh or a write that
+    /// found the file changed under it.
+    fn adopt(&mut self, now: review::Review) {
+        let held = self.review.take().expect("adopted into a held review");
         let before = (held.comments.clone(), held.unreadable.clone());
         let merged = held.merged(now);
         if (&merged.comments, &merged.unreadable) != (&before.0, &before.1) {
             self.review_imports += 1;
         }
-        let differs = merged.unreadable.is_none() && merged.comments != on_disk;
         self.review = Some(merged);
-        if differs {
-            self.save_derived();
-        }
     }
 
     /// Writes down what follows from the design rather than what somebody
@@ -3543,8 +3552,7 @@ impl Session {
             return Err(Error::ReviewUnreadable(why.clone()));
         }
         if now.seen != review.seen {
-            let held = self.review.take().expect("just looked at");
-            self.review = Some(held.merged(now));
+            self.adopt(now);
             return Err(Error::ReviewChanged);
         }
         let text = review.to_text();
