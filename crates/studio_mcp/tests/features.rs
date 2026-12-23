@@ -76,6 +76,8 @@ struct StudioWorld {
     deck_written: Option<studio_mcp::export::DeckBeingWritten>,
     /// Another Studio's hold on the place it exports to.
     theirs: Option<studio_mcp::export::OutReserved>,
+    /// Another Studio in a process of its own, with a build under way.
+    builds: Option<OtherStudio>,
     /// Folders beside the workspace, by name: another place a person keeps
     /// a project.
     beside: HashMap<String, tempfile::TempDir>,
@@ -278,6 +280,7 @@ impl StudioWorld {
             building: None,
             deck_written: None,
             theirs: None,
+            builds: None,
             beside: HashMap::new(),
         }
     }
@@ -882,6 +885,134 @@ fn another_studio_exports(w: &mut StudioWorld, out: String) -> StepResult {
 #[when(regex = r"^that Studio stops$")]
 fn that_studio_stops(w: &mut StudioWorld) {
     w.theirs = None;
+}
+
+/// Names the project another Studio builds a site of: this runner started
+/// with it is that Studio (see [`other_studio`]).
+const OTHER_STUDIO: &str = "STUDIO_FEATURES_BUILDS";
+
+/// Another Studio on the project, in a process of its own so that it can be
+/// killed, and the builder it started. Neither outlives the scenario.
+struct OtherStudio {
+    studio: std::process::Child,
+    builder: Option<rustix::process::Pid>,
+}
+
+impl OtherStudio {
+    fn kill(&mut self) {
+        let _ = self.studio.kill();
+        let _ = self.studio.wait();
+    }
+
+    fn end_builder(&mut self) {
+        if let Some(pid) = self.builder.take() {
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+        }
+    }
+}
+
+impl Drop for OtherStudio {
+    fn drop(&mut self) {
+        self.kill();
+        self.end_builder();
+    }
+}
+
+/// What this runner does when started as another Studio: exports `entry` and
+/// builds its site, through the tool an agent calls.
+fn other_studio(project: &std::path::Path) {
+    let server = StudioServer::new(Studio::open(project).expect("the project opens"));
+    let caps = CapSet::of([Cap::Inspect, Cap::Mutate, Cap::Fs, Cap::Run]);
+    let entry = std::env::args().nth(1).expect("the entry to export");
+    let out = server.call(
+        "export",
+        &CallCtx::new(caps),
+        json!({
+            "entry": entry, "target": "web", "build": true,
+            "ljos_web": "standin", "qmlc": "standin/qmlc",
+        }),
+    );
+    // Only a builder that ended lets it answer, and none does by itself.
+    panic!("the build ended: {:?}", out.map(|reply| reply.structured));
+}
+
+/// Waits for `ready` to answer, for as long as a busy machine may take.
+fn wait_for<T>(what: &str, mut ready: impl FnMut() -> Result<T, String>) -> Result<T, String> {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        match ready() {
+            Ok(value) => return Ok(value),
+            Err(why) if std::time::Instant::now() > until => {
+                return Err(format!("{what}: {why}, after 30 s"));
+            }
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    }
+}
+
+#[given(regex = r#"^another Studio is building the site of "([^"]+)", its builder at work$"#)]
+fn another_studio_builds(w: &mut StudioWorld, entry: String) -> StepResult {
+    use std::os::unix::fs::PermissionsExt as _;
+    // The builder: it says who it is, reads nothing and does not end.
+    let node = w.state.path().join("working-node");
+    let said = w.state.path().join("builder");
+    let script = format!(
+        "#!/bin/sh\necho $$ > '{}'\nexec sleep 300\n",
+        said.display()
+    );
+    std::fs::write(&node, script).map_err(|e| e.to_string())?;
+    std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755))
+        .map_err(|e| e.to_string())?;
+    let studio = std::process::Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+        .arg(entry)
+        .env(OTHER_STUDIO, w.dir.path())
+        .env("NODE", &node)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let other = w.builds.insert(OtherStudio {
+        studio,
+        builder: None,
+    });
+    let pid = wait_for("the other Studio's builder did not start", || {
+        if let Ok(Some(status)) = other.studio.try_wait() {
+            return Err(format!("that Studio ended ({status})"));
+        }
+        let pid = std::fs::read_to_string(&said).map_err(|e| e.to_string())?;
+        pid.trim()
+            .parse()
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+            .ok_or_else(|| format!("it said `{pid}`"))
+    })?;
+    other.builder = Some(pid);
+    Ok(())
+}
+
+#[when(regex = r"^that Studio is killed$")]
+fn that_studio_is_killed(w: &mut StudioWorld) -> StepResult {
+    w.builds.as_mut().ok_or("no other Studio builds")?.kill();
+    Ok(())
+}
+
+// A killed process is gone a moment after the call that kills it answers,
+// and only the system then waits for it: its locks tell that it is.
+#[when(regex = r"^that Studio's builder ends$")]
+fn that_studios_builder_ends(w: &mut StudioWorld) -> StepResult {
+    let builds = w.builds.as_mut().ok_or("no other Studio builds")?;
+    builds.end_builder();
+    let held = w.dir.path().join(".studio");
+    let mut locks = vec![held.join("site-work.lock")];
+    for lock in std::fs::read_dir(held.join("exports")).map_err(|e| e.to_string())? {
+        locks.push(lock.map_err(|e| e.to_string())?.path());
+    }
+    for lock in locks {
+        wait_for("a lock outlived the builder", || {
+            let file = std::fs::File::open(&lock).map_err(|e| e.to_string())?;
+            file.try_lock()
+                .map_err(|e| format!("{}: {e}", lock.display()))
+        })?;
+    }
+    Ok(())
 }
 
 #[when(regex = r"^the build ends$")]
@@ -2162,6 +2293,9 @@ fn files_have_identical_bytes(w: &mut StudioWorld, a: String, b: String) -> Step
 }
 
 fn main() {
+    if let Some(project) = std::env::var_os(OTHER_STUDIO) {
+        return other_studio(project.as_ref());
+    }
     // What the scenarios see of a build's toolchain is the same on every
     // machine: NODE is a stand-in that is there and does not start, so no
     // build here runs and none turns on the host's node. The environment

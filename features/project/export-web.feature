@@ -1179,6 +1179,57 @@ Feature: A project is exported for ljos-web to build a site from
       And the file "build/web/ljos-site.json" does not exist
       And the file "build/.web.partial" does not exist
 
+    # Nothing a Studio does runs once it is killed, so what it started is what
+    # still holds its places: a builder may yet write there. This one ends
+    # only when it is told to, as one stuck in a long step does.
+    Scenario: A killed Studio's build holds its places until its builder ends
+      Given the studio tools are connected with the capabilities "inspect, mutate, fs, run"
+      And the file "standin/packages/runtime/package.json":
+        """
+        {}
+        """
+      And the file "standin/examples/web/node_modules/ljos-web/package.json":
+        """
+        {}
+        """
+      And the file "standin/examples/web/node_modules/solid-js/package.json":
+        """
+        {}
+        """
+      And the file "standin/examples/web/node_modules/vite/package.json":
+        """
+        {}
+        """
+      And the file "standin/examples/web/node_modules/@solidjs/web/package.json":
+        """
+        {}
+        """
+      And the file "standin/qmlc":
+        """
+        not run
+        """
+      And another Studio is building the site of "Shell.qml", its builder at work
+      When that Studio is killed
+      And the agent calls the tool "export" with:
+        """json
+        {"entry": "Shell.qml", "target": "web", "build": true, "ljos_web": "standin", "qmlc": "standin/qmlc"}
+        """
+      Then the agent is refused with "busy"
+      And the refusal's "/details/kind" is "export_running"
+      When the agent calls the tool "export" with:
+        """json
+        {"entry": "Shell.qml", "target": "web", "out": "build/other", "build": true, "ljos_web": "standin", "qmlc": "standin/qmlc"}
+        """
+      Then the agent is refused with "busy"
+      And the refusal's "/details/kind" is "build_running"
+      When that Studio's builder ends
+      And the agent calls the tool "export" with:
+        """json
+        {"entry": "Shell.qml", "target": "web", "build": true, "ljos_web": "standin", "qmlc": "standin/qmlc"}
+        """
+      Then the agent is refused with "not_actionable"
+      And the refusal's "/details/kind" is "build_failed"
+
     # The runner's NODE is a stand-in that does not start, so these builds
     # fail as one on any machine can after its bundle is written: the
     # refusal still says what the export wrote.
