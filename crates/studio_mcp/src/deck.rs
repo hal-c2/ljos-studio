@@ -1249,6 +1249,11 @@ pub(crate) mod native {
         Ok(out)
     }
 
+    /// How far the note's icon stays from the page's top and right edges.
+    const NOTE_INSET: f64 = 16.0;
+    /// The side of the square the note's icon is drawn in.
+    const NOTE_SIDE: f64 = 24.0;
+
     /// A closed note in the page's top right corner holding all of `notes`,
     /// as a viewer shows speaker notes: the text is UTF-16BE so any script
     /// survives, and no flag asks for it to be printed.
@@ -1261,10 +1266,10 @@ pub(crate) mod native {
         format!(
             "<< /Type /Annot /Subtype /Text /Name /Comment /Open false \
              /Rect [{:.0} {:.0} {:.0} {:.0}] /T (Speaker notes) /Contents <{hex}> >>",
-            page_w - 40.0,
-            page_h - 40.0,
-            page_w - 16.0,
-            page_h - 16.0,
+            page_w - NOTE_INSET - NOTE_SIDE,
+            page_h - NOTE_INSET - NOTE_SIDE,
+            page_w - NOTE_INSET,
+            page_h - NOTE_INSET,
         )
         .into_bytes()
     }
@@ -1350,7 +1355,8 @@ pub(crate) mod native {
     }
 
     /// The page's canvas, header bar, slide title and counter, as both
-    /// layouts draw them.
+    /// layouts draw them. The counter ends left of the note's icon, on a page
+    /// without notes too, so it stays put from page to page.
     fn pdf_page_header(
         s: &mut String,
         page_w: f64,
@@ -1377,7 +1383,8 @@ pub(crate) mod native {
             pdf_literal_string(&title_text)
         );
         let counter = format!("{} / {total}", slide.entry.index);
-        let counter_x = page_w - 28.0 - (counter.len() as f64 * 5.6);
+        let counter_right = page_w - NOTE_INSET - NOTE_SIDE - 8.0;
+        let counter_x = counter_right - helvetica_text_width(&counter, 10.0);
         let _ = writeln!(
             s,
             "BT /F1 10 Tf 0.443 0.443 0.478 rg {counter_x:.2} {:.2} Td {} Tj ET",
