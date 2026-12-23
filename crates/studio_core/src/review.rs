@@ -31,6 +31,11 @@ pub struct Comment {
     pub orphaned: bool,
     #[serde(default)]
     pub resolved: bool,
+    /// The documents whose critiques find what this pin says; it may be in
+    /// a component's file. None for a person's comment, and for a pin made
+    /// before pins said so.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub critiqued: Vec<String>,
     /// The comment first, then its replies, oldest first.
     pub thread: Vec<Note>,
 }
@@ -221,6 +226,7 @@ mod tests {
             },
             orphaned: false,
             resolved: false,
+            critiqued: vec!["Dialog.qml".to_owned()],
             thread: vec![Note {
                 author: None,
                 text: "Too small".to_owned(),
@@ -239,6 +245,7 @@ mod tests {
             "thread": [{"text": "Too small", "at": 1}]}]}"#;
         let mut review = Review::read(Some(text));
         assert!(!review.to_text().contains("last"));
+        assert!(!review.to_text().contains("critiqued"));
         assert!(review.remove("c1").is_some());
         assert!(review.remove("c1").is_none());
         let again = Review::read(Some(&review.to_text()));

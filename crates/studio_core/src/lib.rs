@@ -3385,6 +3385,11 @@ impl Session {
             if let Ok(doc) = self.canonical(&comment.doc) {
                 comment.doc = doc;
             }
+            for critiqued in &mut comment.critiqued {
+                if let Ok(doc) = self.canonical(critiqued) {
+                    *critiqued = doc;
+                }
+            }
         }
         review
     }
@@ -3635,9 +3640,24 @@ impl Session {
         author: Option<&str>,
         at: u64,
     ) -> Result<CommentView, Error> {
+        self.comment_pin(doc, address, text, author, None, at)
+    }
+
+    /// As [`Session::comment_add`], found by a critique of the document
+    /// `critiqued`, which need not be the one the object is written in.
+    pub fn comment_pin(
+        &mut self,
+        doc: &str,
+        address: &Address,
+        text: &str,
+        author: Option<&str>,
+        critiqued: Option<&str>,
+        at: u64,
+    ) -> Result<CommentView, Error> {
         let text = note_text(text)?;
         self.refresh_review();
         let doc = &self.canonical(doc)?;
+        let critiqued = critiqued.map(|d| self.canonical(d).unwrap_or_else(|_| d.to_owned()));
         self.sync(doc)?;
         self.look_up(doc);
         let (handle, node) = self.resolve_now(doc, address)?;
@@ -3652,6 +3672,7 @@ impl Session {
             anchor: anchor(&node),
             orphaned: false,
             resolved: false,
+            critiqued: critiqued.into_iter().collect(),
             thread: vec![Note {
                 author: author.map(str::to_owned),
                 text,
@@ -3711,6 +3732,25 @@ impl Session {
         self.change_comment(id, |c| {
             c.resolved = resolved;
             c.thread.extend(said);
+        })
+    }
+
+    /// Notes on the pin `id` whether a critique of the document `critiqued`
+    /// finds what it says.
+    pub fn comment_critiqued(
+        &mut self,
+        id: &str,
+        critiqued: &str,
+        found: bool,
+    ) -> Result<CommentView, Error> {
+        let critiqued = self
+            .canonical(critiqued)
+            .unwrap_or_else(|_| critiqued.to_owned());
+        self.change_comment(id, |c| {
+            c.critiqued.retain(|d| *d != critiqued);
+            if found {
+                c.critiqued.push(critiqued);
+            }
         })
     }
 

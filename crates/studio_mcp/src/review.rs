@@ -120,6 +120,9 @@ struct CommentOut {
     /// The object was taken out; the comment is kept.
     orphaned: bool,
     resolved: bool,
+    /// The documents whose critiques find what a pin says.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    critiqued: Vec<String>,
     /// The comment, then its replies.
     thread: Vec<NoteOut>,
 }
@@ -141,6 +144,7 @@ impl From<CommentView> for CommentOut {
             placed: None,
             orphaned: c.orphaned,
             resolved: c.resolved,
+            critiqued: c.critiqued,
             thread: c
                 .thread
                 .into_iter()
@@ -324,10 +328,12 @@ struct CritiqueOut {
     dimensions: Vec<ScoreOut>,
     /// Pins made for what this critique found.
     filed: usize,
-    /// What it found that an open pin of its own already says.
+    /// What it found that an open pin of a critique already says.
     kept: usize,
-    /// Its own open pins it no longer finds, resolved: none when the audit
-    /// left findings out, as a pin's may be among them.
+    /// Open pins of this document's critiques it no longer finds, resolved,
+    /// in whatever file they are; one another document's critique finds too
+    /// stays open. None when the audit left findings out, as a pin's may be
+    /// among them.
     resolved: usize,
     /// Findings on no object of the project (made in Rust, or about motion,
     /// words or the app's health): in the problems, not pinned.
@@ -336,7 +342,8 @@ struct CritiqueOut {
 
 /// Runs Ljós's design audit on the preview of `doc` in every look and files
 /// what it found on the objects written there, as comments by
-/// [`CRITIC`]; resolves its own open pins it no longer finds there.
+/// [`CRITIC`]; resolves the open pins of `doc`'s critiques it no longer
+/// finds, in whatever file they are.
 fn critique(
     studio: &mut Studio,
     doc: &str,
@@ -400,64 +407,87 @@ fn critique(
         .store()
         .resolved(doc)
         .unwrap_or_else(|_| doc.to_owned());
+    // Every critique's open pins, in whatever file: what this one mends may
+    // be in a component it finds nothing more in.
+    let open: Vec<CommentView> = session
+        .comments(None)
+        .map_err(error)?
+        .into_iter()
+        .filter(|c| {
+            !c.comment.resolved
+                && c.comment.thread.first().and_then(|n| n.author.as_deref()) == Some(CRITIC)
+        })
+        .collect();
+    let (mut filed, mut kept, mut resolved) = (0, 0, 0);
+    let mut pins: Vec<String> = Vec::new();
+    for (file, node, code, text) in &wanted {
+        let said = open.iter().find(|c| {
+            c.comment.doc == *file
+                && c.node.as_deref() == Some(node)
+                && c.comment.thread.first().and_then(|n| pinned_code(&n.text))
+                    == Some(code.as_str())
+        });
+        match said {
+            Some(c) => {
+                if !c.comment.critiqued.contains(&canonical) {
+                    session
+                        .comment_critiqued(&c.comment.id, &canonical, true)
+                        .map_err(error)?;
+                }
+                kept += 1;
+                pins.push(c.comment.id.clone());
+            }
+            None => {
+                let made = session
+                    .comment_pin(
+                        file,
+                        &Address::Node(node.clone()),
+                        text,
+                        Some(CRITIC),
+                        Some(&canonical),
+                        at,
+                    )
+                    .map_err(error)?;
+                filed += 1;
+                pins.push(made.comment.id);
+            }
+        }
+    }
+    // An audit that left findings out may still find what an open pin says
+    // among them: only a whole one says a pin was mended.
+    let whole = audit.left_out == 0;
+    for CommentView { comment: c, .. } in &open {
+        // A pin made before pins named their document says only where it is.
+        let of_doc = match c.critiqued.as_slice() {
+            [] => c.doc == canonical,
+            critiqued => critiqued.contains(&canonical),
+        };
+        if !whole || !of_doc || pins.contains(&c.id) {
+            continue;
+        }
+        if c.critiqued.len() > 1 {
+            session
+                .comment_critiqued(&c.id, &canonical, false)
+                .map_err(error)?;
+            continue;
+        }
+        session
+            .comment_resolve(
+                &c.id,
+                true,
+                Some(Note {
+                    author: Some(CRITIC.to_owned()),
+                    text: "The critique no longer finds this.".to_owned(),
+                    at,
+                }),
+            )
+            .map_err(error)?;
+        resolved += 1;
+    }
     let mut docs: Vec<String> = vec![canonical];
     for (file, ..) in &wanted {
         if !docs.contains(file) {
             docs.push(file.clone());
-        }
-    }
-    let ours = |c: &CommentView| {
-        !c.comment.resolved
-            && c.comment.thread.first().and_then(|n| n.author.as_deref()) == Some(CRITIC)
-    };
-    let (mut filed, mut kept, mut resolved) = (0, 0, 0);
-    let mut pins: Vec<String> = Vec::new();
-    for d in &docs {
-        let open: Vec<CommentView> = session
-            .comments(Some(d))
-            .map_err(error)?
-            .into_iter()
-            .filter(ours)
-            .collect();
-        for (file, node, code, text) in wanted.iter().filter(|w| w.0 == *d) {
-            let said = open.iter().find(|c| {
-                c.node.as_deref() == Some(node)
-                    && c.comment.thread.first().and_then(|n| pinned_code(&n.text))
-                        == Some(code.as_str())
-            });
-            match said {
-                Some(c) => {
-                    kept += 1;
-                    pins.push(c.comment.id.clone());
-                }
-                None => {
-                    let made = session
-                        .comment_add(file, &Address::Node(node.clone()), text, Some(CRITIC), at)
-                        .map_err(error)?;
-                    filed += 1;
-                    pins.push(made.comment.id);
-                }
-            }
-        }
-        // An audit that left findings out may still find what an open pin
-        // says among them: only a whole one says a pin was mended.
-        let whole = audit.left_out == 0;
-        for c in open
-            .iter()
-            .filter(|c| whole && !pins.contains(&c.comment.id))
-        {
-            session
-                .comment_resolve(
-                    &c.comment.id,
-                    true,
-                    Some(Note {
-                        author: Some(CRITIC.to_owned()),
-                        text: "The critique no longer finds this.".to_owned(),
-                        at,
-                    }),
-                )
-                .map_err(error)?;
-            resolved += 1;
         }
     }
     let mut comments = Vec::new();

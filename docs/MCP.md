@@ -1137,11 +1137,14 @@ out), `filed`, `kept`, `resolved` and `unpinned`, and `comments`, its open
 pins. Each finding on an object of the project is pinned on that object,
 as a comment by `critique` that says its rule first (`[a11y-target-size]
 …`), what was measured, the looks it shows in and what to write instead.
-The next critique keeps a pin of its own that still holds (`kept`), files
-only what is new and resolves its own open pins it no longer finds, in
-`doc` and in each file it pins in, saying so in the thread; an audit that
-left findings out (its `leftOut`) resolves none, as what a pin says may be
-among them. A critique
+A pin's `critiqued` names the documents whose critiques find it, as an
+object may be written in a component many documents use. The next critique
+of `doc` keeps a pin that still holds (`kept`), files only what is new and
+resolves the open pins of `doc` it no longer finds, whatever file they are
+in, saying so in the thread. A pin another document's critique finds too
+only loses `doc` from its `critiqued`, and one of other documents alone is
+left as it is. An audit that left findings out (its `leftOut`) resolves
+none, as what a pin says may be among them. A critique
 needs `mutate`; it changes no document. Without a preview of `doc` it is
 refused `not_actionable` (`no_preview`), and while that preview's last
 reload failed (`preview_behind`): the audit's lines are of older text, and
@@ -1162,6 +1165,15 @@ placed in the session's they would pin other objects.
 - DECISION (#42): a pin is the critique's own when its thread starts with
   `critique`; one rule on one object is one pin, however many looks it
   shows in. A person's comment is never resolved by a critique.
+- DECISION (#86): what two documents' critiques find on one object is one
+  pin of both, not two pins that say the same, and it is open until
+  neither finds it.
+- DECISION (#86): a pin made before `critiqued` was recorded is taken as of
+  the file it is in. A critique that finds it again puts its document on it;
+  otherwise only a critique of that file, or a person, resolves it: whose
+  it was cannot be told, and a pin left open is seen where one wrongly
+  resolved is not. The sidecar stays at version 1, as an earlier Studio
+  that drops the field leaves such a pin and loses nothing else.
 
 ## Phase 3 / M1: as built
 
