@@ -2080,14 +2080,15 @@ fn lock_name(place: &Path) -> String {
 /// Each place is held by a lock on its own file, taken alone, and each
 /// place above it below `build/` is shared: two exports to `build/a/x` and
 /// `build/a/y` go on together, while one to `build/a` waits for both. A
-/// lock, not a pid, says a hold lives: a killed Studio's goes with it, and
-/// the file it leaves is taken by the next export there. A lock is held per
-/// open file, so a second export in this process meets the hold as one in
-/// another process does.
+/// lock, not a pid, says a hold lives: a killed Studio's goes with it, or
+/// with the site builder it started, which may yet write there, and the file
+/// it leaves is taken by the next export there. A lock is held per open
+/// file, so a second export in this process meets the hold as one in another
+/// process does.
 #[doc(hidden)]
 pub struct OutReserved {
-    // Held for their locks alone: dropping one lets go of its place.
-    _locks: Vec<std::fs::File>,
+    // Dropping one lets go of its place.
+    locks: Vec<crate::harness::OwnLock>,
 }
 
 impl OutReserved {
@@ -2128,7 +2129,7 @@ impl OutReserved {
                 file.try_lock_shared()
             };
             match taken {
-                Ok(()) => held.push(file),
+                Ok(()) => held.push(crate::harness::OwnLock::new(file)),
                 Err(std::fs::TryLockError::WouldBlock) => {
                     let out = outs.first().map(|o| o.display().to_string());
                     return Err(export_running(&out.unwrap_or_default()));
@@ -2141,7 +2142,7 @@ impl OutReserved {
                 Err(std::fs::TryLockError::Error(e)) => return Err(io(&root.join(&name), &e)),
             }
         }
-        Ok(Self { _locks: held })
+        Ok(Self { locks: held })
     }
 }
 
@@ -2365,7 +2366,7 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
     }
     // The places this export writes, held across Studios from before the
     // write until the site is built; a dry run writes nothing, so holds none.
-    let mut _reserved = None;
+    let mut reserved = None;
     let copied = if a.dry_run {
         // What the write would refuse, the dry run says first.
         may_replace(&root, &root.join(&out))?;
@@ -2391,7 +2392,7 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
         } else {
             &[Path::new(&out)]
         };
-        _reserved = Some(OutReserved::hold(&root, places)?);
+        reserved = Some(OutReserved::hold(&root, places)?);
         // A page goes into the project only for an export that may be
         // written; `write` asks again just before it replaces anything.
         may_replace(&root, &bundle)?;
@@ -2457,6 +2458,7 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
     // it, only the bundle and the site, from before anyone else can export.
     let _held = (a.build && !a.dry_run).then(|| BeingBuilt::hold(root.join(&out)));
     drop(studio);
+    let places = reserved.as_ref().map_or(&[][..], |r| &r.locks);
     let build = match tools {
         None => None,
         Some(lookup) if a.dry_run => Some(match lookup {
@@ -2467,7 +2469,7 @@ fn export(studio: &Mutex<Studio>, ctx: &CallCtx, a: ExportArgs) -> Result<Export
             },
         }),
         Some(Ok(tools)) => Some(
-            build_site(&root, &out, &tools, a.open.unwrap_or(false)).map_err(|e| {
+            build_site(&root, &out, &tools, a.open.unwrap_or(false), places).map_err(|e| {
                 // The bundle was written all the same: say so, as an
                 // export that was not built would.
                 let export = ExportOut {
@@ -2944,12 +2946,24 @@ fn found(tools: &Tools) -> BuildOut {
 }
 
 #[cfg(feature = "native")]
-fn build_site(root: &Path, out: &str, tools: &Tools, open: bool) -> Result<BuildOut, SurfaceError> {
-    crate::site_build::build(root, out, tools, open)
+fn build_site(
+    root: &Path,
+    out: &str,
+    tools: &Tools,
+    open: bool,
+    places: &[crate::harness::OwnLock],
+) -> Result<BuildOut, SurfaceError> {
+    crate::site_build::build(root, out, tools, open, places)
 }
 
 #[cfg(not(feature = "native"))]
-fn build_site(_: &Path, _: &str, tools: &Tools, _: bool) -> Result<BuildOut, SurfaceError> {
+fn build_site(
+    _: &Path,
+    _: &str,
+    tools: &Tools,
+    _: bool,
+    _: &[crate::harness::OwnLock],
+) -> Result<BuildOut, SurfaceError> {
     match *tools {}
 }
 

@@ -29,7 +29,10 @@ use ljos_design::module;
 use ljos_mcp_core::{ErrorCode, SurfaceError};
 use serde_json::json;
 
-use crate::export::{BuildOut, BuildStep, SITE_WORK};
+use crate::{
+    export::{BuildOut, BuildStep, SITE_WORK},
+    harness::OwnLock,
+};
 
 /// What a build runs: an ljos-web checkout whose packages are installed,
 /// its compiler and node.
@@ -252,7 +255,7 @@ const WORK_LOCK: &str = ".studio/site-work.lock";
 /// it, which [`BUILDING`] cannot see: refused `busy` (`build_running`)
 /// while one builds there, never waited for, as an export's places are not.
 /// None where the file system cannot lock: nothing is held, as before.
-fn hold_work(root: &Path) -> Result<Option<fs::File>, SurfaceError> {
+fn hold_work(root: &Path) -> Result<Option<OwnLock>, SurfaceError> {
     let real = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let Some(file) = crate::harness::sidecar_lock(&real, WORK_LOCK) else {
         return Err(SurfaceError::new(
@@ -261,7 +264,7 @@ fn hold_work(root: &Path) -> Result<Option<fs::File>, SurfaceError> {
         ));
     };
     match file.try_lock() {
-        Ok(()) => Ok(Some(file)),
+        Ok(()) => Ok(Some(OwnLock::new(file))),
         Err(fs::TryLockError::WouldBlock) => Err(SurfaceError::new(
             ErrorCode::Busy,
             "another Studio on the project is building a site: build again when it is done",
@@ -303,14 +306,19 @@ fn failed(
 const BUILD_DEADLINE: Duration = Duration::from_secs(15 * 60);
 
 /// Builds the export at `out` (below the project's `build/`) into
-/// `<out>-site`, serves it, and opens it when asked.
-pub fn build(
+/// `<out>-site`, serves it, and opens it when asked. `places` are the locks
+/// the export holds on where it writes.
+///
+/// A builder ends with the Studio that started it, killed or not, and until
+/// it has, what it writes to stays held.
+pub(crate) fn build(
     root: &Path,
     out: &str,
     tools: &Toolchain,
     open: bool,
+    places: &[OwnLock],
 ) -> Result<BuildOut, SurfaceError> {
-    build_within(root, out, tools, open, BUILD_DEADLINE)
+    build_within(root, out, tools, open, places, BUILD_DEADLINE)
 }
 
 /// [`build`], stopped when it takes longer than `deadline`.
@@ -319,10 +327,11 @@ fn build_within(
     out: &str,
     tools: &Toolchain,
     open: bool,
+    places: &[OwnLock],
     deadline: Duration,
 ) -> Result<BuildOut, SurfaceError> {
     let _one = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
-    let _work = hold_work(root)?;
+    let work_held = hold_work(root)?;
     let site = format!("{out}{}", crate::export::SITE_SUFFIX);
     let work = root.join(SITE_WORK);
     let log = work.join("build.log");
@@ -345,9 +354,10 @@ fn build_within(
         .arg(work.join("build.mjs"))
         .arg(root.join(out))
         .arg(root.join(&site))
+        .arg("--quit-with-stdin")
         .current_dir(&work)
         .env("QMLC", &tools.qmlc)
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(log_file);
     let types = tools.ljos_web.join("crates/ljos_web/types.txt");
@@ -357,9 +367,22 @@ fn build_within(
     // A group of its own, so what it starts is stopped with it.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    // The builder has the locks too: a Studio that is killed lets go of
+    // none, and the next build waits for the builder it left behind.
+    #[cfg(unix)]
+    let lent = crate::harness::lent(places.iter().chain(&work_held))
+        .map_err(|e| failed(setup, e.to_string(), Some(&log), &[]))?;
+    #[cfg(not(unix))]
+    let _ = (places, &work_held);
     let mut child = command
         .spawn()
         .map_err(|e| failed(setup, format!("node did not start: {e}"), Some(&log), &[]))?;
+    #[cfg(unix)]
+    drop(lent);
+    // Open for as long as the build is waited for: it closes when Studio is
+    // killed, on any system, and the builder ends itself (build.mjs). Taken
+    // here, as waiting for a child closes its input first.
+    let _alive = child.stdin.take();
     let said = BufReader::new(child.stdout.take().expect("piped"));
     let pid = child.id();
     // Waited for on a thread of its own, so a builder that closes its
@@ -1004,7 +1027,7 @@ mod tests {
             let link = root.path().join(&at);
             fs::create_dir_all(link.parent().unwrap()).unwrap();
             std::os::unix::fs::symlink(theirs.path(), &link).unwrap();
-            let Err(refused) = build(root.path(), "build/web", &tools, false) else {
+            let Err(refused) = build(root.path(), "build/web", &tools, false, &[]) else {
                 panic!("built through the link at {}", at.display());
             };
             assert_eq!(refused.code, ErrorCode::PathDenied, "{}", at.display());
@@ -1160,11 +1183,11 @@ mod tests {
             qmlc: root.join("none"),
             node: root.join("none"),
         };
-        let refused = build(&root, "build/web", &tools, false).err().unwrap();
+        let refused = build(&root, "build/web", &tools, false, &[]).err().unwrap();
         assert_eq!(refused.code, ErrorCode::Busy);
         assert_eq!(refused.details.unwrap()["kind"], "build_running");
         drop(theirs);
-        let failed = build(&root, "build/web", &tools, false).err().unwrap();
+        let failed = build(&root, "build/web", &tools, false, &[]).err().unwrap();
         assert_eq!(failed.details.unwrap()["kind"], "build_failed");
     }
 
@@ -1180,7 +1203,7 @@ mod tests {
             qmlc: root.path().join("none"),
             node: root.path().join("none"),
         };
-        let refused = build(root.path(), "build/web", &tools, false)
+        let refused = build(root.path(), "build/web", &tools, false, &[])
             .err()
             .expect("the build was refused");
         let details = refused.details.unwrap();
@@ -1210,6 +1233,7 @@ mod tests {
                     "build/web",
                     &tools,
                     false,
+                    &[],
                     Duration::from_secs(1),
                 ));
             });
@@ -1224,6 +1248,34 @@ mod tests {
                 details["why"].as_str().unwrap().contains("longer than"),
                 "{details}"
             );
+        }
+    }
+
+    // The builder has this build's locks, and hands them on to what it
+    // starts: a build that is done lets go all the same.
+    #[cfg(unix)]
+    #[test]
+    fn what_a_builder_leaves_running_holds_no_place() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let node = root.join("node");
+        fs::write(
+            &node,
+            "#!/bin/sh\nsleep 5 >&- 2>&- &\necho fail stopped\nexit 1\n",
+        )
+        .unwrap();
+        fs::set_permissions(&node, fs::Permissions::from_mode(0o755)).unwrap();
+        let tools = ljos_web(&root, node);
+        fs::create_dir_all(root.join("build/web")).unwrap();
+        for _ in 0..2 {
+            let place = crate::harness::sidecar_lock(&root, ".studio/exports/web.lock").unwrap();
+            place.try_lock().expect("the build before let go");
+            let places = [OwnLock::new(place)];
+            let refused = build(&root, "build/web", &tools, false, &places)
+                .err()
+                .expect("the builder failed");
+            assert_eq!(refused.details.unwrap()["why"], "stopped");
         }
     }
 
@@ -1247,6 +1299,7 @@ mod tests {
                 "build/web",
                 &tools,
                 false,
+                &[],
                 Duration::from_secs(1),
             ));
         });

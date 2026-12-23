@@ -5,7 +5,11 @@
 // of its own and runs it there, so a person who installed Studio needs no
 // checkout of it; `mise run export:web:build` runs the same files.
 //
-//   node build.mjs BUNDLE OUT
+//   node build.mjs BUNDLE OUT [--quit-with-stdin]
+//
+// With `--quit-with-stdin` it ends, with all it started, once its input
+// closes. Studio holds that input, so a builder never outlives a Studio that
+// was killed and could stop nothing itself.
 //
 // A project whose `ljos-page.json` names routes is a site of several
 // pages: each route's document is prerendered at its own directory
@@ -24,9 +28,10 @@ import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { Worker } from "node:worker_threads";
 
 const here = import.meta.dirname;
-const [bundleArg, outArg] = process.argv.slice(2);
+const [bundleArg, outArg, quits] = process.argv.slice(2);
 const step = (what) => console.log(`step ${what}`);
 const fail = (what, detail) => {
   if (detail) console.error(detail);
@@ -36,6 +41,37 @@ const fail = (what, detail) => {
 if (!bundleArg || !outArg) fail("build.mjs needs the export's directory and where the site goes");
 const bundle = resolve(bundleArg);
 const out = resolve(outArg);
+
+// What the build is at, seen from both threads: working, putting the site in
+// place, or being ended.
+const WORKING = 0;
+const PLACING = 1;
+const ENDING = 2;
+const stage = new Int32Array(new SharedArrayBuffer(4));
+if (quits === "--quit-with-stdin") {
+  // On a thread of its own: a step can keep this one busy for minutes. A
+  // build putting its site in place is let finish, which takes a moment, but
+  // not for ever: a disk that hangs would keep the project's places held.
+  const watch = `
+    const { Socket } = require("node:net");
+    const stage = require("node:worker_threads").workerData;
+    const end = () => {
+      try {
+        // Its group, which Studio gave it, with the programs it started.
+        process.kill(-process.pid, "SIGKILL");
+      } catch {
+        process.kill(process.pid, "SIGKILL");
+      }
+    };
+    const closed = () => {
+      if (Atomics.compareExchange(stage, 0, ${WORKING}, ${ENDING}) === ${PLACING}) setTimeout(end, 5000);
+      else end();
+    };
+    new Socket({ fd: 0, writable: false }).on("error", () => {}).on("close", closed).resume();
+  `;
+  // Not a reason to stay: a build that is done ends as it did without it.
+  new Worker(watch, { eval: true, workerData: stage }).unref();
+}
 // A site this builder wrote lists what it wrote; anything else there, and
 // what was changed since, is somebody's.
 const STAMP = ".ljos-site-build";
@@ -284,6 +320,7 @@ mkdirSync(dirname(out), { recursive: true });
 // here, with the old site where it was. Its directory, like the one the
 // old site is set aside in, is made for it: any name chosen here could be
 // a directory of the person's.
+if (Atomics.compareExchange(stage, 0, WORKING, PLACING) === ENDING) Atomics.wait(stage, 0, ENDING);
 let next;
 let ready;
 try {

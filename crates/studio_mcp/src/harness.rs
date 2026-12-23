@@ -148,6 +148,40 @@ pub(crate) fn sidecar_lock(root: &Path, name: &str) -> Option<File> {
     plain(&path)
 }
 
+/// A lock taken on a file that may be lent to a program started here
+/// ([`lent`]). It is let go of when this drops, whoever still has the file
+/// open; when this process is killed nothing drops, and the lock lives on
+/// with the program it was lent to.
+#[derive(Debug)]
+pub(crate) struct OwnLock(File);
+
+impl OwnLock {
+    /// `file`, which this process has just locked.
+    pub fn new(file: File) -> Self {
+        Self(file)
+    }
+}
+
+impl Drop for OwnLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+/// `locks` again, as files a program started while they are open has too: a
+/// lock is held per open file, so it lasts until the last of them closes it.
+#[cfg(all(feature = "native", unix))]
+pub(crate) fn lent<'a>(
+    locks: impl IntoIterator<Item = &'a OwnLock>,
+) -> std::io::Result<Vec<std::os::fd::OwnedFd>> {
+    // A file std opens closes in the programs it starts; a plain `dup` does
+    // not.
+    locks
+        .into_iter()
+        .map(|lock| Ok(rustix::io::dup(&lock.0)?))
+        .collect()
+}
+
 /// Opens the plain file at `path` to read, never what a link there leads
 /// to: whoever else writes to the project could plant one leading out of
 /// it. Looked at before the open, so no link is followed into a pipe that
