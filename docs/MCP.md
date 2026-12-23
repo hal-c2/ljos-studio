@@ -1052,7 +1052,8 @@ which replacing the bundle would remove, in a dry run too.
   the base slide is the base state, with every `when:` switched off.
   `notes` (default `true`) attaches deterministic speaker notes from state
   changes, prototype flows, and open review comments; a PDF page's footer
-  previews them and a note annotation on the page holds them whole.
+  previews them and a note annotation in the page's top right corner, beside
+  the page counter, holds them whole.
   `layout` (`pdf`, default `"slides"`) lays a PDF out as slides or as a
   `"handout"`: each page shows its slide in a column a little over half the
   page wide and its notes beside it, as many lines as the column holds (the
