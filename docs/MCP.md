@@ -970,6 +970,16 @@ each accented letter spelt one way, NFC, as a disk that ignores case or
 spelling reads them), so a Studio that stops or is killed lets go of it. A site build also holds `.studio/site-work.lock`,
 since every build of the project works in `build/.site-work`: a build
 while another Studio's runs is refused `busy` (`build_running`).
+A builder ends with its Studio: it ends itself, with the programs it
+started, when its input closes, which Studio holds open and which a kill
+closes on every system. One that is putting its site in place finishes
+that first, for 5 s at most. Until it is gone, a killed Studio's build
+still holds its places: a build or an export there is refused as above.
+DECISION (#83): the builder ends itself and has the locks too (on Linux and
+macOS, as open files it inherits), rather than either alone: a builder that
+cannot end, on a disk that hangs say, is still one no build starts beside.
+DECISION (#83): the input, not Linux's `PR_SET_PDEATHSIG`, since macOS has
+no such signal.
 DECISION (#47): a lock, not a pid file: nothing goes stale. On a file
 system that cannot lock, nothing is held across Studios, as before.
 DECISION (#47): lock files lie side by side rather than in folders shaped

@@ -170,7 +170,7 @@ view itself loses work.
   the child a way to notice its parent is gone: a pipe on its stdin (now
   `Stdio::null()`) that Ljós watches. Owner: Studio, `studio_preview`
   (`NativeHost::start`); Ljós, request 4.
-- **Fixed** (575f69f): SIGTERM and SIGINT close the preview within 2 s. Remains: SIGKILL, which only the child can notice (Ljós request 4).
+- **Fixed** (575f69f): SIGTERM and SIGINT close the preview within 2 s. SIGKILL too, since `ljos run --headless` ends with the program that started it (Ljós request 4).
 
 #### D10. Undo in the code view is one keystroke at a time
 
