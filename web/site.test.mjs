@@ -3,20 +3,30 @@
 // rules, and need no ljos-web. Run by `mise run web:serve:test`.
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const VITE = `
+import { spawn } from "node:child_process";
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 export async function build({ root, build: { outDir } }) {
   if (process.env.STANDIN_FAIL) {
     const summary = "\\x1b[31mBuild failed with 1 error:\\n\\n[plugin ljos-web]\\x1b[39m";
     throw Object.assign(new Error(summary), { errors: [{ message: process.env.STANDIN_FAIL }] });
+  }
+  if (process.env.STANDIN_STUCK) {
+    // Starts a program that holds the builder's output open, and never
+    // gives the thread back.
+    spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: ["ignore", "inherit", "ignore"] });
+    console.log("stuck");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
   }
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(join(outDir, "assets"), { recursive: true });
@@ -46,7 +56,7 @@ function project(t, page = {}, imports = [], routes) {
   const manifest = { format: "ljos-site", version: 1, target: "web", entry: "Main.qml", files, imports, modules: [], page, ...(routes && { routes }), ljos_web: "0".repeat(40) };
   put(join(bundle, "ljos-site.json"), JSON.stringify(manifest));
   const site = join(root, "build", "web-site");
-  const build = (env = {}, node = []) => {
+  const prepared = (node) => {
     // Studio unpacks the builder afresh for each build.
     const work = join(root, "work");
     for (const name of ["build.mjs", "index.html", "main.js"]) {
@@ -56,9 +66,23 @@ function project(t, page = {}, imports = [], routes) {
     put(join(work, "node_modules/ljos-web/package.json"), '{"exports":{}}');
     put(join(work, "node_modules/vite/package.json"), '{"type":"module","exports":"./index.js"}');
     put(join(work, "node_modules/vite/index.js"), VITE);
-    return spawnSync(process.execPath, [...node, join(work, "build.mjs"), bundle, site], { encoding: "utf8", env: { ...process.env, ...env } });
+    return [...node, join(work, "build.mjs"), bundle, site];
   };
-  return { root, site, build };
+  const build = (env = {}, node = []) => spawnSync(process.execPath, prepared(node), { encoding: "utf8", env: { ...process.env, ...env } });
+  // A build as Studio starts one: in a group of its own, its input held open
+  // for as long as Studio lives.
+  const start = (env = {}, node = []) => {
+    const builder = spawn(process.execPath, [...prepared(node), "--quit-with-stdin"], { detached: true, stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, ...env } });
+    t.after(() => {
+      try {
+        process.kill(-builder.pid, "SIGKILL");
+      } catch {
+        // All of it ended, as it should.
+      }
+    });
+    return builder;
+  };
+  return { root, site, build, start };
 }
 
 function built(t, page, routes) {
@@ -281,6 +305,61 @@ test("a site an earlier builder stamped is refused in plain words", (t) => {
 
 // A manifest's paths are logical, `/` between names, on every system: one
 // with a `\\` would be a path out of the export where that separates names.
+// Resolves once `builder` prints the line `line`.
+async function says(builder, line) {
+  let said = "";
+  for await (const text of builder.stdout.setEncoding("utf8").iterator({ destroyOnReturn: false })) {
+    said += text;
+    if (said.split("\n").includes(line)) return;
+  }
+  assert.fail(`the builder ended without saying ${line}: ${said}`);
+}
+
+// Resolves with how `builder` ended, once it and all it started did: what it
+// started holds its output open.
+async function ended(builder) {
+  builder.stdout.resume();
+  const end = await Promise.race([once(builder, "close"), delay(10_000, null, { ref: false })]);
+  assert.ok(end, "the builder, or something it started, was still there 10 s after its input closed");
+  return end;
+}
+
+// Studio holds the builder's input: killed, it can stop nothing itself, and
+// the input closes with it.
+test("a builder ends with the Studio that started it, and so does what it started", async (t) => {
+  const { start } = built(t);
+  const builder = start({ STANDIN_STUCK: "1" });
+  await says(builder, "stuck");
+  builder.stdin.destroy();
+  assert.deepEqual(await ended(builder), [null, "SIGKILL"]);
+});
+
+// Stopped between its two moves, a build would leave no site at all.
+const SWAPPING = `
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const moves = fs.renameSync;
+fs.renameSync = (from, to) => {
+  moves(from, to);
+  if (!String(to).includes(".old-")) return;
+  console.log("swapping");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+};
+syncBuiltinESMExports();
+`;
+
+test("a builder whose Studio goes while it swaps the site puts the new one in place first", async (t) => {
+  const { root, site, start } = built(t);
+  const at = join(root, "swapping.mjs");
+  writeFileSync(at, SWAPPING);
+  const builder = start({ STANDIN_ASSET: "next" }, ["--import", pathToFileURL(at).href]);
+  await says(builder, "swapping");
+  builder.stdin.destroy();
+  await ended(builder);
+  assert.deepEqual(readdirSync(join(site, "assets")), ["next.js"]);
+  assert.deepEqual(readdirSync(join(root, "build")).sort(), ["web", "web-site"]);
+});
+
 const listing = (t, path) => {
   const made = project(t);
   const bundle = join(made.root, "build", "web");

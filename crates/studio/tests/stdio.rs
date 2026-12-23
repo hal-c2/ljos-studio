@@ -226,3 +226,47 @@ fn sigterm_takes_the_preview_down_with_studio() {
 fn sigint_takes_the_preview_down_with_studio() {
     stopped_by("-INT");
 }
+
+/// Whether `pid` still runs: one that ended and is not yet waited for, as
+/// one whose parent is gone can be for a while, does not.
+fn runs(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|stat| Some(stat.rsplit_once(") ")?.1.starts_with(['Z', 'X'])))
+        .is_some_and(|ended| !ended)
+}
+
+// Nothing in Studio runs once it is killed: the preview itself sees that
+// the program that started it is gone.
+#[test]
+#[ignore = "needs LJOS: run by `mise run features`"]
+fn a_killed_studios_preview_ends_by_itself() {
+    let project = tempfile::tempdir().unwrap();
+    let runtime = tempfile::tempdir().unwrap();
+    std::fs::write(
+        project.path().join("Main.qml"),
+        "import QtQuick\n\nRectangle {\n    width: 200\n    height: 100\n}\n",
+    )
+    .unwrap();
+    let mut server = Server::start(project.path(), runtime.path());
+    server.tool(
+        "preview_open",
+        json!({ "doc": "Main.qml", "target": "phone" }),
+    );
+    let previews = children(server.child.id());
+    assert_eq!(previews.len(), 1, "{previews:?}");
+
+    server.child.kill().unwrap();
+    server.child.wait().unwrap();
+
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while runs(previews[0]) && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let alive = runs(previews[0]);
+    if alive {
+        // Not to leave one behind when this test fails.
+        let _ = Command::new("kill").arg(previews[0].to_string()).status();
+    }
+    assert!(!alive, "the preview outlived a killed Studio by 10 s");
+}
