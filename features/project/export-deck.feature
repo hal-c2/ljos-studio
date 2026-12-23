@@ -5,6 +5,7 @@
 #   hal-c2/ljos-studio#49 (a PDF handout: each slide smaller, its notes
 #   beside it)
 #   hal-c2/ljos-studio#48 (the answer lists the plan's screens to pick from)
+#   hal-c2/ljos-studio#84 (the speaker notes' icon covers the page counter)
 
 @disk
 Feature: Exporting a design's screens and states as a deterministic PDF or PPTX deck
@@ -195,6 +196,22 @@ Feature: Exporting a design's screens and states as a deterministic PDF or PPTX 
       {"entry": "Main.qml", "target": "pdf", "layout": "handout", "out": "build/handout-b"}
       """
     Then the files "build/handout-a/deck.pdf" and "build/handout-b/deck.pdf" have identical bytes
+
+  # A viewer draws the note's icon over the page, so nothing may be under it.
+  Scenario Outline: The speaker notes' icon leaves the page counter readable
+    When the agent calls the tool "export" with:
+      """json
+      {"entry": "Main.qml", "target": "pdf", "layout": "<layout>"}
+      """
+    Then the answer's "/written" is true
+    And the PDF "build/pdf/deck.pdf" page 1 says "1 / 3"
+    And the PDF "build/pdf/deck.pdf" page 1 keeps its counter clear of its note's icon
+    And the PDF "build/pdf/deck.pdf" page 2 keeps its counter clear of its note's icon
+
+    Examples:
+      | layout  |
+      | slides  |
+      | handout |
 
   Scenario: A handout of a deck without notes says each slide has none
     When the agent calls the tool "export" with:
