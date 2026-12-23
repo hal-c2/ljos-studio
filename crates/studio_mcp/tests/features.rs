@@ -2163,6 +2163,75 @@ fn pdf_page_slide_width(w: &mut StudioWorld, path: String, page: usize, most: f6
         .ok_or_else(|| format!("{path}: page {page} draws its slide {width} pt wide"))
 }
 
+/// Where page `page` of a PDF puts its note annotation, as its `/Rect`
+/// (left, bottom, right, top), or an error for a page without one.
+fn pdf_page_note_rect(bytes: &[u8], path: &str, page: usize) -> Result<[f64; 4], String> {
+    let text = String::from_utf8_lossy(bytes);
+    let dict = text
+        .split("/Type /Page /Parent")
+        .nth(page)
+        .and_then(|d| d.split("endobj").next())
+        .ok_or_else(|| format!("{path}: no page {page}"))?;
+    let id = dict
+        .split_once("/Annots [")
+        .and_then(|(_, rest)| rest.split_once(" 0 R]"))
+        .map(|(id, _)| id)
+        .ok_or_else(|| format!("{path}: page {page} has no note"))?;
+    let rect = text
+        .split_once(&format!("\n{id} 0 obj\n"))
+        .and_then(|(_, body)| body.split("endobj").next())
+        .and_then(|body| body.split_once("/Rect ["))
+        .and_then(|(_, rest)| rest.split_once(']'))
+        .map(|(rect, _)| rect)
+        .ok_or_else(|| format!("{path}: page {page}'s note {id} has no /Rect"))?;
+    let sides: Vec<f64> = rect.split(' ').filter_map(|n| n.parse().ok()).collect();
+    sides
+        .try_into()
+        .map_err(|_| format!("{path}: page {page}'s note has /Rect [{rect}]"))
+}
+
+// The counter's text box, from Helvetica's own metrics: digits are 556/1000
+// em wide, the space and the slash 278, the ascender 718 and the descender 207.
+#[then(regex = r#"^the PDF "([^"]+)" page (\d+) keeps its counter clear of its note's icon$"#)]
+fn pdf_counter_clear_of_note(w: &mut StudioWorld, path: String, page: usize) -> StepResult {
+    let bytes = std::fs::read(w.dir.path().join(&path)).map_err(|e| format!("{path}: {e}"))?;
+    let drawn = pdf_page_stream(&bytes, &path, page)?;
+    let opens = format!("({page} / ");
+    let line = drawn
+        .lines()
+        .find(|l| l.contains(&opens) && l.ends_with(") Tj ET"))
+        .ok_or_else(|| format!("{path}: page {page} draws no counter\n{drawn}"))?;
+    let said = || format!("{path}: page {page} draws its counter with {line:?}");
+    let words: Vec<&str> = line.split(' ').collect();
+    // The number that stands `back` words before the operator `op`.
+    let before = |op: &str, back: usize| -> Option<f64> {
+        let at = words.iter().position(|word| *word == op)?;
+        words.get(at.checked_sub(back)?)?.parse().ok()
+    };
+    let size = before("Tf", 1).ok_or_else(said)?;
+    let left = before("Td", 2).ok_or_else(said)?;
+    let base = before("Td", 1).ok_or_else(said)?;
+    let counter = line
+        .split_once('(')
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .map(|(text, _)| text)
+        .ok_or_else(said)?;
+    let em: f64 = counter
+        .chars()
+        .map(|c| if c.is_ascii_digit() { 0.556 } else { 0.278 })
+        .sum();
+    let right = left + em * size;
+    let (bottom, top) = (base - 0.207 * size, base + 0.718 * size);
+    let note = pdf_page_note_rect(&bytes, &path, page)?;
+    let apart = right <= note[0] || left >= note[2] || top <= note[1] || bottom >= note[3];
+    apart.then_some(()).ok_or_else(|| {
+        format!(
+            "{path}: page {page}'s counter {counter:?} is drawn in \
+             [{left:.2} {bottom:.2} {right:.2} {top:.2}], under its note's icon {note:?}"
+        )
+    })
+}
+
 /// Minimal independent ZIP parser verifying local headers, CRC-32, and deflate
 /// streams for PPTX deck tests.
 fn read_zip_entries(bytes: &[u8]) -> Result<std::collections::BTreeMap<String, Vec<u8>>, String> {
