@@ -1,5 +1,6 @@
 # Sources:
 #   hal-c2/ljos-studio#42 (a critique that files its findings as pins)
+#   hal-c2/ljos-studio#86 (a mended component's pins stay open)
 #   docs/MCP.md (review's `critique`)
 #   ljos-ui docs/design/ (the rules `ljos_design::RULES` names, run by the
 #   app's `app_audit`; each rule's area is the dimension it scores)
@@ -208,6 +209,181 @@ Feature: A critique scores a design and pins what it finds on its objects
         {"action": "list", "doc": "Main.qml", "node": {"id": "close"}, "open": true}
         """
       Then the answer's "/comments/0/thread/0/author" is "reviewer"
+
+  # A critique pins what it finds where it is written, which may be a
+  # component's file; and one component is in many documents.
+  Rule: A pin is of the documents whose critiques find it
+
+    Background:
+      Given the file "Closer.qml":
+        """qml
+        import QtQuick
+
+        Item {
+            id: closer
+            property bool roomy: false
+            width: 160; height: 100
+
+            MouseArea {
+                id: hit
+                width: closer.roomy ? 48 : 12
+                height: closer.roomy ? 48 : 12
+                Accessible.role: Accessible.Button
+                Accessible.name: "Close"
+                activeFocusOnTab: true
+            }
+
+            Text {
+                id: hint
+                y: 60
+                text: "Read me if you can"
+                color: "#d0d0d0"
+            }
+        }
+        """
+      And the file "Dialog.qml":
+        """qml
+        import QtQuick
+
+        Rectangle {
+            width: 240; height: 160
+            color: "#ffffff"
+
+            Closer { x: 8; y: 8 }
+        }
+        """
+      And the file "Panel.qml":
+        """qml
+        import QtQuick
+
+        Rectangle {
+            width: 240; height: 160
+            color: "#ffffff"
+
+            Closer { x: 8; y: 8; roomy: true }
+        }
+        """
+      And the agent has called the tool "preview_open" with:
+        """json
+        {"doc": "Dialog.qml"}
+        """
+      And the agent has called the tool "review" with:
+        """json
+        {"action": "critique", "doc": "Dialog.qml"}
+        """
+
+    Scenario: A component with no finding left has its pins resolved
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list", "doc": "Closer.qml", "open": true}
+        """
+      Then the answer's "/comments" has 2 entries
+      Given the agent has called the tool "binding_set" with:
+        """json
+        {"doc": "Closer.qml", "node": {"id": "closer"}, "name": "roomy", "value": "true"}
+        """
+      And the agent has called the tool "binding_set" with:
+        """json
+        {"doc": "Closer.qml", "node": {"id": "hint"}, "name": "color", "value": "\"#202020\""}
+        """
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "critique", "doc": "Dialog.qml"}
+        """
+      Then the answer's "/critique/resolved" is 2
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list", "doc": "Closer.qml"}
+        """
+      Then the answer's "/comments" has 2 entries
+      And the answer's "/comments/0/resolved" is true
+      And the answer's "/comments/0/thread/1/author" is "critique"
+      And the answer's "/comments/1/resolved" is true
+
+    # Panel's critique pins the hint in the component too, but not the
+    # target, which is large enough there.
+    Scenario: Another document's critique leaves a component's pin open
+      Given the agent has called the tool "preview_open" with:
+        """json
+        {"doc": "Panel.qml"}
+        """
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "critique", "doc": "Panel.qml"}
+        """
+      Then the answer's "/critique/resolved" is 0
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list", "doc": "Closer.qml", "node": {"id": "hit"}, "open": true}
+        """
+      Then the answer's "/comments" has 1 entries
+      And the answer's "/comments/0/critiqued" is ["Dialog.qml"]
+
+    Scenario: What two documents' critiques find is one pin, open until neither does
+      Given the agent has called the tool "preview_open" with:
+        """json
+        {"doc": "Panel.qml"}
+        """
+      And the agent has called the tool "review" with:
+        """json
+        {"action": "critique", "doc": "Panel.qml"}
+        """
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list", "doc": "Closer.qml", "node": {"id": "hint"}, "open": true}
+        """
+      Then the answer's "/comments" has 1 entries
+      And the answer's "/comments/0/critiqued" is ["Dialog.qml", "Panel.qml"]
+      Given the agent has called the tool "binding_set" with:
+        """json
+        {"doc": "Closer.qml", "node": {"id": "hint"}, "name": "color", "value": "\"#202020\""}
+        """
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "critique", "doc": "Panel.qml"}
+        """
+      Then the answer's "/critique/resolved" is 0
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list", "doc": "Closer.qml", "node": {"id": "hint"}, "open": true}
+        """
+      Then the answer's "/comments/0/critiqued" is ["Dialog.qml"]
+      Given the agent has called the tool "preview_open" with:
+        """json
+        {"doc": "Dialog.qml"}
+        """
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "critique", "doc": "Dialog.qml"}
+        """
+      Then the answer's "/critique/resolved" is 1
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list", "doc": "Closer.qml", "node": {"id": "hint"}, "open": true}
+        """
+      Then the answer's "/comments" has 0 entries
+
+    # Studios before this wrote no document on a pin. Whose it is cannot be
+    # told, so only a critique of the file it is in resolves it.
+    Scenario: A pin that names no document is of the file it is in
+      Given the file ".studio/review.json":
+        """json
+        {"version": 1, "comments": [
+          {"id": "c1", "doc": "Dialog.qml", "anchor": {"key": [], "path": "root", "line": 3, "type": "Rectangle"}, "thread": [{"author": "critique", "text": "[a11y-target-size] mended since", "at": 1}]},
+          {"id": "c2", "doc": "Closer.qml", "anchor": {"key": [], "path": "root", "line": 3, "type": "Item"}, "thread": [{"author": "critique", "text": "[a11y-target-size] mended since", "at": 1}]}
+        ]}
+        """
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "critique", "doc": "Dialog.qml"}
+        """
+      Then the answer's "/critique/resolved" is 1
+      When the agent calls the tool "review" with:
+        """json
+        {"action": "list"}
+        """
+      Then the answer's "/comments/0/resolved" is true
+      And the answer's "/comments/1/resolved" is false
 
   Rule: A critique needs a preview of its document, and leave to write
 
