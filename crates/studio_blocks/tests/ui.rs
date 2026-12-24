@@ -15,7 +15,7 @@ use ljos::item::{DrawOp, MouseButtons, Paint, PointerEvent, WheelEvent, kurbo::P
 use ljos::prelude::*;
 use ljos::testing::AccessibleNode;
 use ljos_dev::{DevSession, Host, Report};
-use ljos_drive::{Chord, DriveError, Stage, Wheel};
+use ljos_drive::{Advance, Chord, DriveError, Stage, Wheel};
 use ljos_mcp_core::{CallCtx, Cap, CapSet};
 use ljos_runtime::SystemClock;
 use serde_json::Value as Json;
@@ -706,10 +706,20 @@ impl Window {
         Ok(())
     }
 
+    /// Keeps the answers to what the person does next back until the next
+    /// [`rest`](Self::rest), as from a slow Studio. A step that acts before
+    /// an answer calls it first: every frame takes the answers that have
+    /// arrived, so without it a quick worker's is in before the step's next
+    /// gesture.
+    fn hold_answers(&self) {
+        Platform::of(&self.stage.engine).set_held(true);
+    }
+
     /// Lets everything the last gesture started finish: its tool calls,
     /// which run off the UI thread, what they publish, and the pictures
-    /// they fetch, then the frames that show it.
+    /// they fetch, then the frames that show it. Answers held back come in.
     fn rest(&mut self) -> StepResult {
+        Platform::of(&self.stage.engine).set_held(false);
         let mut patience = self.patience();
         let mut driver = self.stage.drive().serving(Some(&mut patience));
         driver.settle().map_err(drive_error)?;
@@ -722,8 +732,23 @@ impl Window {
         }
     }
 
-    /// Lets `ms` pass on the test clock, as patient as `rest`.
+    /// Lets `ms` pass on the test clock, as patient as `rest`. Answers held
+    /// back stay out, so a step can scroll before them.
     fn advance(&mut self, ms: u64) -> StepResult {
+        if Platform::of(&self.stage.engine).is_held() {
+            // The driver's own waits for every answer first, held or not.
+            let mut driver = self.stage.drive();
+            let mut advance = Advance::new(driver.clock, ms).map_err(drive_error)?;
+            driver.settle().map_err(drive_error)?;
+            while advance
+                .stop(driver.engine, driver.clock, driver.state.wake, None)
+                .map_err(drive_error)?
+                .is_some()
+            {
+                driver.settle().map_err(drive_error)?;
+            }
+            return Ok(());
+        }
         let mut patience = self.patience();
         self.stage
             .drive()
@@ -1443,7 +1468,7 @@ fn clicks_button(w: &mut UiWorld, name: String) -> StepResult {
     window.click_node(&button)
 }
 
-// Both clicks land before either's call is answered.
+// Both clicks land before either's call is answered: the answers are held.
 #[when(
     regex = r#"^the person clicks the buttons "([^"]+)" and "([^"]+)" without waiting between them$"#
 )]
@@ -1458,6 +1483,7 @@ fn clicks_buttons_quickly(w: &mut UiWorld, first: String, second: String) -> Ste
         .ok_or_else(|| format!("no button {name:?}; the window holds {}", names(&tree)))
     };
     let keys = [button(&first)?, button(&second)?];
+    window.hold_answers();
     let mut driver = window.stage.drive();
     for key in keys {
         let at = driver
@@ -1470,12 +1496,13 @@ fn clicks_buttons_quickly(w: &mut UiWorld, first: String, second: String) -> Ste
     window.rest()
 }
 
-/// Presses the button `name` where the person sees it, with no wait for
-/// what it asks: the answer comes at the next rest.
+/// Presses the button `name` where the person sees it, and holds what it
+/// asks unanswered until the next rest.
 fn press_now(window: &mut Window, within: &str, name: &str) -> StepResult {
     let button = window.node(within, Some("button"), name)?;
     let key = button.key.ok_or("the button has no key")?;
     window.scroll_to(key)?;
+    window.hold_answers();
     let mut driver = window.stage.drive();
     let at = driver
         .aim_at_node(key)
@@ -1534,6 +1561,7 @@ fn sets_then_clicks(w: &mut UiWorld, name: String, value: String, button: String
     let field = window.node("Inspector", Some("textinput"), &name)?;
     let key = field.key.ok_or("the field has no key")?;
     window.scroll_to(key)?;
+    window.hold_answers();
     {
         let mut driver = window.stage.drive();
         let at = driver
@@ -1698,8 +1726,8 @@ fn lets_go_of_state(w: &mut UiWorld, name: String) -> StepResult {
     }
 }
 
-/// The click is queued before the agent's pick, and both are answered
-/// together: the window sees the new selection with the click's answer.
+/// The agent's pick is in Studio before the click, and the window has not
+/// heard of it: it sees the new selection with the click's answer.
 #[when(
     regex = r#"^the person clicks the button "([^"]+)" as an agent selects "([^"]+)" in "([^"]+)"$"#
 )]
@@ -1707,15 +1735,7 @@ fn clicks_as_agent_selects(w: &mut UiWorld, name: String, id: String, doc: Strin
     let window = w.window()?;
     let button = window.node("Inspector", Some("button"), &name)?;
     let key = button.key.ok_or("the button has no key")?;
-    {
-        let mut driver = window.stage.drive();
-        let at = driver
-            .aim_at_node(key)
-            .map_err(|why| format!("button {name:?} is not clicked: {why:?}"))?;
-        driver
-            .click(at, MouseButtons::LEFT, 1)
-            .map_err(drive_error)?;
-    }
+    window.hold_answers();
     let ctx = CallCtx::new(CapSet::of([Cap::Inspect, Cap::Mutate]));
     window
         .server
@@ -1725,6 +1745,15 @@ fn clicks_as_agent_selects(w: &mut UiWorld, name: String, id: String, doc: Strin
             serde_json::json!({"doc": doc, "nodes": [{"id": id}]}),
         )
         .map_err(|e| format!("the agent was refused: {}", e.to_value()))?;
+    {
+        let mut driver = window.stage.drive();
+        let at = driver
+            .aim_at_node(key)
+            .map_err(|why| format!("button {name:?} is not clicked: {why:?}"))?;
+        driver
+            .click(at, MouseButtons::LEFT, 1)
+            .map_err(drive_error)?;
+    }
     window.rest()
 }
 
@@ -2188,6 +2217,7 @@ fn window_active(w: &mut UiWorld, active: bool) -> StepResult {
 #[when(regex = r#"^the person presses "([^"]+)" without waiting between them$"#)]
 fn presses_quickly(w: &mut UiWorld, chords: String) -> StepResult {
     let window = w.window()?;
+    window.hold_answers();
     for chord in chords.split(", ") {
         let chord = Chord::parse(chord)?;
         window.stage.drive().chord(&chord, 0).map_err(drive_error)?;
@@ -2253,7 +2283,7 @@ fn enters_slot_name(w: &mut UiWorld, name: String) -> StepResult {
     window.enter(&field, &name)
 }
 
-// The name is entered before the shell's call is answered.
+// The name is entered before the shell's call is answered: it is held.
 #[when(
     regex = r#"^the person clicks the button "([^"]+)" and enters "([^"]+)" as the block's new slot's name without waiting between them$"#
 )]
@@ -2267,6 +2297,7 @@ fn clicks_then_enters_slot_name(w: &mut UiWorld, button: String, name: String) -
     .and_then(|n| n.key)
     .ok_or_else(|| format!("no button {button:?}; the window holds {}", names(&tree)))?;
     let typed_in = field.key.ok_or("the slot's name has no key")?;
+    window.hold_answers();
     let mut driver = window.stage.drive();
     for key in [pressed, typed_in] {
         let at = driver
@@ -2545,7 +2576,8 @@ fn drags_in_frame(
     window.rest()
 }
 
-/// A hand faster than the press's read of the running app.
+/// A hand faster than the press's read of the running app: the read is
+/// answered once the hand has let go.
 #[when(
     regex = r#"^the person drags in the frame "([^"]+)" from (\d+), (\d+) to (\d+), (\d+) at once$"#
 )]
@@ -2560,6 +2592,7 @@ fn drags_in_frame_at_once(
     let window = w.window()?;
     let from = frame_point(window, &target, x0, y0)?;
     let to = frame_point(window, &target, x1, y1)?;
+    window.hold_answers();
     let mut drive = window.stage.drive();
     drive.press(from, MouseButtons::LEFT).map_err(drive_error)?;
     drive.move_to(to).map_err(drive_error)?;
@@ -2731,10 +2764,12 @@ fn drag_not_waiting(
     let window = w.window()?;
     let from = frame_point(window, &target, x0, y0)?;
     let to = frame_point(window, &target, x1, y1)?;
+    window.hold_answers();
     let mut drive = window.stage.drive();
     drive.press(from, MouseButtons::LEFT).map_err(drive_error)?;
     drive.move_to(to).map_err(drive_error)?;
     drive.release(to, MouseButtons::LEFT).map_err(drive_error)?;
+    // No rest: the next step comes before any of it is answered.
     Ok(())
 }
 
@@ -2830,10 +2865,13 @@ fn flicks_in_frame(
         frame: window.frame("Desktop")?,
         bare: Vec::new(),
     };
+    // A flick is over before the press's read is answered.
+    window.hold_answers();
     let mut drive = window.stage.drive().hosted(&mut watch);
     drive.press(from, MouseButtons::LEFT).map_err(drive_error)?;
     drive.move_to(to).map_err(drive_error)?;
     drive.release(to, MouseButtons::LEFT).map_err(drive_error)?;
+    Platform::of(drive.engine).set_held(false);
     // Not `finish_promised`, which takes every answer before the next frame:
     // a person sees a frame between the read's answer and the write's.
     let deadline = std::time::Instant::now() + PATIENCE;
@@ -2878,10 +2916,12 @@ fn drags_leaving_read(
     let window = w.window()?;
     let from = frame_point(window, &target, x0, y0)?;
     let to = frame_point(window, &target, x1, y1)?;
+    window.hold_answers();
     let mut drive = window.stage.drive();
     drive.press(from, MouseButtons::LEFT).map_err(drive_error)?;
     drive.move_to(to).map_err(drive_error)?;
     drive.release(to, MouseButtons::LEFT).map_err(drive_error)?;
+    // No rest: the next step comes before the read is answered.
     Ok(())
 }
 
@@ -2900,6 +2940,7 @@ fn holds_in_frame_at_once(
     let window = w.window()?;
     let from = frame_point(window, &target, x0, y0)?;
     let to = frame_point(window, &target, x1, y1)?;
+    window.hold_answers();
     let mut drive = window.stage.drive();
     drive.press(from, MouseButtons::LEFT).map_err(drive_error)?;
     drive.move_to(to).map_err(drive_error)?;
@@ -3894,35 +3935,16 @@ fn drags_picker_while(w: &mut UiWorld, name: &str, tool: &str, args: Json) -> St
 )]
 fn late_answer(w: &mut UiWorld, button: String, about: String, says: String) -> StepResult {
     let window = w.window()?;
-    let tree = window.tree();
-    let node = find(&tree, &|n| n.name == button && n.role == "button")
-        .cloned()
-        .ok_or_else(|| format!("no button {button:?}; the window holds {}", names(&tree)))?;
-    let key = node.key.ok_or("the button has no key")?;
-    let name = button
-        .strip_prefix("Pick ")
-        .ok_or("not a picker's button")?;
-    let mut driver = window.stage.drive();
-    let at = driver.aim_at_node(key).map_err(|why| format!("{why:?}"))?;
-    driver
-        .click(at, MouseButtons::LEFT, 1)
-        .map_err(drive_error)?;
-    let picker = ljos_drive::find_below(window.engine(), window.root, "colourPicker")
-        .ok_or("the window has no colour picker")?;
-    // The driver's click waits for the real answer, so the picker is put
-    // back to waiting for the late one to find it as it would have.
-    window
-        .engine()
-        .write_by_name(picker, "waiting", Value::Bool(true))
-        .map_err(|e| format!("{e:?}"))?;
+    let (name, _) = picker_waiting(window, &button)?;
+    let name = name.as_str();
     let answer = serde_json::json!({"id": about, "state": {name: says}, "mocked": false});
     let asked = serde_json::json!({"node": {"node": about}, "read": [name]});
     window.answer("preview_state", answer, asked)?;
     window.rest()
 }
 
-/// The picker on `button` opened and waiting, as `late_answer`'s is; what it
-/// asked about, for an answer to name.
+/// The picker on `button` opened, its read held unanswered until the next
+/// rest; the property and the object it asked about, for an answer to name.
 fn picker_waiting(window: &mut Window, button: &str) -> Result<(String, String), String> {
     let tree = window.tree();
     let node = find(&tree, &|n| n.name == button && n.role == "button")
@@ -3932,6 +3954,7 @@ fn picker_waiting(window: &mut Window, button: &str) -> Result<(String, String),
     let name = button
         .strip_prefix("Pick ")
         .ok_or("not a picker's button")?;
+    window.hold_answers();
     let mut driver = window.stage.drive();
     let at = driver.aim_at_node(key).map_err(|why| format!("{why:?}"))?;
     driver
@@ -3939,10 +3962,9 @@ fn picker_waiting(window: &mut Window, button: &str) -> Result<(String, String),
         .map_err(drive_error)?;
     let picker = ljos_drive::find_below(window.engine(), window.root, "colourPicker")
         .ok_or("the window has no colour picker")?;
-    window
-        .engine()
-        .write_by_name(picker, "waiting", Value::Bool(true))
-        .map_err(|e| format!("{e:?}"))?;
+    if window.engine().read_by_name(picker, "waiting") != Value::Bool(true) {
+        return Err(format!("{button:?} opened a picker that waits on nothing"));
+    }
     let Value::String(on) = window.engine().read_by_name(picker, "node") else {
         return Err("the picker is on no object".into());
     };
@@ -3957,8 +3979,8 @@ fn other_call_answer(w: &mut UiWorld, button: String) -> StepResult {
     let (_, on) = picker_waiting(window, &button)?;
     let answer = serde_json::json!({"id": "a", "state": {}, "mocked": false});
     let asked = serde_json::json!({"node": {"node": on}, "show": "open"});
-    // No rest: the read this picker really sent is on its way, and a preview
-    // slow enough answers it inside one, which rightly ends the wait.
+    // No rest: it would bring in the answer to the read this picker really
+    // sent, which rightly ends the wait.
     window.answer("preview_state", answer, asked)
 }
 
@@ -6678,9 +6700,9 @@ fn wheel_down_over_frame(w: &mut UiWorld, target: String, x: f64, y: f64) -> Ste
 fn wheel_down_ten_times(w: &mut UiWorld, target: String, x: f64, y: f64) -> StepResult {
     let window = w.window()?;
     let at = frame_point(window, &target, x, y)?;
-    // Each turn is sent while the first is still going in: letting the
-    // test clock move between them would wait for Studio's jobs too, as
-    // `advance` waits for what the window was promised.
+    // Each turn is sent while the first is still going in: its answer is
+    // held until the clock moves, which waits for Studio's jobs too.
+    window.hold_answers();
     for _ in 0..10 {
         window
             .stage
@@ -6706,6 +6728,7 @@ fn wheel_down_at_two_points(
     y2: f64,
 ) -> StepResult {
     let window = w.window()?;
+    window.hold_answers();
     for (x, y) in [(x1, y1), (x2, y2)] {
         let at = frame_point(window, &target, x, y)?;
         window
