@@ -1356,7 +1356,8 @@ pub(crate) mod native {
 
     /// The page's canvas, header bar, slide title and counter, as both
     /// layouts draw them. The counter ends left of the note's icon, on a page
-    /// without notes too, so it stays put from page to page.
+    /// without notes too, so it stays put from page to page, and the title is
+    /// cut before it.
     fn pdf_page_header(
         s: &mut String,
         page_w: f64,
@@ -1375,16 +1376,16 @@ pub(crate) mod native {
             s,
             "0.894 0.894 0.906 RG 0.75 w 0 {header_y:.2} m {page_w:.2} {header_y:.2} l S"
         );
-        let title_text = truncate_chars(&slide.entry.title, 86);
+        let counter = format!("{} / {total}", slide.entry.index);
+        let counter_right = page_w - NOTE_INSET - NOTE_SIDE - 8.0;
+        let counter_x = counter_right - helvetica_text_width(&counter, 10.0);
+        let title_text = cut_bold_to_width(&slide.entry.title, counter_x - 12.0 - 28.0, 15.0);
         let _ = writeln!(
             s,
             "BT /F2 15 Tf 0.094 0.094 0.106 rg 28.00 {:.2} Td {} Tj ET",
             page_h - 30.0,
             pdf_literal_string(&title_text)
         );
-        let counter = format!("{} / {total}", slide.entry.index);
-        let counter_right = page_w - NOTE_INSET - NOTE_SIDE - 8.0;
-        let counter_x = counter_right - helvetica_text_width(&counter, 10.0);
         let _ = writeln!(
             s,
             "BT /F1 10 Tf 0.443 0.443 0.478 rg {counter_x:.2} {:.2} Td {} Tj ET",
@@ -1474,13 +1475,68 @@ pub(crate) mod native {
         s.into_bytes()
     }
 
-    fn truncate_chars(text: &str, max: usize) -> String {
-        if text.chars().count() <= max {
+    /// `text` where Helvetica-Bold draws it within `width` at `size` points,
+    /// else its longest start that leaves room for the `...` it then ends in.
+    fn cut_bold_to_width(text: &str, width: f64, size: f64) -> String {
+        let drawn = |c: char| f64::from(helvetica_bold_width(c)) * size / 1000.0;
+        if text.chars().map(drawn).sum::<f64>() <= width {
             return text.to_owned();
         }
-        let mut out: String = text.chars().take(max.saturating_sub(3)).collect();
-        out.push_str("...");
-        out
+        let mut left = width - 3.0 * drawn('.');
+        let mut end = 0;
+        for (idx, c) in text.char_indices() {
+            left -= drawn(c);
+            if left < 0.0 {
+                break;
+            }
+            end = idx + c.len_utf8();
+        }
+        format!("{}...", text[..end].trim_end())
+    }
+
+    /// How wide `c` is in Helvetica-Bold, which `F2` names, as
+    /// [`helvetica_width`] is for `F1`. Bold letters are wider, and not all by
+    /// the same share.
+    fn helvetica_bold_width(c: char) -> u32 {
+        match c {
+            '\'' => 238,
+            ' ' | ',' | '.' | '/' | '\\' | 'I' | 'i' | 'j' | 'l' => 278,
+            '\u{a0}' | '\u{b7}' | '\u{2018}' | '\u{2019}' => 278,
+            'Ì'..='Ï' | 'ì'..='ï' => 278,
+            '|' | '\u{a6}' => 280,
+            '!' | '(' | ')' | '-' | ':' | ';' | '[' | ']' | '`' | 'f' | 't' => 333,
+            '\u{a1}' | '\u{a8}' | '\u{ad}' | '\u{af}' => 333,
+            '\u{b2}'..='\u{b4}' | '\u{b8}' | '\u{b9}' => 333,
+            '\u{2022}' => 350,
+            '\u{ba}' => 365,
+            '\u{aa}' => 370,
+            '*' | 'r' | '{' | '}' => 389,
+            '\u{b0}' => 400,
+            '"' => 474,
+            'z' | '\u{201c}' | '\u{201d}' => 500,
+            '#' | '$' | '0'..='9' | '_' | 'J' => 556,
+            'a' | 'c' | 'e' | 'k' | 's' | 'v' | 'x' | 'y' => 556,
+            '\u{a2}'..='\u{a5}' | '\u{a7}' | '\u{ab}' | '\u{b6}' | '\u{bb}' => 556,
+            'à'..='å' | 'ç'..='ë' | 'ý' | 'ÿ' | '\u{2013}' => 556,
+            '+' | '<' | '=' | '>' | '^' | '~' => 584,
+            '\u{ac}' | '\u{b1}' | '\u{d7}' | '\u{f7}' => 584,
+            '?' | 'F' | 'L' | 'T' | 'Z' => 611,
+            'b' | 'd' | 'g' | 'h' | 'n' | 'o' | 'p' | 'q' | 'u' => 611,
+            '\u{b5}' | '\u{bf}' | 'ß' | 'ð'..='ö' | 'ø'..='ü' | 'þ' => 611,
+            'E' | 'P' | 'S' | 'V' | 'X' | 'Y' | 'È'..='Ë' | 'Ý' | 'Þ' => 667,
+            '&' | 'A'..='D' | 'H' | 'K' | 'N' | 'R' | 'U' => 722,
+            'À'..='Å' | 'Ç' | 'Ð' | 'Ñ' | 'Ù'..='Ü' => 722,
+            '\u{a9}' | '\u{ae}' => 737,
+            'G' | 'O' | 'Q' | 'w' | 'Ò'..='Ö' | 'Ø' => 778,
+            'M' => 833,
+            '\u{bc}'..='\u{be}' => 834,
+            '%' | 'm' | 'æ' => 889,
+            'W' => 944,
+            '@' => 975,
+            'Æ' | '\u{2014}' | '\u{2026}' => 1000,
+            // `pdf_literal_string` draws anything WinAnsi lacks as `?`.
+            _ => 611,
+        }
     }
 
     /// How wide `c` is in Helvetica, in thousandths of the font size: the
@@ -2711,6 +2767,60 @@ Rectangle {
             assert!(helvetica_text_width(line, 8.5) <= 960.0 - 72.0, "{line:?}");
         }
         assert_eq!(lines.concat(), notes, "no letter is lost");
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_title_of_wide_letters_ends_before_the_counter() {
+        // The title's words and where they end, and where the counter starts.
+        let header = |title: &str, layout: DeckLayout| -> (String, f64, f64) {
+            let slides = vec![RenderedSlide {
+                entry: SlideEntry {
+                    index: 1,
+                    doc: "Main.qml".to_owned(),
+                    state: None,
+                    owner: None,
+                    title: title.to_owned(),
+                    notes: None,
+                },
+                png: sample_png([255, 255, 255, 255]),
+                width: 4,
+                height: 4,
+            }];
+            let pdf = native::encode_pdf("Main", &slides, layout).unwrap();
+            let page = page_streams(&pdf).remove(0);
+            let line = |font: &str| -> (f64, String) {
+                let line = page.lines().find(|l| l.starts_with(font)).unwrap();
+                let words: Vec<&str> = line.split(' ').collect();
+                let td = words.iter().position(|w| *w == "Td").unwrap();
+                let said = &line[line.find('(').unwrap() + 1..line.rfind(") Tj").unwrap()];
+                (words[td - 2].parse().unwrap(), said.to_owned())
+            };
+            let (x, said) = line("BT /F2 15 Tf");
+            let (counter_x, counter) = line("BT /F1 10 Tf");
+            assert_eq!(counter, "1 / 1");
+            // Helvetica-Bold's own metrics: W is 944/1000 em, a period 278.
+            let em: f64 = said
+                .chars()
+                .map(|c| if c == 'W' { 0.944 } else { 0.278 })
+                .sum();
+            (said, x + em * 15.0, counter_x)
+        };
+        for layout in [DeckLayout::Slides, DeckLayout::Handout] {
+            // Sixty Ws are the most that fit; 86 were within the old count
+            // of letters, yet drawn 1,218 pt wide on a 960 pt page.
+            let fits = "W".repeat(60);
+            let (said, right, counter_x) = header(&fits, layout);
+            assert_eq!(said, fits, "a title that fits is whole");
+            assert!(right + 12.0 <= counter_x, "{right} {counter_x}");
+            for count in [61, 86, 200] {
+                let (said, right, counter_x) = header(&"W".repeat(count), layout);
+                assert!(said.ends_with("W..."), "{said}");
+                assert!(right + 12.0 <= counter_x, "{right} {counter_x}: {said}");
+                // No letter that had room is cut.
+                assert!(right + 12.0 + 14.16 > counter_x, "{right} {counter_x}");
+            }
+        }
     }
 
     #[cfg(feature = "native")]
