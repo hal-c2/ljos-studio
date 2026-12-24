@@ -605,6 +605,7 @@ const NATIVE_ONLY = new Map([
   ['then ^the PDF "([^"]+)" page (\\d+) is mostly "#([0-9a-f]{6})"$', "a deck is rendered and written on disk (@disk)"],
   ['then ^the PDF "([^"]+)" page (\\d+) says "(.+)"$', "a deck is rendered and written on disk (@disk)"],
   ['then ^the PDF "([^"]+)" page (\\d+) draws its slide at most (\\d+) pt wide$', "a deck is rendered and written on disk (@disk)"],
+  ['then ^the PDF "([^"]+)" page (\\d+) keeps its counter clear of its note\'s icon$', "a deck is rendered and written on disk (@disk)"],
   ['then ^the PPTX "([^"]+)" has (\\d+) slides?$', "a deck is rendered and written on disk (@disk)"],
   ['then ^the PPTX "([^"]+)" slide (\\d+) notes contain "([^"]*)"$', "a deck is rendered and written on disk (@disk)"],
   ['then ^the files "([^"]+)" and "([^"]+)" have identical bytes$', "a deck is rendered and written on disk (@disk)"],
