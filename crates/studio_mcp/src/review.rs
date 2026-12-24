@@ -121,7 +121,7 @@ struct CommentOut {
     orphaned: bool,
     resolved: bool,
     /// The documents whose critiques find what a pin says.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     critiqued: Vec<String>,
     /// The comment, then its replies.
     thread: Vec<NoteOut>,
