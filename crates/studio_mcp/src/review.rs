@@ -407,10 +407,18 @@ fn critique(
         .store()
         .resolved(doc)
         .unwrap_or_else(|_| doc.to_owned());
+    // A pin is known by its object's handle only where the audit found
+    // something, so only those files' comments are placed.
+    let found: std::collections::BTreeSet<&str> =
+        wanted.iter().map(|(file, ..)| file.as_str()).collect();
+    for file in found {
+        session.comments(Some(file)).map_err(error)?;
+    }
     // Every critique's open pins, in whatever file: what this one mends may
-    // be in a component it finds nothing more in.
+    // be in a component it finds nothing more in. Those say what they are of
+    // without their files being read.
     let open: Vec<CommentView> = session
-        .comments(None)
+        .comments_listed()
         .map_err(error)?
         .into_iter()
         .filter(|c| {
