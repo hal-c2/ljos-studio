@@ -749,6 +749,7 @@ impl Window {
     /// Lets `ms` pass on the test clock, as patient as `rest`. Answers held
     /// back stay out, so a step can scroll before them.
     fn advance(&mut self, ms: u64) -> StepResult {
+        let mut patience = self.patience();
         if Platform::of(&self.stage.engine).is_held() {
             // The driver's own waits for every answer first, held or not.
             let mut driver = self.stage.drive();
@@ -759,11 +760,12 @@ impl Window {
                 .map_err(drive_error)?
                 .is_some()
             {
+                // Nothing here waits, so nothing else would call it.
+                patience();
                 driver.settle().map_err(drive_error)?;
             }
             return Ok(());
         }
-        let mut patience = self.patience();
         self.stage
             .drive()
             .serving(Some(&mut patience))
