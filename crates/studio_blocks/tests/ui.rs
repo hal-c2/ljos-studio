@@ -69,6 +69,9 @@ struct UiWorld {
     /// it was given.
     scroll_ms: Arc<AtomicU64>,
     scrolls: Arc<Mutex<Vec<Scrolled>>>,
+    /// Locked while a step sends turns of the wheel that all come before the
+    /// first one is over.
+    turning: Arc<Mutex<()>>,
     /// Where a step left the hand holding the canvas.
     held: Option<Point>,
     /// The export panel's check, answered as it was before a later step
@@ -102,10 +105,12 @@ struct Scrolled {
     still_moved: Option<bool>,
 }
 
-/// What `SlowPictures` spends over each turn of the wheel, the turns it was
-/// given, and how to look at the last one's motion.
+/// What `SlowPictures` spends over each turn of the wheel, and at least until
+/// a step has sent all of its own, the turns it was given, and how to look at
+/// the last one's motion.
 struct Scrolling {
     ms: Arc<AtomicU64>,
+    turning: Arc<Mutex<()>>,
     record: Arc<Mutex<Vec<Scrolled>>>,
     unjudged: Option<(usize, Box<dyn RestWatch>)>,
 }
@@ -240,6 +245,12 @@ impl PreviewHost for SlowPictures {
             return self.0.input(input);
         };
         std::thread::sleep(Duration::from_millis(self.3.ms.load(Ordering::SeqCst)));
+        drop(
+            self.3
+                .turning
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
         self.0.input(input)?;
         let mut record = self.3.record.lock().unwrap_or_else(PoisonError::into_inner);
         record.push(Scrolled {
@@ -384,6 +395,7 @@ impl UiWorld {
             placed_ms: Arc::default(),
             scroll_ms: Arc::default(),
             scrolls: Arc::default(),
+            turning: Arc::default(),
             held: None,
             check_on_its_way: None,
             noted: std::collections::HashMap::new(),
@@ -471,6 +483,7 @@ impl UiWorld {
         let placed_ms = Arc::clone(&self.placed_ms);
         let scroll_ms = Arc::clone(&self.scroll_ms);
         let scrolls = Arc::clone(&self.scrolls);
+        let turning = Arc::clone(&self.turning);
         let studio = Studio::open(self.dir.path())
             .map_err(|e| e.to_string())?
             .with_previews(Arc::new(move |dir| {
@@ -484,6 +497,7 @@ impl UiWorld {
                         Arc::clone(&placed_ms),
                         Scrolling {
                             ms: Arc::clone(&scroll_ms),
+                            turning: Arc::clone(&turning),
                             record: Arc::clone(&scrolls),
                             unjudged: None,
                         },
@@ -6698,11 +6712,14 @@ fn wheel_down_over_frame(w: &mut UiWorld, target: String, x: f64, y: f64) -> Ste
     regex = r#"^the person turns the wheel down over the frame "([^"]+)" at (\d+), (\d+) ten times$"#
 )]
 fn wheel_down_ten_times(w: &mut UiWorld, target: String, x: f64, y: f64) -> StepResult {
+    let turning = Arc::clone(&w.turning);
     let window = w.window()?;
     let at = frame_point(window, &target, x, y)?;
-    // Each turn is sent while the first is still going in: its answer is
-    // held until the clock moves, which waits for Studio's jobs too.
+    // Each turn is sent while the first is still going in: the preview is
+    // not done with that one before the lock goes. Its answer is held until
+    // the clock moves, which waits for Studio's jobs too.
     window.hold_answers();
+    let sending = turning.lock().unwrap_or_else(PoisonError::into_inner);
     for _ in 0..10 {
         window
             .stage
@@ -6710,6 +6727,7 @@ fn wheel_down_ten_times(w: &mut UiWorld, target: String, x: f64, y: f64) -> Step
             .wheel(at, Wheel::Notches(0.0, -1.0))
             .map_err(drive_error)?;
     }
+    drop(sending);
     window.stage.drive().advance(1000).map_err(drive_error)?;
     window.rest()
 }
